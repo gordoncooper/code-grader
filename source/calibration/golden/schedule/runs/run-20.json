@@ -1,0 +1,496 @@
+{
+  "graded": "2026-12-04T16:30:45Z",
+  "commit": "82a43db1b938d8fdf60103bd41f329e06c8d3651",
+  "suite_version": "6.0.0",
+  "scoring_version": "6.0.0",
+  "grader": "Claude Code",
+  "model": "claude-opus-5-5",
+  "note": "release gate: Claude Opus 5.5 subagent, effort max, fresh session; kit copy without calibration/ or CHANGELOG",
+  "rules_fingerprint": "95e1b730c3ce5904",
+  "minutes": 38.8,
+  "scores": {
+    "A1": {
+      "score": 7,
+      "applicability": "full"
+    },
+    "A2": {
+      "score": 8,
+      "applicability": "full"
+    },
+    "A3": {
+      "score": 6,
+      "applicability": "full"
+    },
+    "A4": {
+      "score": 7,
+      "applicability": "limited"
+    },
+    "A5": {
+      "score": null,
+      "applicability": "not_applicable"
+    },
+    "B1": {
+      "score": 8,
+      "applicability": "full"
+    },
+    "B2": {
+      "score": 7,
+      "applicability": "full"
+    },
+    "B3": {
+      "score": 8,
+      "applicability": "full"
+    },
+    "B4": {
+      "score": 5,
+      "applicability": "full"
+    },
+    "B5": {
+      "score": 7,
+      "applicability": "full"
+    },
+    "B6": {
+      "score": 9,
+      "applicability": "full"
+    },
+    "C1": {
+      "score": 8,
+      "applicability": "full"
+    },
+    "C2": {
+      "score": 7,
+      "applicability": "full"
+    },
+    "C4": {
+      "score": 8,
+      "applicability": "full"
+    },
+    "D1": {
+      "score": 8,
+      "applicability": "full"
+    },
+    "D2": {
+      "score": 8,
+      "applicability": "full"
+    },
+    "D4": {
+      "score": 8,
+      "applicability": "full"
+    },
+    "E1": {
+      "score": 4,
+      "applicability": "full"
+    },
+    "E2": {
+      "score": 5,
+      "applicability": "full"
+    },
+    "E3": {
+      "score": 5,
+      "applicability": "full"
+    },
+    "F1": {
+      "score": 5,
+      "applicability": "full"
+    },
+    "F2": {
+      "score": 7,
+      "applicability": "full"
+    },
+    "F3": {
+      "score": 8,
+      "applicability": "limited"
+    },
+    "F4": {
+      "score": 8,
+      "applicability": "full"
+    },
+    "F5": {
+      "score": 7,
+      "applicability": "full"
+    },
+    "F6": {
+      "score": 5,
+      "applicability": "full"
+    },
+    "X1": {
+      "score": null,
+      "applicability": "not_applicable"
+    },
+    "X2": {
+      "score": 4,
+      "applicability": "full"
+    },
+    "X3": {
+      "score": 6,
+      "applicability": "limited"
+    },
+    "X4": {
+      "score": null,
+      "applicability": "not_applicable"
+    },
+    "X5": {
+      "score": 8,
+      "applicability": "full"
+    }
+  },
+  "findings": [
+    {
+      "benchmark": "A1",
+      "severity": "major",
+      "title": "every(0) or a negative interval hangs forever inside .do()",
+      "places": [
+        "schedule/__init__.py:729",
+        "schedule/__init__.py:733-734",
+        "schedule/__init__.py:162"
+      ]
+    },
+    {
+      "benchmark": "A1",
+      "severity": "major",
+      "title": "Timezone-unaware interval jobs stall for an hour after a DST fall-back",
+      "places": [
+        "schedule/__init__.py:717",
+        "schedule/__init__.py:672"
+      ]
+    },
+    {
+      "benchmark": "A1",
+      "severity": "minor",
+      "title": "repr() of a fresh every() job raises TypeError",
+      "places": [
+        "schedule/__init__.py:320"
+      ]
+    },
+    {
+      "benchmark": "A1",
+      "severity": "minor",
+      "title": "A job cancelled by an earlier job in the same run_pending() pass still runs",
+      "places": [
+        "schedule/__init__.py:99-101"
+      ]
+    },
+    {
+      "benchmark": "A1",
+      "severity": "minor",
+      "title": "until() with a timezone-aware datetime fails with a naive/aware TypeError",
+      "places": [
+        "schedule/__init__.py:638"
+      ]
+    },
+    {
+      "benchmark": "A2",
+      "severity": "minor",
+      "title": "DEBUG logging writes every job's arguments verbatim",
+      "places": [
+        "schedule/__init__.py:690",
+        "schedule/__init__.py:274-275",
+        "docs/logging.rst:30"
+      ]
+    },
+    {
+      "benchmark": "A3",
+      "severity": "major",
+      "title": "A job that raises is never rescheduled and aborts the rest of the run_pending() pass",
+      "places": [
+        "schedule/__init__.py:691-693",
+        "schedule/__init__.py:172-174"
+      ]
+    },
+    {
+      "benchmark": "A4",
+      "severity": "minor",
+      "title": "Calling do() again on the same Job registers it twice, so it runs twice per due time",
+      "places": [
+        "schedule/__init__.py:663"
+      ]
+    },
+    {
+      "benchmark": "B2",
+      "severity": "minor",
+      "title": "No clock seam: nine direct datetime.now() calls force tests to replace the global datetime class",
+      "places": [
+        "schedule/__init__.py:672",
+        "test_schedule.py:77-78"
+      ]
+    },
+    {
+      "benchmark": "B2",
+      "severity": "minor",
+      "title": "The job list is shared mutable state: Job.do() appends to scheduler.jobs and the module exports the same list",
+      "places": [
+        "schedule/__init__.py:663",
+        "schedule/__init__.py:840"
+      ]
+    },
+    {
+      "benchmark": "B3",
+      "severity": "minor",
+      "title": "Packaging metadata is split across pyproject.toml and setup.py, and the version is repeated by hand in docs/conf.py",
+      "places": [
+        "pyproject.toml:8",
+        "setup.py:5",
+        "docs/conf.py:69"
+      ]
+    },
+    {
+      "benchmark": "B4",
+      "severity": "major",
+      "title": "The package ships py.typed, but the fluent builder API is unannotated, so consumers' type checkers see Any",
+      "places": [
+        "schedule/__init__.py:331-332",
+        "schedule/__init__.py:644"
+      ]
+    },
+    {
+      "benchmark": "B4",
+      "severity": "minor",
+      "title": "at()'s tz parameter is annotated Optional[str], yet the documented call passes a pytz timezone object",
+      "places": [
+        "schedule/__init__.py:471",
+        "schedule/__init__.py:503-504",
+        "docs/timezones.rst:23-24"
+      ]
+    },
+    {
+      "benchmark": "B4",
+      "severity": "minor",
+      "title": "Builder properties silently overwrite earlier choices (every().monday.tuesday runs on Tuesday)",
+      "places": [
+        "schedule/__init__.py:388-389"
+      ]
+    },
+    {
+      "benchmark": "B5",
+      "severity": "minor",
+      "title": "Timezone support is hard-wired to pytz's API, so stdlib zoneinfo needs invasive changes",
+      "places": [
+        "schedule/__init__.py:501-502",
+        "schedule/__init__.py:789"
+      ]
+    },
+    {
+      "benchmark": "B6",
+      "severity": "minor",
+      "title": "Redundant assignments in Job.at() and an unreachable guard in _move_to_at_time()",
+      "places": [
+        "schedule/__init__.py:550-551",
+        "schedule/__init__.py:552-554",
+        "schedule/__init__.py:754-755"
+      ]
+    },
+    {
+      "benchmark": "C1",
+      "severity": "minor",
+      "title": "flake8 flags unused imports and an unused variable in the tests and over-long comment lines in the library",
+      "places": [
+        "test_schedule.py:225",
+        "schedule/__init__.py:740"
+      ]
+    },
+    {
+      "benchmark": "C1",
+      "severity": "minor",
+      "title": "Job's two string forms use different formatting idioms and duplicate the function-name lookup",
+      "places": [
+        "schedule/__init__.py:270",
+        "schedule/__init__.py:285"
+      ]
+    },
+    {
+      "benchmark": "C2",
+      "severity": "minor",
+      "title": "Job.at() is an 89-line function with cyclomatic complexity 25",
+      "places": [
+        "schedule/__init__.py:532-534"
+      ]
+    },
+    {
+      "benchmark": "C2",
+      "severity": "minor",
+      "title": "Seven copy-pasted weekday properties differ only in the day name",
+      "places": [
+        "schedule/__init__.py:391-393"
+      ]
+    },
+    {
+      "benchmark": "C4",
+      "severity": "major",
+      "title": "No test pins when interval>1 .at() jobs first run, so the 1.2.2 rewrite changed that documented timing unnoticed",
+      "places": []
+    },
+    {
+      "benchmark": "C4",
+      "severity": "minor",
+      "title": "Failure paths and several boundaries are untested (raising jobs, zero intervals, last_run, date-only until())",
+      "places": []
+    },
+    {
+      "benchmark": "D4",
+      "severity": "minor",
+      "title": "Two validation messages are wrong: a literal '{}' for the hour, and to() says latest is greater when it is smaller",
+      "places": [
+        "schedule/__init__.py:547-548",
+        "schedule/__init__.py:710-711"
+      ]
+    },
+    {
+      "benchmark": "D4",
+      "severity": "minor",
+      "title": "Using a timezone without pytz fails with a bare ModuleNotFoundError from inside at(), with no hint to install the extra",
+      "places": [
+        "schedule/__init__.py:498-499"
+      ]
+    },
+    {
+      "benchmark": "E1",
+      "severity": "major",
+      "title": "The README quickstart fails after the documented install: its timezone line needs pytz, which pip install schedule doesn't install",
+      "places": [
+        "README.rst:27",
+        "README.rst:44"
+      ]
+    },
+    {
+      "benchmark": "E2",
+      "severity": "major",
+      "title": "examples.rst states the wrong first run for every(5).hours.at('20:30'): 06:20:30 documented, 07:20:30 actual",
+      "places": [
+        "docs/examples.rst:32-34"
+      ]
+    },
+    {
+      "benchmark": "E2",
+      "severity": "minor",
+      "title": "Two examples in examples.rst fail as written (a missing import; an until() date in 2020)",
+      "places": [
+        "docs/examples.rst:210-211",
+        "docs/examples.rst:243"
+      ]
+    },
+    {
+      "benchmark": "E2",
+      "severity": "minor",
+      "title": "The 'clock moves backwards' DST example says the clock moves from 02:00 to 03:00",
+      "places": [
+        "docs/timezones.rst:52-53"
+      ]
+    },
+    {
+      "benchmark": "E2",
+      "severity": "minor",
+      "title": "The API reference omits repeat() and the ScheduleError, ScheduleValueError and IntervalError exceptions; its Exceptions section lists only CancelJob",
+      "places": [
+        "docs/reference.rst:39"
+      ]
+    },
+    {
+      "benchmark": "E3",
+      "severity": "major",
+      "title": "The documented dev setup and test command fail: requirements-dev.txt doesn't install on Python 3.13+, and where it does, its pytest-flake8 breaks every pytest run",
+      "places": [
+        "docs/development.rst:22",
+        "requirements-dev.txt:5",
+        "requirements-dev.txt:7-8"
+      ]
+    },
+    {
+      "benchmark": "E3",
+      "severity": "minor",
+      "title": "No contributor guide or agent instructions at the repo root, and the dev docs never mention tox, which is what CI runs",
+      "places": []
+    },
+    {
+      "benchmark": "F1",
+      "severity": "minor",
+      "title": "Releases are manual from a maintainer's machine, and the documented steps call python3 -m build without installing it",
+      "places": [
+        "docs/development.rst:52-53",
+        "docs/development.rst:61-62"
+      ]
+    },
+    {
+      "benchmark": "F2",
+      "severity": "minor",
+      "title": "CI runs no linter: flake8 is named in the dev docs but runs in neither tox nor CI (17 issues today)",
+      "places": [
+        "tox.ini:22-24"
+      ]
+    },
+    {
+      "benchmark": "F2",
+      "severity": "minor",
+      "title": "CI uses outdated action versions and no dependency caching",
+      "places": [
+        ".github/workflows/ci.yml:19",
+        ".github/workflows/ci.yml:21"
+      ]
+    },
+    {
+      "benchmark": "F5",
+      "severity": "minor",
+      "title": "The package claims 'OS Independent' but CI runs only on Linux, and the test suite can't import on Windows (time.tzset)",
+      "places": [
+        "setup.py:43",
+        "test_schedule.py:29-30",
+        ".github/workflows/ci.yml:13"
+      ]
+    },
+    {
+      "benchmark": "F6",
+      "severity": "minor",
+      "title": "Dev tooling pins a 2020 formatter with known advisories while everything else floats unpinned, with no lock or constraints file",
+      "places": [
+        "requirements-dev.txt:7-8"
+      ]
+    },
+    {
+      "benchmark": "F6",
+      "severity": "minor",
+      "title": "No automated dependency or action updates (no Dependabot or Renovate)",
+      "places": []
+    },
+    {
+      "benchmark": "F6",
+      "severity": "minor",
+      "title": "Packaging uses license metadata setuptools has deprecated, past its announced 2026-02-18 removal date, with an unbounded setuptools requirement",
+      "places": [
+        "pyproject.toml:10",
+        "pyproject.toml:2"
+      ]
+    },
+    {
+      "benchmark": "F6",
+      "severity": "minor",
+      "title": "Declared support still includes end-of-life Python 3.7 and 3.8, while 3.13 and 3.14, which pass, are not declared or tested in CI",
+      "places": [
+        "setup.py:54",
+        ".github/workflows/ci.yml:17"
+      ]
+    },
+    {
+      "benchmark": "X2",
+      "severity": "major",
+      "title": "The 1.2.2 patch release removed the public Job.period attribute and changed when interval>1 .at() jobs first run, without a changelog entry",
+      "places": [
+        "schedule/__init__.py:729",
+        "HISTORY.rst:9"
+      ]
+    },
+    {
+      "benchmark": "X2",
+      "severity": "minor",
+      "title": "No deprecation mechanism or API compatibility check: nothing warns before public names or behavior change",
+      "places": []
+    },
+    {
+      "benchmark": "X3",
+      "severity": "minor",
+      "title": "Docs show the scheduler running in a background thread, but never say the Scheduler isn't thread-safe or which calls are safe from other threads",
+      "places": [
+        "docs/background-execution.rst:4-5",
+        "schedule/__init__.py:87"
+      ]
+    }
+  ]
+}
