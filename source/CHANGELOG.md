@@ -8,7 +8,7 @@ Versioning rules for the suite itself:
 
 After any major or minor change, re-run calibration (`calibration/README.md`) before trusting new scores.
 
-## 6.0.0 (unreleased)
+## 6.0.0
 A new major, with a reshaped rubric and new scoring rules (scoring 6.0.0). **Scores aren't comparable with 5.x:** benchmarks were merged and their boundaries redrawn, so a 6.0 report starts a new baseline. 6.0 reads format-5 reports, but grades only under its own rules. Reports graded with 4.x and 5.x stay readable with those kits, which the site keeps serving at `/v4/` and `/v5/`.
 
 - **31 benchmarks instead of 35** (26 core and 5 conditional). The coverage is the same; what changed is the overlap, where one concern lived in several benchmarks, so one root cause was penalized more than once and graders disagreed about where a finding belonged. IDs that remain keep their meaning, and the merged ones are retired rather than renumbered:

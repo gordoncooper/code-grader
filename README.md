@@ -19,7 +19,7 @@ It has browser tools that need no installs (new to it? take the [guided first ru
 | [Review a report](https://gordoncooper.github.io/code-grader/app/review.html?repo=gordoncooper/code-grader) | Load a project from this repo (or from files), check the report, see why each score is what it is, compare it with the last one, and answer decisions |
 | [Projects](https://gordoncooper.github.io/code-grader/app/projects.html?repo=gordoncooper/code-grader) | Every project at once: where each stands, its trends, what's waiting on whom, time and cost, and every decision waiting for a person |
 
-The site always serves the newest bundle in [`bundle/web/`](bundle/), and each major version at its own path ([`/v4/`](https://gordoncooper.github.io/code-grader/v4/), [`/v5/`](https://gordoncooper.github.io/code-grader/v5/)), so a project pinned to a major keeps its rules. It's published by [`.github/workflows/pages.yml`](.github/workflows/pages.yml) whenever that folder changes on `main`.
+The site always serves the newest bundle in [`bundle/web/`](bundle/), and each major version at its own path ([`/v4/`](https://gordoncooper.github.io/code-grader/v4/), [`/v5/`](https://gordoncooper.github.io/code-grader/v5/), [`/v6/`](https://gordoncooper.github.io/code-grader/v6/)), so a project pinned to a major keeps its rules. It's published by [`.github/workflows/pages.yml`](.github/workflows/pages.yml) whenever that folder changes on `main`.
 
 ## Layout
 

@@ -29,8 +29,8 @@ The browser tests build the site from `source/` and run the page's engine calls 
 ```bash
 pip install -r tests/requirements.txt
 python -m playwright install chromium
-python -m pytest tests -m "not browser"     # engine and command line, a few seconds
-python -m pytest tests -m browser            # the website, about a minute
+python -m pytest tests -m "not browser"     # engine and command line, about 6 minutes (2 with -n 2)
+python -m pytest tests -m browser            # the website, about 7 minutes (5 with -n 2)
 ```
 
 `GRADEKIT=path/to/gradekit.py` runs the engine tests against another copy, e.g. an older release, to confirm a test catches the bug it pins. `CHROME_PATH` points the browser tests at an installed Chrome instead of Playwright's.
