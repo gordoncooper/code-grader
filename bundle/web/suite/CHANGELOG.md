@@ -1,12 +1,71 @@
 # Changelog
 
 Versioning rules for the suite itself:
-- **Major:** a change that can break existing setups: the report format, the prompts' workflow, or the scoring rules. Each project pins the major it uses (`suite = "5"` in `project.toml`).
+- **Major:** a change that can break existing setups: the report format, the prompts' workflow, or the scoring rules. Each project pins the major it uses (`suite = "6"` in `project.toml`).
 - **Scoring version:** separate from the kit version, it changes only with rules that can move scores, i.e. new or removed benchmarks, changed anchors, caps, weights, targets or maturity rules. It's `suite_version` in `config/defaults.toml`, part of every config fingerprint. Scores from different scoring majors are **not comparable**, and `gradekit diff` won't treat their deltas as regressions.
 - **Minor:** clarified wording that shouldn't move scores, new optional fields, new tool commands. Re-run calibration to confirm.
 - **Patch:** typos, formatting, documentation.
 
 After any major or minor change, re-run calibration (`calibration/README.md`) before trusting new scores.
+
+## 6.0.0
+A new major, with a reshaped rubric and new scoring rules (scoring 6.0.0). **Scores aren't comparable with 5.x:** benchmarks were merged and their boundaries redrawn, so a 6.0 report starts a new baseline. 6.0 reads format-5 reports, but grades only under its own rules. Reports graded with 4.x and 5.x stay readable with those kits, which the site keeps serving at `/v4/` and `/v5/`.
+
+- **31 benchmarks instead of 35** (26 core and 5 conditional). The coverage is the same; what changed is the overlap, where one concern lived in several benchmarks, so one root cause was penalized more than once and graders disagreed about where a finding belonged. IDs that remain keep their meaning, and the merged ones are retired rather than renumbered:
+  - **C1 Readability & Consistency** absorbs C3 (conventions and idiom). Function length and nesting move to C2. Its base weight stays 2, and it takes over C3's question effects.
+  - **E3 Contributor & Agent Experience** absorbs E4 (standard tooling) and X6 (agent-readiness). Base weight 2; `E4-cap-1` is now `E3-cap-1`; a 9 or 10 needs instructions with the exact commands. Publishing in native formats moves to F1.
+  - **D3 Practicality** is retired: technology fit goes to B1, gold-plating to B6, realistic data volumes to F4, and operating cost to X4.
+  - **A4 Idempotence & Safe Retries** keeps idempotence. Deterministic tests and injected time and randomness move to C4, and reproducible builds to F2.
+- **One home for each shared concern.** Error handling is A3, messages that say what to do next D4, and diagnosing a running system F3 (exit codes left D2's examples). Health checks are F1, committed secrets A2, license compatibility X5, the quickstart E1 (`E2-cap-1` now covers the rest of the docs), and the changelog E2 (X2 checks it's honest about breaking changes).
+- **Weights and questions:** `team` (solo, large, open source) now adjusts C1 instead of C3, a package adjusts E3 instead of E4, and a throwaway project no longer raises Practicality.
+- **Calibrated before release:** three independent grades of the golden repo under the final rules are each within tolerance of its expected scores (on 96–100% of benchmarks, mean absolute error 0.36–0.43), and no benchmark spreads more than 1 point across them (mean 0.36, against 0.82 before the wording fixes below). The maintainer accepted the expected scores for the merged benchmarks (C1 7, E3 5).
+- **The bundled example is re-graded under 6.0:** its findings moved to the benchmarks that own them now (A4-002 is C4-002, D3-001 is A1-002, E4-001 and X6-001 are E3-002 and E3-003). Its latest overall is 4.8 (L0), from 4.9.
+
+- **Removed, with the 4.x reports:**
+  - the 4.x scoring rules (`config/scoring/4.2.0.toml`) and the format-4 schema;
+  - the zone severity shift and round-half-even;
+  - `gradekit migrate`, the `migrated` marker and the grading CI's migration pull requests. To move a project to a new major, people change its pin in `project.toml`.
+- **Old reports are refused, with what to do.** Every command and the website refuse a format-4 report and name the kit that reads it. `validate` refuses a `migrated` marker and any scoring major other than the kit's, and `carry` won't carry from a report graded under other rules.
+- **The bundled example** is format 5, graded under the current rules, and every benchmark below its target has a path there. Its scores don't change.
+- **The rubric files are the one source.** `rubric/catalog.json` and `rubric/rubric.json` are made from them by `gradekit rubric --write`, and `gradekit rubric --check` lints the files and fails if either JSON file is stale (replacing `rubric --out`). What the engine used to hard-code is now written in the rubric:
+  - `Scope: repo` marks the benchmarks a monorepo's repo report grades;
+  - `Re-grade: any source change` marks the ones a pull-request check always grades again;
+  - `Sensitive: yes` makes a benchmark sensitive by default when publishing;
+  - `automatic: open critical gap` marks a cap that holds without a finding.
+
+  The values don't change, and neither does the calibration fingerprint.
+- **`gradekit calibration analyze`** reports what the calibration runs say about the rubric itself: each benchmark's spread across runs, benchmarks that rarely apply, pairs that move together across repos once each repo's level is taken out, and the same code filed under different benchmarks by different graders. `calibration add-run` saves each run's findings for it.
+- **Candidate golden repos across kinds of code:** a Go service, a TypeScript web app, a Rust command-line tool and a Python ML codebase (`calibration/candidates/`), each graded once by a reference grader. Their expected scores are proposals: `calibration run` doesn't count them until a person reviews them and adds three runs. `calibration analyze` reads them by default (`--golden-dir` is repeatable), and says when there are too few repos for its "move together" list to mean much.
+- **What the five repos settle about the rubric's shape:** B1 and B2 don't move together across repos, nor do B5 and B6, and D4 doesn't echo B4 for a library or E1 for an app, so all of them stay. The ML codebase showed no missing benchmark. With one run for four of the five repos this is thin evidence, and the candidates' three runs each will test it.
+- **Rubric wording that the reference graders asked for:**
+  - `A1-cap-1` is for tests that run and fail; a test command that runs none is C4's and E3's. `A1-cap-2` covers data the user keeps, saved state such as a training checkpoint included, on a supported path.
+  - `A3-cap-1` covers ignored error returns as well as catch-all blocks. `A5-cap-2` applies when the project runs or ships its own deployment; otherwise A5 grades whether the docs say where the data lives and how to back it up.
+  - `B2-cap-1`'s major modules include the feature folders code is organized by. Hard-coded environment values are F1's, not B5's.
+  - D1: a feature that runs but gives a wrong result in some cases stays `complete` (that's A1's). E2: a clear error with no way to do what the docs promise is still `major`.
+  - `X1-cap-1`'s core flows are what the app is for. `X3-cap-1` is for concurrent writes that can corrupt or lose state, and check-then-act on a database is A4's. X2 says how to judge breaking releases before 1.0.
+  - F1 is `limited` for code delivered only as a repository to clone and run; F3 is `full` for a command-line tool.
+- **Grader guidance:** a gate can be `limited` only where its rubric says when. A gaming pattern is gaming when it's aimed at the grade; in long-standing code it's an ordinary defect. Default linters for JavaScript, TypeScript, Rust and Go. Clearer definitions for type escape hatches, test counts with no tests, long functions, script complexity, dead code and time to a first test. Secrets are cited by a nearby line, never quoted. The example's "No CI" finding is `major`, as the severity table says.
+- **Tools:** a public report also withholds the commands that only withheld findings cite. `report score --clear-gaming-flags` drops a benchmark's gaming flags. Running gradekit as a command no longer leaves bytecode folders in the kit.
+- **The golden repo's earlier 6.0 runs are kept** (runs 16–18). They were graded before the wording changes, so they don't count toward the result.
+- **Rubric wording, where the first calibration runs' graders disagreed** (each benchmark below spread by 2 or 3 points on the golden repo):
+  - **E2:** a docs error that states a wrong result, time, value or default in a behavior users rely on is `major`, like one that gives a failing program.
+  - **X2** gets assessment steps (find the public API by the docs and the language's conventions, then compare it with the previous release's) and anchors.
+  - **F6:** a deprecation with a removal date within six months is `major` unless something pins a version that still supports it, and a setup that fails today is E3's alone.
+  - **B5** takes its likely changes from the project's own issues, roadmap or docs, names them, and says where B5 ends and B2 begins.
+  - Smaller boundaries: release automation is F1's alone (not F2's), a D1 feature with an edge-case defect stays `complete`, and X5 grades only licensing for distributed software without regulated data. Pillar X has a shared scale for benchmarks without anchors of their own, and X5 has anchors.
+  - The golden repo's expected E2 is 5 and X2 is 4: see its `set_by`.
+- **Fixes from the first 6.0 calibration runs,** where all three graders hit the same problems:
+  - **Cut quotes are flagged.** A `--cite` range longer than 3 lines still keeps its first 3, so a chain of commands doesn't stop halfway, but the quote records the range asked for (`cut_from`), and `report check` lists it until it's cited again.
+  - **A command run twice keeps both outputs.** An excerpt given with `--command @N` is checked against command N, and `report check` accepts an excerpt from any recorded command with the same text. `report update command/N --command-text` moves only the evidence that came from that command.
+  - **Color codes don't count** when an excerpt is matched against a command's output.
+  - **Ranking follows each benchmark's order of actions.** An action's new score assumes the benchmark's earlier actions are done, so none ranks above an earlier one; the earlier one moves up to just before it, and the tier's reason says what it comes after.
+  - `doctor` warns when tokens or keys are in the environment, and its fix for a grading repo without a remote names `--delivery save`. `grader.md` says to unset them for the commands that run the repo's code, and to deliver with `save` when `pr` can't work but the grading repo can be written.
+  - The card says a lone `--note` goes on all the evidence, as the tool does. `report action` notes a planned 9 or 10 that the benchmark's strengths or enforcement can't support yet. A feature given again says it replaced the evidence. `report show REPORT limitations` works. The minutes a report counts follow its finish time when `report check --write` stamps it again. A report names its config files relative to the grading repo, and `doctor` counts the files git lists.
+  - The metric definitions say which dependencies count, how to set a linter beside a formatter, what counts as an error, how to count lines and long functions, what to record when the quickstart fails, and how to write a command that `guard` can run again.
+  - Stale text: the glossary no longer counts the benchmarks, `defaults.toml` names A4 as the rubric does, `grader.md`'s example has scoring 6.0.0, and `weights.md` has its legend once.
+- `report.md` lists decisions already answered, not only the pending ones.
+- Every report in a monorepo folder must come from the same kit major.
+- **The engine is split into modules.** `tools/gradekit.py` is now the entry point. The engine is the `tools/gradekit_core/` package beside it: 26 modules, one per area (configuration, rollup, validate, authoring, render, ci and so on), each importing only from the modules before it, and each adding its own commands to the command line (`cli.py` lists them in order). Commands, output and `import gradekit` don't change. An agent that copies the kit file by file needs the package too; `AGENT.md` says so.
 
 ## 5.1.0
 Closes ways around the scores, found by a review of 5.0.1 and a red-team pass over the fixes, and hardens the paths agents use. No scoring rules change: config fingerprints and the calibration fingerprint stay the same, and every graded score recomputes the same. Before upgrading:

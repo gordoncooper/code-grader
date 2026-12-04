@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://cdn.jsdelivr.net https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self' blob:">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Home · Code Grading Suite</title>
-<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 35 benchmarks and improve them.">
+<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 31 benchmarks and improve them.">
 <link rel="stylesheet" href="assets/style.css">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="alternate" type="text/markdown" href="AGENT.md" title="Agent entry point">
@@ -16,11 +16,11 @@
 <header class="topbar">
   
   <a class="brand" href="index.html">Code <span>Grading</span> Suite</a>
-  <span class="ver">v5.1.0</span>
+  <span class="ver">v6.0.0</span>
   <nav class="main" aria-label="Main"><a href="docs/GETTING-STARTED.html">Get started</a><a href="app/setup.html">Set up</a><a href="app/run.html">Start a run</a><a href="app/review.html">Review</a><a href="app/projects.html">Projects</a><a href="docs/README.html">Docs</a></nav>
   <span class="spacer"></span>
   <a class="top opt" href="AGENT.md">AGENT.md</a>
-  <a class="top opt" href="downloads/code-grading-suite-5.1.0.zip">Download</a>
+  <a class="top opt" href="downloads/code-grading-suite-6.0.0.zip">Download</a>
 </header>
 <main id="main">
 <div class="home">
@@ -28,7 +28,7 @@
     <div>
       <div class="eyebrow">For people who run coding agents</div>
       <h1>Grade code like a staff engineer. Improve it without gaming the grade.</h1>
-      <p class="lede">Agents score a codebase from 1 to 10 on 35 benchmarks, back every score with checkable evidence, and improve the code toward clear targets. You steer it all from this website, with nothing to install.</p>
+      <p class="lede">Agents score a codebase from 1 to 10 on 31 benchmarks, back every score with checkable evidence, and improve the code toward clear targets. You steer it all from this website, with nothing to install.</p>
       <div class="actions">
         <a class="btn primary" href="docs/GETTING-STARTED.html">Get started</a>
         <a class="btn" href="app/review.html?sample=1&amp;tour=1">Take a guided first run</a>
@@ -38,8 +38,8 @@
     </div>
     <div class="stat-card">
       <div class="stats">
-        <div><b>29</b><span>core benchmarks</span></div>
-        <div><b>6</b><span>conditional</span></div>
+        <div><b>26</b><span>core benchmarks</span></div>
+        <div><b>5</b><span>conditional</span></div>
         <div><b>8</b><span>presets</span></div>
       </div>
       <ul class="ladder"><li><i>L0</i>Not viable</li><li><i>L1</i>Prototype</li><li><i>L2</i>Usable / Beta</li><li><i>L3</i>Production-ready</li><li><i>L4</i>Exemplary</li></ul>
@@ -84,7 +84,7 @@
   <section class="block">
     <h2>The benchmarks</h2>
     <p class="sub">Grouped into six pillars, plus conditional benchmarks that apply only to some projects. Each one is classified <code>full</code>, <code>limited</code> or <code>not_applicable</code> for the code being graded. <a href="docs/rubric/weights.html#resulting-weights-by-preset">Weights by preset →</a></p>
-    <div class="pillars"><div class="pillar"><h3><span class="pid">A</span><a href="docs/rubric/A-correctness-trust.html">Correctness &amp; Trust</a></h3><ul><li><code>A1</code>Correctness &amp; Functional Behavior<span class="gate" title="Always a gate">gate</span></li><li><code>A2</code>Security &amp; Privacy<span class="gate" title="Always a gate">gate</span></li><li><code>A3</code>Robustness &amp; Error Handling</li><li><code>A4</code>Idempotence &amp; Determinism</li><li><code>A5</code>Durability &amp; Recoverability</li></ul></div><div class="pillar"><h3><span class="pid">B</span><a href="docs/rubric/B-design-structure.html">Design &amp; Structure</a></h3><ul><li><code>B1</code>Architecture &amp; Design Fitness</li><li><code>B2</code>Modularity &amp; Decoupling</li><li><code>B3</code>Structure &amp; Organization</li><li><code>B4</code>Interface Design &amp; Contracts</li><li><code>B5</code>Flexibility &amp; Extensibility</li><li><code>B6</code>Leanness</li></ul></div><div class="pillar"><h3><span class="pid">C</span><a href="docs/rubric/C-code-health.html">Code Health</a></h3><ul><li><code>C1</code>Readability &amp; Clarity</li><li><code>C2</code>Maintainability &amp; Complexity</li><li><code>C3</code>Consistency &amp; Idiomatic Code</li><li><code>C4</code>Test Suite Quality</li></ul></div><div class="pillar"><h3><span class="pid">D</span><a href="docs/rubric/D-value-fitness.html">Value &amp; Fitness for Purpose</a></h3><ul><li><code>D1</code>Feature Completeness</li><li><code>D2</code>Gap Coverage</li><li><code>D3</code>Practicality</li><li><code>D4</code>Intuitiveness</li></ul></div><div class="pillar"><h3><span class="pid">E</span><a href="docs/rubric/E-adoption-experience.html">Adoption &amp; Experience</a></h3><ul><li><code>E1</code>Adopter Friendliness</li><li><code>E2</code>Documentation</li><li><code>E3</code>Developer Experience &amp; Inner Loop</li><li><code>E4</code>Native Tooling &amp; Ecosystem Fit</li></ul></div><div class="pillar"><h3><span class="pid">F</span><a href="docs/rubric/F-operations-delivery.html">Operations &amp; Delivery</a></h3><ul><li><code>F1</code>Ease of Deployability</li><li><code>F2</code>Build, CI/CD &amp; Automation</li><li><code>F3</code>Observability &amp; Debuggability</li><li><code>F4</code>Performance, Efficiency &amp; Scalability</li><li><code>F5</code>Portability</li><li><code>F6</code>Dependency Health &amp; Longevity</li></ul></div><div class="pillar"><h3><span class="pid">X</span><a href="docs/rubric/X-conditional.html">Conditional</a></h3><ul><li><code>X1</code>Accessibility, UX &amp; Internationalization</li><li><code>X2</code>Public API Stability &amp; Upgradeability</li><li><code>X3</code>Concurrency Safety</li><li><code>X4</code>Cost Efficiency</li><li><code>X5</code>Compliance &amp; Licensing</li><li><code>X6</code>Agent-Readiness</li></ul></div></div>
+    <div class="pillars"><div class="pillar"><h3><span class="pid">A</span><a href="docs/rubric/A-correctness-trust.html">Correctness &amp; Trust</a></h3><ul><li><code>A1</code>Correctness &amp; Functional Behavior<span class="gate" title="Always a gate">gate</span></li><li><code>A2</code>Security &amp; Privacy<span class="gate" title="Always a gate">gate</span></li><li><code>A3</code>Robustness &amp; Error Handling</li><li><code>A4</code>Idempotence &amp; Safe Retries</li><li><code>A5</code>Durability &amp; Recoverability</li></ul></div><div class="pillar"><h3><span class="pid">B</span><a href="docs/rubric/B-design-structure.html">Design &amp; Structure</a></h3><ul><li><code>B1</code>Architecture &amp; Design Fitness</li><li><code>B2</code>Modularity &amp; Decoupling</li><li><code>B3</code>Structure &amp; Organization</li><li><code>B4</code>Interface Design &amp; Contracts</li><li><code>B5</code>Flexibility &amp; Extensibility</li><li><code>B6</code>Leanness</li></ul></div><div class="pillar"><h3><span class="pid">C</span><a href="docs/rubric/C-code-health.html">Code Health</a></h3><ul><li><code>C1</code>Readability &amp; Consistency</li><li><code>C2</code>Maintainability &amp; Complexity</li><li><code>C4</code>Test Suite Quality</li></ul></div><div class="pillar"><h3><span class="pid">D</span><a href="docs/rubric/D-value-fitness.html">Value &amp; Fitness for Purpose</a></h3><ul><li><code>D1</code>Feature Completeness</li><li><code>D2</code>Gap Coverage</li><li><code>D4</code>Intuitiveness</li></ul></div><div class="pillar"><h3><span class="pid">E</span><a href="docs/rubric/E-adoption-experience.html">Adoption &amp; Experience</a></h3><ul><li><code>E1</code>Adopter Friendliness</li><li><code>E2</code>Documentation</li><li><code>E3</code>Contributor &amp; Agent Experience</li></ul></div><div class="pillar"><h3><span class="pid">F</span><a href="docs/rubric/F-operations-delivery.html">Operations &amp; Delivery</a></h3><ul><li><code>F1</code>Ease of Deployability</li><li><code>F2</code>Build, CI/CD &amp; Automation</li><li><code>F3</code>Observability &amp; Debuggability</li><li><code>F4</code>Performance, Efficiency &amp; Scalability</li><li><code>F5</code>Portability</li><li><code>F6</code>Dependency Health &amp; Longevity</li></ul></div><div class="pillar"><h3><span class="pid">X</span><a href="docs/rubric/X-conditional.html">Conditional</a></h3><ul><li><code>X1</code>Accessibility, UX &amp; Internationalization</li><li><code>X2</code>Public API Stability &amp; Upgradeability</li><li><code>X3</code>Concurrency Safety</li><li><code>X4</code>Cost Efficiency</li><li><code>X5</code>Compliance &amp; Licensing</li></ul></div></div>
   </section>
 
   <section class="block">
@@ -94,14 +94,14 @@
       <tr><th>File</th><th>What it is</th></tr>
       <tr><td><a href="AGENT.md"><code>AGENT.md</code></a></td><td>Entry point for agents</td></tr>
       <tr><td><a href="llms.txt"><code>llms.txt</code></a></td><td>Short machine-readable index</td></tr>
-      <tr><td><a href="downloads/code-grading-suite-5.1.0.zip"><code>code-grading-suite-5.1.0.zip</code></a></td><td>The whole kit (459 KB), including the <code>gradekit</code> command-line tool<div class="hash">sha256 99cf80c965bb53a96483615d06f2d30a95ad795987186f11294afb5047e823c9</div></td></tr>
+      <tr><td><a href="downloads/code-grading-suite-6.0.0.zip"><code>code-grading-suite-6.0.0.zip</code></a></td><td>The whole kit (547 KB), including the <code>gradekit</code> command-line tool<div class="hash">sha256 dc0f6aad96216b0c79bcca28345e79eed8f9f8379e0809faec62fc1ab4110dc7</div></td></tr>
       <tr><td><a href="suite/prompts/grader.md"><code>suite/…</code></a></td><td>Raw kit files: prompts, rubric, config, schema, tools, examples</td></tr>
       <tr><td><a href="docs/README.html"><code>docs/…</code></a></td><td>The same documents, rendered for reading</td></tr>
     </table>
     <p class="note">Host this only on a server you control, over HTTPS: agents treat it as their instructions. Never put hidden checks or private reports here. <a href="docs/DEPLOY.html">Hosting guide →</a></p>
   </section>
 </div>
-<footer class="site">Code Grading Suite v5.1.0 · built 2026-11-25 · <a href="app/components.html">Components</a></footer>
+<footer class="site">Code Grading Suite v6.0.0 · built 2026-12-04 · <a href="app/components.html">Components</a></footer>
 </main>
 <script src="assets/site.js"></script>
 </body>

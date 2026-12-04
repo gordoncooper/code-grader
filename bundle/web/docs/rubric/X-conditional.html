@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://cdn.jsdelivr.net https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self' blob:">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>X · Conditional · Code Grading Suite</title>
-<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 35 benchmarks and improve them.">
+<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 31 benchmarks and improve them.">
 <link rel="stylesheet" href="../../assets/style.css">
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
 <link rel="alternate" type="text/markdown" href="../../AGENT.md" title="Agent entry point">
@@ -16,52 +16,73 @@
 <header class="topbar">
   <button class='menu-btn' type='button'>Menu</button>
   <a class="brand" href="../../index.html">Code <span>Grading</span> Suite</a>
-  <span class="ver">v5.1.0</span>
+  <span class="ver">v6.0.0</span>
   <nav class="main" aria-label="Main"><a href="../../docs/GETTING-STARTED.html">Get started</a><a href="../../app/setup.html">Set up</a><a href="../../app/run.html">Start a run</a><a href="../../app/review.html">Review</a><a href="../../app/projects.html">Projects</a><a href="../../docs/README.html" class="active" aria-current="page">Docs</a></nav>
   <span class="spacer"></span>
   <a class="top opt" href="../../AGENT.md">AGENT.md</a>
-  <a class="top opt" href="../../downloads/code-grading-suite-5.1.0.zip">Download</a>
+  <a class="top opt" href="../../downloads/code-grading-suite-6.0.0.zip">Download</a>
 </header>
-<div class="layout"><nav class="sidebar" aria-label="Documentation"><h4>Start</h4><a href="../../docs/GETTING-STARTED.html">Getting started</a><a href="../../docs/README.html">Overview &amp; reference</a><a href="../../docs/GLOSSARY.html">Glossary</a><a href="../../docs/AGENT.html">Agent entry point</a><a href="../../docs/DEPLOY.html">Hosting this site</a><h4>Configuration</h4><a href="../../docs/TUNING.html">Tuning guide</a><a href="../../docs/rubric/weights.html">How scoring works</a><a href="../../docs/config/defaults.html">Default config</a><a href="../../docs/config/project.example.html">Example project config</a><h4>Prompts</h4><a href="../../docs/prompts/grader.html">Grader</a><a href="../../docs/prompts/reviewer.html">Report reviewer</a><a href="../../docs/prompts/improver.html">Improver</a><a href="../../docs/prompts/pr-review.html">PR check</a><h4>Rubric</h4><a href="../../docs/rubric/A-correctness-trust.html">A · Correctness &amp; Trust</a><a href="../../docs/rubric/B-design-structure.html">B · Design &amp; Structure</a><a href="../../docs/rubric/C-code-health.html">C · Code Health</a><a href="../../docs/rubric/D-value-fitness.html">D · Value &amp; Fitness</a><a href="../../docs/rubric/E-adoption-experience.html">E · Adoption &amp; Experience</a><a href="../../docs/rubric/F-operations-delivery.html">F · Operations &amp; Delivery</a><a href="../../docs/rubric/X-conditional.html" class="active" aria-current="page">X · Conditional</a><h4>Guides</h4><a href="../../docs/calibration/README.html">Calibration</a><a href="../../docs/holdout/README.html">Hidden checks</a><a href="../../docs/CHANGELOG.html">Changelog</a></nav><main class="doc" id="main"><div class="docbar"><a class="btn" href="../../suite/rubric/X-conditional.md">View raw .md</a><button class="btn" type="button" data-copy="../../suite/rubric/X-conditional.md">Copy raw URL for an agent</button></div><details class="toc"><summary>On this page</summary><ul><li><a href="#x1-accessibility-ux-internationalization-ui-code">X1. Accessibility, UX &amp; Internationalization (UI code)</a></li><li><a href="#x2-public-api-stability-upgradeability-libraries-sdks-public-apis">X2. Public API Stability &amp; Upgradeability (libraries, SDKs, public APIs)</a></li><li><a href="#x3-concurrency-safety-concurrent-parallel-or-async-code">X3. Concurrency Safety (concurrent, parallel or async code)</a></li><li><a href="#x4-cost-efficiency-code-that-runs-on-paid-infrastructure-or-apis">X4. Cost Efficiency (code that runs on paid infrastructure or APIs)</a></li><li><a href="#x5-compliance-licensing-regulated-data-or-distributed-software">X5. Compliance &amp; Licensing (regulated data, or distributed software)</a></li><li><a href="#x6-agent-readiness-graded-by-default-in-this-workflow-because-agents-will-maintain-the-code">X6. Agent-Readiness (graded by default in this workflow, because agents will maintain the code)</a></li></ul></details><!-- Part of the Code Grading Suite v5.1.0. Read together with prompts/grader.md, which holds the scoring rules, anti-gaming rules and output format. -->
-<h1 id="conditional-benchmarks-rubric">Conditional benchmarks rubric<a class="anchor" href="#conditional-benchmarks-rubric" aria-label="Link to this section">#</a></h1>
+<div class="layout"><nav class="sidebar" aria-label="Documentation"><h4>Start</h4><a href="../../docs/GETTING-STARTED.html">Getting started</a><a href="../../docs/README.html">Overview &amp; reference</a><a href="../../docs/GLOSSARY.html">Glossary</a><a href="../../docs/AGENT.html">Agent entry point</a><a href="../../docs/DEPLOY.html">Hosting this site</a><h4>Configuration</h4><a href="../../docs/TUNING.html">Tuning guide</a><a href="../../docs/rubric/weights.html">How scoring works</a><a href="../../docs/config/defaults.html">Default config</a><a href="../../docs/config/project.example.html">Example project config</a><h4>Prompts</h4><a href="../../docs/prompts/grader.html">Grader</a><a href="../../docs/prompts/reviewer.html">Report reviewer</a><a href="../../docs/prompts/improver.html">Improver</a><a href="../../docs/prompts/pr-review.html">PR check</a><h4>Rubric</h4><a href="../../docs/rubric/A-correctness-trust.html">A · Correctness &amp; Trust</a><a href="../../docs/rubric/B-design-structure.html">B · Design &amp; Structure</a><a href="../../docs/rubric/C-code-health.html">C · Code Health</a><a href="../../docs/rubric/D-value-fitness.html">D · Value &amp; Fitness</a><a href="../../docs/rubric/E-adoption-experience.html">E · Adoption &amp; Experience</a><a href="../../docs/rubric/F-operations-delivery.html">F · Operations &amp; Delivery</a><a href="../../docs/rubric/X-conditional.html" class="active" aria-current="page">X · Conditional</a><h4>Guides</h4><a href="../../docs/calibration/README.html">Calibration</a><a href="../../docs/holdout/README.html">Hidden checks</a><a href="../../docs/CHANGELOG.html">Changelog</a></nav><main class="doc" id="main"><div class="docbar"><a class="btn" href="../../suite/rubric/X-conditional.md">View raw .md</a><button class="btn" type="button" data-copy="../../suite/rubric/X-conditional.md">Copy raw URL for an agent</button></div><details class="toc"><summary>On this page</summary><ul><li><a href="#x1-accessibility-ux-internationalization-ui-code">X1. Accessibility, UX &amp; Internationalization (UI code)</a></li><li><a href="#x2-public-api-stability-upgradeability-libraries-sdks-public-apis">X2. Public API Stability &amp; Upgradeability (libraries, SDKs, public APIs)</a></li><li><a href="#x3-concurrency-safety-concurrent-parallel-or-async-code">X3. Concurrency Safety (concurrent, parallel or async code)</a></li><li><a href="#x4-cost-efficiency-code-that-runs-on-paid-infrastructure-or-apis">X4. Cost Efficiency (code that runs on paid infrastructure or APIs)</a></li><li><a href="#x5-compliance-licensing-regulated-data-or-distributed-software">X5. Compliance &amp; Licensing (regulated data, or distributed software)</a></li></ul></details><!-- Part of the Code Grading Suite v6.0.0. Read together with prompts/grader.md, which holds the scoring rules, anti-gaming rules and output format. -->
+<h1 id="pillar-x-rubric-conditional">Pillar X rubric: Conditional<a class="anchor" href="#pillar-x-rubric-conditional" aria-label="Link to this section">#</a></h1>
+<p><em>Graded only where they apply: each one names the kind of code it covers.</em></p>
+<p><em>A benchmark here without anchors of its own is scored on this scale:</em></p>
+<ul>
+<li><strong>1–3:</strong> Absent, or harmful where it matters.</li>
+<li><strong>4–6:</strong> Present but partial, with real gaps.</li>
+<li><strong>7–8:</strong> Solid for this project's needs; minor gaps.</li>
+<li><strong>9–10:</strong> Thorough, automated where it can be, and verified.</li>
+</ul>
 <h2 id="x1-accessibility-ux-internationalization-ui-code">X1. Accessibility, UX &amp; Internationalization (<em>UI code</em>)<a class="anchor" href="#x1-accessibility-ux-internationalization-ui-code" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><strong>Measures:</strong> Semantic markup; keyboard navigation; focus management; correct ARIA; color contrast; screen-reader labels; responsive layout; loading, empty and error states; text externalized for translation; locale-aware formatting; right-to-left readiness where relevant.</li>
 <li><strong>Assess:</strong> Run axe or Lighthouse, then do a keyboard-only pass through core flows.</li>
-<li><strong>Caps:</strong> Core flows not keyboard-operable → max 4 (<code>X1-cap-1</code>).</li>
+<li><strong>Caps:</strong> Core flows (what the app is for, as its docs or main navigation present it) not keyboard-operable → max 4 (<code>X1-cap-1</code>).</li>
 </ul>
 <h2 id="x2-public-api-stability-upgradeability-libraries-sdks-public-apis">X2. Public API Stability &amp; Upgradeability (<em>libraries, SDKs, public APIs</em>)<a class="anchor" href="#x2-public-api-stability-upgradeability-libraries-sdks-public-apis" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>Measures:</strong> Semantic versioning, a changelog, a deprecation policy with warnings, backward-compatibility tests, a minimal public surface, a clear split between public and internal code, and migration guides for breaking changes.</li>
+<li><strong>Measures:</strong> Semantic versioning, a changelog that is honest about breaking changes, a deprecation policy with warnings, backward-compatibility tests, a minimal public surface, a clear split between public and internal code, and migration guides for breaking changes.</li>
+<li><strong>Not this:</strong> The changelog's quality as documentation (E2).</li>
+<li><strong>Assess:</strong> Do the same checks every time, so graders find the same things:
+<ul>
+<li><strong>Find the public API:</strong> what the docs and the API reference present, plus what the language's conventions make public (names without a leading underscore in Python, exported names in Go and JavaScript or TypeScript, <code>pub</code> items in Rust), unless the project marks it internal.</li>
+<li><strong>Compare it with the previous release's:</strong> diff the public names and signatures between the last two release tags, and between the last tag and this commit. A public name that's removed, or whose signature or behavior changes incompatibly, is a breaking change; check that the version number and the changelog say so.</li>
+<li><strong>Before 1.0,</strong> use the ecosystem's rule for what's a breaking release: Cargo and npm treat 0.16 → 0.17 as one, so a breaking change there is in order. Where the ecosystem has no rule, use the project's stated one, and if it states none, semantic versioning's (anything may change before 1.0).</li>
+<li>Look for deprecation warnings that name a replacement and a removal version, and for tests that pin old behavior.</li>
+</ul>
+</li>
+<li><strong>Anchors:</strong>
+<ul>
+<li><strong>1–3:</strong> No versioning discipline: breaking changes arrive unannounced, and nothing separates public from internal.</li>
+<li><strong>4–6:</strong> Versioned, but breaking changes reach minor or patch releases or go unmentioned in the changelog; deprecations are rare or silent.</li>
+<li><strong>7–8:</strong> Semantic versioning followed: breaking changes come with a major version, a changelog entry and a deprecation period first.</li>
+<li><strong>9–10:</strong> All of that, with a small, explicitly marked public surface, API compatibility checks in CI, and migration guides.</li>
+</ul>
+</li>
 <li><strong>Caps:</strong> Breaking changes shipped in minor or patch releases → max 4 (<code>X2-cap-1</code>).</li>
 </ul>
 <h2 id="x3-concurrency-safety-concurrent-parallel-or-async-code">X3. Concurrency Safety (<em>concurrent, parallel or async code</em>)<a class="anchor" href="#x3-concurrency-safety-concurrent-parallel-or-async-code" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><strong>Measures:</strong> Shared state is protected; no races, deadlocks or unawaited promises; no blocking the event loop; cancellation is propagated; parallelism is bounded. Race detectors or stress tests are used (<code>go test -race</code>, TSan, loom...).</li>
+<li><strong>Not this:</strong> Duplicate or lost writes from check-then-act on a database, whether from retries or from concurrent requests (A4).</li>
 <li><strong>Assess:</strong> <code>limited</code> for code that isn't concurrent itself but is commonly called from threads or async code, or whose docs show it used that way: grade what it promises about thread safety, and whether it says where it isn't safe. <code>not_applicable</code> only when neither the code nor its documented use is concurrent.</li>
-<li><strong>Caps:</strong> A demonstrable data race on shared mutable state → max 3 (<code>X3-cap-1</code>).</li>
+<li><strong>Caps:</strong> A demonstrable data race: concurrent writes to shared mutable state that can corrupt or lose it (out-of-order async results that only show stale data are scored by their consequence, without this cap) → max 3 (<code>X3-cap-1</code>).</li>
 </ul>
 <h2 id="x4-cost-efficiency-code-that-runs-on-paid-infrastructure-or-apis">X4. Cost Efficiency (<em>code that runs on paid infrastructure or APIs</em>)<a class="anchor" href="#x4-cost-efficiency-code-that-runs-on-paid-infrastructure-or-apis" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>Measures:</strong> Resources are right-sized; autoscaling and scale-to-zero where sensible; no runaway loops calling paid APIs; caching of expensive calls; storage lifecycle policies; resources tagged and costs visible; budget alerts.</li>
+<li><strong>Measures:</strong> Operating cost and effort are proportional to the value delivered. Resources are right-sized; autoscaling and scale-to-zero where sensible; no runaway loops calling paid APIs; caching of expensive calls; storage lifecycle policies; resources tagged and costs visible; budget alerts.</li>
 </ul>
 <h2 id="x5-compliance-licensing-regulated-data-or-distributed-software">X5. Compliance &amp; Licensing (<em>regulated data, or distributed software</em>)<a class="anchor" href="#x5-compliance-licensing-regulated-data-or-distributed-software" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><strong>Measures:</strong> Dependency licenses are compatible; an SBOM can be generated; audit logs exist for sensitive actions; data residency and retention controls; controls required by any applicable regimes (GDPR, HIPAA, SOC 2, PCI...) are present and documented.</li>
-</ul>
-<h2 id="x6-agent-readiness-graded-by-default-in-this-workflow-because-agents-will-maintain-the-code">X6. Agent-Readiness (<em>graded by default in this workflow, because agents will maintain the code</em>)<a class="anchor" href="#x6-agent-readiness-graded-by-default-in-this-workflow-because-agents-will-maintain-the-code" aria-label="Link to this section">#</a></h2>
+<li><strong>Assess:</strong> For distributed software that doesn't handle regulated data, grade the licensing part only: a license file, the license declared in the package metadata, dependency licenses compatible with it and with how the software is distributed, and whether an SBOM can be generated. The data controls apply only to code that handles regulated data. Score what applies; the parts that don't apply don't make it <code>limited</code>.</li>
+<li><strong>Anchors:</strong>
 <ul>
-<li><strong>Measures:</strong> An AI coding agent can work on this codebase safely and productively:
-<ul>
-<li>An <code>AGENTS.md</code>, <code>CLAUDE.md</code> or equivalent with exact build, test, lint and run commands.</li>
-<li>Fast, scoped, deterministic verification commands.</li>
-<li>Conventions and module boundaries written down.</li>
-<li>No tribal knowledge needed to make a correct change.</li>
-<li>Generated and protected files clearly marked.</li>
-<li>Clear signals of success and failure (exit codes, machine-readable output).</li>
+<li><strong>1–3:</strong> No license, or dependencies whose licenses forbid how the software is distributed; required controls missing.</li>
+<li><strong>4–6:</strong> Licensed, but the metadata, notices or required controls are missing or inconsistent.</li>
+<li><strong>7–8:</strong> The license is clear and declared, dependency licenses are checked, and the required controls are present.</li>
+<li><strong>9–10:</strong> License checks and SBOM generation run in CI; the required controls are documented and audited.</li>
 </ul>
 </li>
-<li><strong>Assess:</strong> Could an agent with no prior context make a correct, verified change from the repo alone?</li>
 </ul>
 <nav class="pager"><a href="../../docs/rubric/F-operations-delivery.html"><small>Previous</small>F · Operations &amp; Delivery</a><a class="next" href="../../docs/calibration/README.html"><small>Next</small>Calibration</a></nav></main></div>
 <script src="../../assets/site.js"></script>

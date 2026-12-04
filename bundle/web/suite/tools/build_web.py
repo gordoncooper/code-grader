@@ -192,7 +192,7 @@ def page(title: str, body: str, depth: int, version: str, sidebar: str = "", act
 <meta http-equiv="Content-Security-Policy" content="{CSP}">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>{html.escape(title)} · Code Grading Suite</title>
-<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 35 benchmarks and improve them.">
+<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 31 benchmarks and improve them.">
 <link rel="stylesheet" href="{up}assets/style.css">
 <link rel="icon" href="{up}assets/favicon.svg" type="image/svg+xml">
 <link rel="alternate" type="text/markdown" href="{up}AGENT.md" title="Agent entry point">
@@ -300,7 +300,7 @@ Replace `BASE` with the real URL. On macOS, use `shasum -a 256 -c -` instead of 
 - your role's prompt;
 - every file in `rubric/` and `config/`;
 - `schema/report.schema.json`;
-- `tools/gradekit.py`.
+- `tools/gradekit.py` and every file in `tools/gradekit_core/`.
 
 **Option C: you can't write files or run commands.** Read the files by URL and follow them. You won't be able to run `gradekit.py`, so leave `rollup` null and say so under limitations; the person will run the tool.
 
@@ -343,7 +343,7 @@ Every prompt starts with a short table of inputs: where the code is, where the *
 | `suite/rubric/rubric.json` | The rubric as data, one entry per benchmark (`gradekit rubric A3` prints one) |
 | `suite/TUNING.md` | How to customize scoring |
 | `suite/schema/report.schema.json` | JSON Schema for reports |
-| `suite/tools/gradekit.py` | Builds reports (`gradekit report …`), resolves configs, validates reports, checks evidence, computes the rollup and priorities (Python 3.11+, standard library only) |
+| `suite/tools/gradekit.py` | Builds reports (`gradekit report …`), resolves configs, validates reports, checks evidence, computes the rollup and priorities (Python 3.11+, standard library only). The engine is the `suite/tools/gradekit_core/` package beside it |
 | `suite/examples/` | A sample repo and a complete example report |
 | `downloads/{zip_name}` | Everything above as one zip (SHA-256 `{zip_sha}`) |
 | `manifest.json`, `SHA256SUMS` | Version, sizes and checksums for every file on this site |
@@ -355,7 +355,7 @@ def llms_txt(version: str, zip_name: str) -> str:
     lines = [
         "# Code Grading Suite",
         "",
-        f"> Rubric and prompts for AI coding agents to grade a codebase from 1 to 10 on 35 benchmarks and improve it against those grades. Version {version}. Agents: start with AGENT.md.",
+        f"> Rubric and prompts for AI coding agents to grade a codebase from 1 to 10 on 31 benchmarks and improve it against those grades. Version {version}. Agents: start with AGENT.md.",
         "",
         "## Start",
         "- [AGENT.md](AGENT.md): entry point for agents (roles, how to download and verify the suite)",
@@ -375,7 +375,7 @@ def llms_txt(version: str, zip_name: str) -> str:
               "- [defaults.toml](suite/config/defaults.toml): every tunable setting, commented",
               "- [project.example.toml](suite/config/project.example.toml): a filled-in project config",
               "- [Tuning guide](suite/TUNING.md)",
-              "", "## Tools", "- [gradekit.py](suite/tools/gradekit.py): report (new, finding, score, check…), validate, verify-evidence, rollup, stability, diff, calibrate, redact, rollup-repo",
+              "", "## Tools", "- [gradekit.py](suite/tools/gradekit.py): report (new, finding, score, check…), validate, verify-evidence, rollup, stability, diff, calibrate, redact, rollup-repo; its engine is the [gradekit_core](suite/tools/gradekit_core/__init__.py) package",
               "- [report.schema.json](suite/schema/report.schema.json)",
               f"- [Download the kit](downloads/{zip_name})", "- [manifest.json](manifest.json): checksums", ""]
     return "\n".join(lines)

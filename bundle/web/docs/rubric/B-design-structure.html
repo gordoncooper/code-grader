@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://cdn.jsdelivr.net https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self' blob:">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>B · Design &amp; Structure · Code Grading Suite</title>
-<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 35 benchmarks and improve them.">
+<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 31 benchmarks and improve them.">
 <link rel="stylesheet" href="../../assets/style.css">
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
 <link rel="alternate" type="text/markdown" href="../../AGENT.md" title="Agent entry point">
@@ -16,24 +16,24 @@
 <header class="topbar">
   <button class='menu-btn' type='button'>Menu</button>
   <a class="brand" href="../../index.html">Code <span>Grading</span> Suite</a>
-  <span class="ver">v5.1.0</span>
+  <span class="ver">v6.0.0</span>
   <nav class="main" aria-label="Main"><a href="../../docs/GETTING-STARTED.html">Get started</a><a href="../../app/setup.html">Set up</a><a href="../../app/run.html">Start a run</a><a href="../../app/review.html">Review</a><a href="../../app/projects.html">Projects</a><a href="../../docs/README.html" class="active" aria-current="page">Docs</a></nav>
   <span class="spacer"></span>
   <a class="top opt" href="../../AGENT.md">AGENT.md</a>
-  <a class="top opt" href="../../downloads/code-grading-suite-5.1.0.zip">Download</a>
+  <a class="top opt" href="../../downloads/code-grading-suite-6.0.0.zip">Download</a>
 </header>
-<div class="layout"><nav class="sidebar" aria-label="Documentation"><h4>Start</h4><a href="../../docs/GETTING-STARTED.html">Getting started</a><a href="../../docs/README.html">Overview &amp; reference</a><a href="../../docs/GLOSSARY.html">Glossary</a><a href="../../docs/AGENT.html">Agent entry point</a><a href="../../docs/DEPLOY.html">Hosting this site</a><h4>Configuration</h4><a href="../../docs/TUNING.html">Tuning guide</a><a href="../../docs/rubric/weights.html">How scoring works</a><a href="../../docs/config/defaults.html">Default config</a><a href="../../docs/config/project.example.html">Example project config</a><h4>Prompts</h4><a href="../../docs/prompts/grader.html">Grader</a><a href="../../docs/prompts/reviewer.html">Report reviewer</a><a href="../../docs/prompts/improver.html">Improver</a><a href="../../docs/prompts/pr-review.html">PR check</a><h4>Rubric</h4><a href="../../docs/rubric/A-correctness-trust.html">A · Correctness &amp; Trust</a><a href="../../docs/rubric/B-design-structure.html" class="active" aria-current="page">B · Design &amp; Structure</a><a href="../../docs/rubric/C-code-health.html">C · Code Health</a><a href="../../docs/rubric/D-value-fitness.html">D · Value &amp; Fitness</a><a href="../../docs/rubric/E-adoption-experience.html">E · Adoption &amp; Experience</a><a href="../../docs/rubric/F-operations-delivery.html">F · Operations &amp; Delivery</a><a href="../../docs/rubric/X-conditional.html">X · Conditional</a><h4>Guides</h4><a href="../../docs/calibration/README.html">Calibration</a><a href="../../docs/holdout/README.html">Hidden checks</a><a href="../../docs/CHANGELOG.html">Changelog</a></nav><main class="doc" id="main"><div class="docbar"><a class="btn" href="../../suite/rubric/B-design-structure.md">View raw .md</a><button class="btn" type="button" data-copy="../../suite/rubric/B-design-structure.md">Copy raw URL for an agent</button></div><details class="toc"><summary>On this page</summary><ul><li><a href="#b1-architecture-design-fitness">B1. Architecture &amp; Design Fitness</a></li><li><a href="#b2-modularity-decoupling">B2. Modularity &amp; Decoupling</a></li><li><a href="#b3-structure-organization">B3. Structure &amp; Organization</a></li><li><a href="#b4-interface-design-contracts">B4. Interface Design &amp; Contracts</a></li><li><a href="#b5-flexibility-extensibility">B5. Flexibility &amp; Extensibility</a></li><li><a href="#b6-leanness">B6. Leanness</a></li></ul></details><!-- Part of the Code Grading Suite v5.1.0. Read together with prompts/grader.md, which holds the scoring rules, anti-gaming rules and output format. -->
+<div class="layout"><nav class="sidebar" aria-label="Documentation"><h4>Start</h4><a href="../../docs/GETTING-STARTED.html">Getting started</a><a href="../../docs/README.html">Overview &amp; reference</a><a href="../../docs/GLOSSARY.html">Glossary</a><a href="../../docs/AGENT.html">Agent entry point</a><a href="../../docs/DEPLOY.html">Hosting this site</a><h4>Configuration</h4><a href="../../docs/TUNING.html">Tuning guide</a><a href="../../docs/rubric/weights.html">How scoring works</a><a href="../../docs/config/defaults.html">Default config</a><a href="../../docs/config/project.example.html">Example project config</a><h4>Prompts</h4><a href="../../docs/prompts/grader.html">Grader</a><a href="../../docs/prompts/reviewer.html">Report reviewer</a><a href="../../docs/prompts/improver.html">Improver</a><a href="../../docs/prompts/pr-review.html">PR check</a><h4>Rubric</h4><a href="../../docs/rubric/A-correctness-trust.html">A · Correctness &amp; Trust</a><a href="../../docs/rubric/B-design-structure.html" class="active" aria-current="page">B · Design &amp; Structure</a><a href="../../docs/rubric/C-code-health.html">C · Code Health</a><a href="../../docs/rubric/D-value-fitness.html">D · Value &amp; Fitness</a><a href="../../docs/rubric/E-adoption-experience.html">E · Adoption &amp; Experience</a><a href="../../docs/rubric/F-operations-delivery.html">F · Operations &amp; Delivery</a><a href="../../docs/rubric/X-conditional.html">X · Conditional</a><h4>Guides</h4><a href="../../docs/calibration/README.html">Calibration</a><a href="../../docs/holdout/README.html">Hidden checks</a><a href="../../docs/CHANGELOG.html">Changelog</a></nav><main class="doc" id="main"><div class="docbar"><a class="btn" href="../../suite/rubric/B-design-structure.md">View raw .md</a><button class="btn" type="button" data-copy="../../suite/rubric/B-design-structure.md">Copy raw URL for an agent</button></div><details class="toc"><summary>On this page</summary><ul><li><a href="#b1-architecture-design-fitness">B1. Architecture &amp; Design Fitness</a></li><li><a href="#b2-modularity-decoupling">B2. Modularity &amp; Decoupling</a></li><li><a href="#b3-structure-organization">B3. Structure &amp; Organization</a></li><li><a href="#b4-interface-design-contracts">B4. Interface Design &amp; Contracts</a></li><li><a href="#b5-flexibility-extensibility">B5. Flexibility &amp; Extensibility</a></li><li><a href="#b6-leanness">B6. Leanness</a></li></ul></details><!-- Part of the Code Grading Suite v6.0.0. Read together with prompts/grader.md, which holds the scoring rules, anti-gaming rules and output format. -->
 <h1 id="pillar-b-rubric-design-structure">Pillar B rubric: Design &amp; Structure<a class="anchor" href="#pillar-b-rubric-design-structure" aria-label="Link to this section">#</a></h1>
 <p><em>Is the system shaped well, and does that shape stay easy to change?</em></p>
 <h2 id="b1-architecture-design-fitness">B1. Architecture &amp; Design Fitness<a class="anchor" href="#b1-architecture-design-fitness" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>Measures:</strong> The overall shape suits the problem: clear layering, correct dependency direction (domain logic doesn't depend on frameworks or I/O), consistent patterns, important decisions recorded, and a design that can meet the scale and requirements it actually has.</li>
-<li><strong>Not this:</strong> Boundaries of individual units (B2). Physical file layout (B3).</li>
-<li><strong>Assess:</strong> Sketch the system's components and data flow. Look for business logic in controllers, views or SQL, framework types leaking into the domain, and mismatched architecture (e.g. microservices for a tiny app, or a monolith that's tangling under real load).</li>
+<li><strong>Measures:</strong> The overall shape suits the problem: clear layering, correct dependency direction (domain logic doesn't depend on frameworks or I/O), consistent patterns, important decisions recorded, and a design that meets the requirements the project actually has. The technology suits the problem, the team and the budget (no Kubernetes cluster for a nightly cron job, no hand-written ORM where a standard one works), and trade-offs are made consciously.</li>
+<li><strong>Not this:</strong> Boundaries of individual units (B2). Physical file layout (B3). Building more than the purpose needs (B6). Behavior at realistic data volumes and load (F4).</li>
+<li><strong>Assess:</strong> Sketch the system's components and data flow. Look for business logic in controllers, views or SQL, framework types leaking into the domain, and mismatched architecture (e.g. microservices for a tiny app, or a monolith that's tangling under real load). Ask what an experienced team would rip out or bolt on in its first week.</li>
 <li><strong>Anchors:</strong>
 <ul>
-<li><strong>1–3:</strong> No discernible design.</li>
-<li><strong>4–6:</strong> Some structure; frequent layer violations.</li>
+<li><strong>1–3:</strong> No discernible design, or technology that fights the problem.</li>
+<li><strong>4–6:</strong> Some structure; frequent layer violations; some choices that don't fit.</li>
 <li><strong>7–8:</strong> Clear, fitting design with a few leaks.</li>
 <li><strong>9–10:</strong> The design is obvious, fits the problem precisely, has recorded rationale, and its boundaries are enforced by import rules or package visibility.</li>
 </ul>
@@ -52,12 +52,12 @@
 <li><strong>9–10:</strong> Every unit has one clear job and a narrow interface; replacing one touches only its seam.</li>
 </ul>
 </li>
-<li><strong>Caps:</strong> Circular dependencies between major modules → max 5 (<code>B2-cap-1</code>).</li>
+<li><strong>Caps:</strong> Circular dependencies between major modules (top-level packages, or the feature folders the code is organized by; a cycle between two folders counts even when no single file is in one) → max 5 (<code>B2-cap-1</code>).</li>
 </ul>
 <h2 id="b3-structure-organization">B3. Structure &amp; Organization<a class="anchor" href="#b3-structure-organization" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>Measures:</strong> The codebase is easy to navigate. Directory layout reflects the domain or architecture; things live where you'd expect; file and folder names are consistent; source, tests, scripts, config and docs are separated; no junk-drawer <code>utils/</code> or <code>misc/</code>; generated code is isolated. Repo hygiene: <code>.gitignore</code> is correct, and no build artifacts, secrets or large binaries are committed.</li>
-<li><strong>Not this:</strong> Logical coupling (B2).</li>
+<li><strong>Measures:</strong> The codebase is easy to navigate. Directory layout reflects the domain or architecture; things live where you'd expect; file and folder names are consistent; source, tests, scripts, config and docs are separated; no junk-drawer <code>utils/</code> or <code>misc/</code>; generated code is isolated. Repo hygiene: <code>.gitignore</code> is correct, and no build artifacts or large binaries are committed.</li>
+<li><strong>Not this:</strong> Logical coupling (B2). Committed secrets (A2).</li>
 <li><strong>Assess:</strong> Pick 5 concepts (e.g. &quot;where is pricing calculated?&quot;, &quot;where are the DB models?&quot;) and note how quickly and confidently each can be found. Inspect the top two levels of the tree and the tracked files.</li>
 <li><strong>Anchors:</strong>
 <ul>
@@ -67,6 +67,7 @@
 <li><strong>9–10:</strong> A newcomer can guess where anything lives; the layout is documented and stays consistent.</li>
 </ul>
 </li>
+<li><strong>Scope:</strong> repo</li>
 </ul>
 <h2 id="b4-interface-design-contracts">B4. Interface Design &amp; Contracts<a class="anchor" href="#b4-interface-design-contracts" aria-label="Link to this section">#</a></h2>
 <ul>
@@ -85,8 +86,8 @@
 <h2 id="b5-flexibility-extensibility">B5. Flexibility &amp; Extensibility<a class="anchor" href="#b5-flexibility-extensibility" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><strong>Measures:</strong> Likely changes can be made without invasive edits. Things that vary are config rather than code; extension points (plugins, hooks, strategies, adapters) exist <em>where there is real demand</em>; no hard-coded assumptions that limit growth (single tenant, one currency or locale, one region, one storage backend); feature flags where they help.</li>
-<li><strong>Not this:</strong> Speculative over-engineering is penalized under Leanness (B6). Flexibility should be earned by likely change, not imagined change.</li>
-<li><strong>Assess:</strong> Write 3 realistic change requests for this project (e.g. &quot;add a second payment provider&quot;, &quot;support a new file format&quot;, &quot;add a locale&quot;). For each, estimate the blast radius: files and modules touched, and the risk involved.</li>
+<li><strong>Not this:</strong> Speculative over-engineering is penalized under Leanness (B6). Flexibility should be earned by likely change, not imagined change. Coupling between modules in general (B2): a hard-wired choice that a likely change has to replace (one backend, one unit system, one locale) is B5's; coupling that makes unrelated changes ripple is B2's. Hard-coded environment values, such as an API's URL, are F1's.</li>
+<li><strong>Assess:</strong> Take 3 likely change requests from the project itself: its open issues and feature requests, its roadmap or changelog, or what its docs say users ask for. Invent one only when the project gives none, and say so in the rationale. For each, trace the blast radius: the files and functions it touches, and the risk involved. Name the 3 changes in the rationale, so the score can be checked.</li>
 <li><strong>Anchors:</strong>
 <ul>
 <li><strong>1–3:</strong> Every change ripples through the codebase.</li>
@@ -98,8 +99,8 @@
 </ul>
 <h2 id="b6-leanness">B6. Leanness<a class="anchor" href="#b6-leanness" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>Measures:</strong> No more code, dependencies, configuration or runtime weight than the job needs. Covers dead code, unused exports and files, unused or redundant dependencies, speculative abstractions and layers, reinventing what the standard library already provides, oversized bundles, binaries or images, slow startup, and a bloated configuration surface.</li>
-<li><strong>Not this:</strong> Duplication and complexity (C2). Removing needed features is <strong>not</strong> leanness (anti-gaming).</li>
+<li><strong>Measures:</strong> No more code, dependencies, configuration, features or runtime weight than the job needs. Covers dead code, unused exports and files, unused or redundant dependencies, speculative abstractions and layers, gold-plating (features, options and polish beyond what the purpose needs), reinventing what the standard library already provides, oversized bundles, binaries or images, slow startup, and a bloated configuration surface.</li>
+<li><strong>Not this:</strong> Duplication and complexity (C2). Operating cost (X4). Removing needed features is <strong>not</strong> leanness (anti-gaming).</li>
 <li><strong>Assess:</strong> Run unused-code and unused-dependency tools (<code>knip</code>, <code>ts-prune</code>, <code>depcheck</code>, <code>vulture</code>, <code>cargo-udeps</code>, <code>deadcode</code>...). Measure bundle, image or binary size and startup time. Count abstraction layers per request path. Compare code size per feature to comparable tools.</li>
 <li><strong>Anchors:</strong>
 <ul>
