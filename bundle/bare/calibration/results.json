@@ -1,43 +1,43 @@
 {
   "_about": "Written by `gradekit calibration run`. Don't edit: a kit test checks it matches the golden runs and the current scoring rules.",
-  "scoring_version": "5.0.0",
-  "scoring_fingerprint": "a1ee448c030104bd",
+  "scoring_version": "6.0.0",
+  "scoring_fingerprint": "95e1b730c3ce5904",
   "min_runs": 3,
   "pass": true,
   "goldens": [
     {
       "name": "schedule",
       "reference": "dbader/schedule @ 82a43db (Release 1.2.2), graded with project.toml beside this file",
-      "set_by": "the 4.3 release gate's grade (one grader, 2026-11-08), with changes made with the maintainer's approval on 2026-11-08: E2 5 → 7, because independent graders found only minor documentation problems; A1 8 → 5 under the 4.x zone shift, then → 7 when scoring 5.0 made severity consequence-based (the zero-interval hang is a major finding with an easy workaround, not a critical one), set before the scoring-5.0 runs and provisional until a person reviews it. The other scores are still the 4.3 grade's",
+      "set_by": "the 4.3 release gate's grade (one grader, 2026-11-08), with changes made with the maintainer's approval on 2026-11-08: E2 5 → 7, because independent graders found only minor documentation problems; A1 8 → 5 under the 4.x zone shift, then → 7 when scoring 5.0 made severity consequence-based (the zero-interval hang is a major finding with an easy workaround, not a critical one), set before the scoring-5.0 runs and provisional until a person reviews it. The other scores are still the 4.3 grade's. For scoring 6.0 (2026-11-27), merged benchmarks were set from the ones they absorbed, provisional until a person reviews them: C1 7 (with C3's 8), E3 5 (with E4's 7 and X6's 5); D3's 9 went with D3, whose parts now sit in B1, B6, F4 and X4. For the 6.0 wording fixes (2026-11-27), the maintainer left two calls to Claude: E2 7 → 5, because docs/examples.rst states the wrong first-run time for every(5).hours.at(\"20:30\"), which the clarified severity rule makes major, so E2-cap-1 applies; and X2 7 → 4, because patch 1.2.2 removed Job.period, which Python's naming conventions make public and 1.2.1's API reference listed, so X2-cap-1 applies. The maintainer accepted the provisional C1 and E3 values on 2026-11-27",
       "runs": [
         {
-          "run": "run-13",
+          "run": "run-19",
           "model": "claude-opus-5-5",
-          "graded": "2026-11-09T09:19:46Z",
+          "graded": "2026-12-04T16:27:56Z",
           "pass": true,
           "within_tolerance_pct": 100.0,
-          "mae": 0.281,
-          "bias": 0.094,
+          "mae": 0.357,
+          "bias": 0.071,
           "applicability_mismatches": []
         },
         {
-          "run": "run-14",
+          "run": "run-20",
           "model": "claude-opus-5-5",
-          "graded": "2026-11-09T18:18:17Z",
+          "graded": "2026-12-04T16:30:45Z",
           "pass": true,
           "within_tolerance_pct": 100.0,
-          "mae": 0.406,
-          "bias": 0.094,
+          "mae": 0.357,
+          "bias": 0.071,
           "applicability_mismatches": []
         },
         {
-          "run": "run-15",
+          "run": "run-21",
           "model": "claude-opus-5-5",
-          "graded": "2026-11-09T18:09:26Z",
+          "graded": "2026-12-04T16:29:34Z",
           "pass": true,
-          "within_tolerance_pct": 100.0,
-          "mae": 0.312,
-          "bias": 0.0,
+          "within_tolerance_pct": 96.4,
+          "mae": 0.429,
+          "bias": 0.214,
           "applicability_mismatches": []
         }
       ],
@@ -101,13 +101,43 @@
           "run": "run-12",
           "graded": "2026-11-08T23:42:05Z",
           "rules_fingerprint": "50814506d454afaa"
+        },
+        {
+          "run": "run-13",
+          "graded": "2026-11-09T09:19:46Z",
+          "rules_fingerprint": "a1ee448c030104bd"
+        },
+        {
+          "run": "run-14",
+          "graded": "2026-11-09T18:18:17Z",
+          "rules_fingerprint": "a1ee448c030104bd"
+        },
+        {
+          "run": "run-15",
+          "graded": "2026-11-09T18:09:26Z",
+          "rules_fingerprint": "a1ee448c030104bd"
+        },
+        {
+          "run": "run-16",
+          "graded": "2026-11-27T20:09:51Z",
+          "rules_fingerprint": "8efdf855283b43e3"
+        },
+        {
+          "run": "run-17",
+          "graded": "2026-11-27T20:11:23Z",
+          "rules_fingerprint": "8efdf855283b43e3"
+        },
+        {
+          "run": "run-18",
+          "graded": "2026-11-27T20:20:18Z",
+          "rules_fingerprint": "8efdf855283b43e3"
         }
       ],
       "runs_needed": 3,
       "max_spread": 1,
       "spread": {
         "largest": 1,
-        "mean": 0.28,
+        "mean": 0.36,
         "unstable": []
       },
       "pass": true,

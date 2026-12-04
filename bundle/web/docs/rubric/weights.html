@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://cdn.jsdelivr.net https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self' blob:">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>How scoring works · Code Grading Suite</title>
-<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 35 benchmarks and improve them.">
+<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 31 benchmarks and improve them.">
 <link rel="stylesheet" href="../../assets/style.css">
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
 <link rel="alternate" type="text/markdown" href="../../AGENT.md" title="Agent entry point">
@@ -16,13 +16,13 @@
 <header class="topbar">
   <button class='menu-btn' type='button'>Menu</button>
   <a class="brand" href="../../index.html">Code <span>Grading</span> Suite</a>
-  <span class="ver">v5.1.0</span>
+  <span class="ver">v6.0.0</span>
   <nav class="main" aria-label="Main"><a href="../../docs/GETTING-STARTED.html">Get started</a><a href="../../app/setup.html">Set up</a><a href="../../app/run.html">Start a run</a><a href="../../app/review.html">Review</a><a href="../../app/projects.html">Projects</a><a href="../../docs/README.html" class="active" aria-current="page">Docs</a></nav>
   <span class="spacer"></span>
   <a class="top opt" href="../../AGENT.md">AGENT.md</a>
-  <a class="top opt" href="../../downloads/code-grading-suite-5.1.0.zip">Download</a>
+  <a class="top opt" href="../../downloads/code-grading-suite-6.0.0.zip">Download</a>
 </header>
-<div class="layout"><nav class="sidebar" aria-label="Documentation"><h4>Start</h4><a href="../../docs/GETTING-STARTED.html">Getting started</a><a href="../../docs/README.html">Overview &amp; reference</a><a href="../../docs/GLOSSARY.html">Glossary</a><a href="../../docs/AGENT.html">Agent entry point</a><a href="../../docs/DEPLOY.html">Hosting this site</a><h4>Configuration</h4><a href="../../docs/TUNING.html">Tuning guide</a><a href="../../docs/rubric/weights.html" class="active" aria-current="page">How scoring works</a><a href="../../docs/config/defaults.html">Default config</a><a href="../../docs/config/project.example.html">Example project config</a><h4>Prompts</h4><a href="../../docs/prompts/grader.html">Grader</a><a href="../../docs/prompts/reviewer.html">Report reviewer</a><a href="../../docs/prompts/improver.html">Improver</a><a href="../../docs/prompts/pr-review.html">PR check</a><h4>Rubric</h4><a href="../../docs/rubric/A-correctness-trust.html">A · Correctness &amp; Trust</a><a href="../../docs/rubric/B-design-structure.html">B · Design &amp; Structure</a><a href="../../docs/rubric/C-code-health.html">C · Code Health</a><a href="../../docs/rubric/D-value-fitness.html">D · Value &amp; Fitness</a><a href="../../docs/rubric/E-adoption-experience.html">E · Adoption &amp; Experience</a><a href="../../docs/rubric/F-operations-delivery.html">F · Operations &amp; Delivery</a><a href="../../docs/rubric/X-conditional.html">X · Conditional</a><h4>Guides</h4><a href="../../docs/calibration/README.html">Calibration</a><a href="../../docs/holdout/README.html">Hidden checks</a><a href="../../docs/CHANGELOG.html">Changelog</a></nav><main class="doc" id="main"><div class="docbar"><a class="btn" href="../../suite/rubric/weights.md">View raw .md</a><button class="btn" type="button" data-copy="../../suite/rubric/weights.md">Copy raw URL for an agent</button></div><details class="toc"><summary>On this page</summary><ul><li><a href="#1-weights-how-much-each-benchmark-counts">1. Weights: how much each benchmark counts</a></li><li><a href="#2-gates-what-an-average-cant-make-up-for">2. Gates: what an average can&#x27;t make up for</a></li><li><a href="#3-zones-not-all-code-matters-equally">3. Zones: not all code matters equally</a></li><li><a href="#4-targets-where-improvement-stops">4. Targets: where improvement stops</a></li><li><a href="#5-the-rollup">5. The rollup</a></li><li><a href="#6-maturity-ladder">6. Maturity ladder</a></li><li><a href="#7-priorities-what-to-fix-first">7. Priorities: what to fix first</a></li></ul></details><!-- Part of the Code Grading Suite v5.1.0. The tables show the shipped defaults (config/defaults.toml). For your own configuration, run `gradekit presets` and `gradekit resolve`. -->
+<div class="layout"><nav class="sidebar" aria-label="Documentation"><h4>Start</h4><a href="../../docs/GETTING-STARTED.html">Getting started</a><a href="../../docs/README.html">Overview &amp; reference</a><a href="../../docs/GLOSSARY.html">Glossary</a><a href="../../docs/AGENT.html">Agent entry point</a><a href="../../docs/DEPLOY.html">Hosting this site</a><h4>Configuration</h4><a href="../../docs/TUNING.html">Tuning guide</a><a href="../../docs/rubric/weights.html" class="active" aria-current="page">How scoring works</a><a href="../../docs/config/defaults.html">Default config</a><a href="../../docs/config/project.example.html">Example project config</a><h4>Prompts</h4><a href="../../docs/prompts/grader.html">Grader</a><a href="../../docs/prompts/reviewer.html">Report reviewer</a><a href="../../docs/prompts/improver.html">Improver</a><a href="../../docs/prompts/pr-review.html">PR check</a><h4>Rubric</h4><a href="../../docs/rubric/A-correctness-trust.html">A · Correctness &amp; Trust</a><a href="../../docs/rubric/B-design-structure.html">B · Design &amp; Structure</a><a href="../../docs/rubric/C-code-health.html">C · Code Health</a><a href="../../docs/rubric/D-value-fitness.html">D · Value &amp; Fitness</a><a href="../../docs/rubric/E-adoption-experience.html">E · Adoption &amp; Experience</a><a href="../../docs/rubric/F-operations-delivery.html">F · Operations &amp; Delivery</a><a href="../../docs/rubric/X-conditional.html">X · Conditional</a><h4>Guides</h4><a href="../../docs/calibration/README.html">Calibration</a><a href="../../docs/holdout/README.html">Hidden checks</a><a href="../../docs/CHANGELOG.html">Changelog</a></nav><main class="doc" id="main"><div class="docbar"><a class="btn" href="../../suite/rubric/weights.md">View raw .md</a><button class="btn" type="button" data-copy="../../suite/rubric/weights.md">Copy raw URL for an agent</button></div><details class="toc"><summary>On this page</summary><ul><li><a href="#1-weights-how-much-each-benchmark-counts">1. Weights: how much each benchmark counts</a></li><li><a href="#2-gates-what-an-average-cant-make-up-for">2. Gates: what an average can&#x27;t make up for</a></li><li><a href="#3-zones-not-all-code-matters-equally">3. Zones: not all code matters equally</a></li><li><a href="#4-targets-where-improvement-stops">4. Targets: where improvement stops</a></li><li><a href="#5-the-rollup">5. The rollup</a></li><li><a href="#6-maturity-ladder">6. Maturity ladder</a></li><li><a href="#7-priorities-what-to-fix-first">7. Priorities: what to fix first</a></li></ul></details><!-- Part of the Code Grading Suite v6.0.0. The tables show the shipped defaults (config/defaults.toml). For your own configuration, run `gradekit presets` and `gradekit resolve`. -->
 <h1 id="how-scoring-works-weights-gates-zones-targets-and-maturity">How scoring works: weights, gates, zones, targets and maturity<a class="anchor" href="#how-scoring-works-weights-gates-zones-targets-and-maturity" aria-label="Link to this section">#</a></h1>
 <p>Graders only assign the 1–10 scores and findings. Everything else in this file is computed by <code>gradekit</code> from the <strong>effective config</strong>: the suite defaults layered with an optional org-level config and the project's own config. That keeps the arithmetic consistent and the rules tunable. To change any of it, see <code>TUNING.md</code>.</p>
 <pre tabindex="0"><code>config/defaults.toml  →  org.toml (optional)  →  project.toml
@@ -116,7 +116,7 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 <tr>
 <td><strong>lifespan</strong><br>How long will this code live?</td>
 <td><code>throwaway</code></td>
-<td>B1 -1, B2 -1, B5 -1, C2 -1, C4 -1, E3 -1, F6 -1, D3 +1</td>
+<td>B1 -1, B2 -1, B5 -1, C2 -1, C4 -1, E3 -1, F6 -1</td>
 <td>—</td>
 </tr>
 <tr>
@@ -164,7 +164,7 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 <tr>
 <td><strong>team</strong><br>Who works on it?</td>
 <td><code>solo</code></td>
-<td>C3 -1, E3 -1</td>
+<td>C1 -1, E3 -1</td>
 <td>—</td>
 </tr>
 <tr>
@@ -176,13 +176,13 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 <tr>
 <td></td>
 <td><code>large</code></td>
-<td>B2 +1, C3 +1, E3 +1, F2 +1</td>
+<td>B2 +1, C1 +1, E3 +1, F2 +1</td>
 <td>—</td>
 </tr>
 <tr>
 <td></td>
 <td><code>open_source</code></td>
-<td>C3 +1, E1 +1, E2 +1, E3 +1, F2 +1</td>
+<td>C1 +1, E1 +1, E2 +1, E3 +1, F2 +1</td>
 <td>—</td>
 </tr>
 <tr>
@@ -224,7 +224,7 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 <tr>
 <td></td>
 <td><code>package</code></td>
-<td>B2 +1, B4 +1, E4 +1, F1 -1, F2 +1, F5 +1, X2 +1</td>
+<td>B2 +1, B4 +1, E3 +1, F1 -1, F2 +1, F5 +1, X2 +1</td>
 <td>—</td>
 </tr>
 <tr>
@@ -368,7 +368,7 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 </tr>
 <tr>
 <td>A4</td>
-<td>Idempotence &amp; Determinism</td>
+<td>Idempotence &amp; Safe Retries</td>
 <td class="ta-c">2</td>
 <td class="ta-c">2</td>
 <td class="ta-c">3</td>
@@ -472,16 +472,16 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 </tr>
 <tr>
 <td>C1</td>
-<td>Readability &amp; Clarity</td>
+<td>Readability &amp; Consistency</td>
 <td class="ta-c">2</td>
 <td class="ta-c">2</td>
 <td class="ta-c">2</td>
 <td class="ta-c">2</td>
 <td class="ta-c">2</td>
+<td class="ta-c">3</td>
 <td class="ta-c">2</td>
 <td class="ta-c">2</td>
-<td class="ta-c">2</td>
-<td class="ta-c">2</td>
+<td class="ta-c">1</td>
 </tr>
 <tr>
 <td>C2</td>
@@ -494,19 +494,6 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 <td class="ta-c">3</td>
 <td class="ta-c">2</td>
 <td class="ta-c">2</td>
-<td class="ta-c">1</td>
-</tr>
-<tr>
-<td>C3</td>
-<td>Consistency &amp; Idiomatic Code</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">2</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
 <td class="ta-c">1</td>
 </tr>
 <tr>
@@ -549,19 +536,6 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 <td class="ta-c">2</td>
 </tr>
 <tr>
-<td>D3</td>
-<td>Practicality</td>
-<td class="ta-c">2</td>
-<td class="ta-c">2</td>
-<td class="ta-c">2</td>
-<td class="ta-c">2</td>
-<td class="ta-c">2</td>
-<td class="ta-c">2</td>
-<td class="ta-c">2</td>
-<td class="ta-c">2</td>
-<td class="ta-c">3</td>
-</tr>
-<tr>
 <td>D4</td>
 <td>Intuitiveness</td>
 <td class="ta-c">2</td>
@@ -602,28 +576,15 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 </tr>
 <tr>
 <td>E3</td>
-<td>Developer Experience &amp; Inner Loop</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">2</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-</tr>
-<tr>
-<td>E4</td>
-<td>Native Tooling &amp; Ecosystem Fit</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
+<td>Contributor &amp; Agent Experience</td>
 <td class="ta-c">2</td>
 <td class="ta-c">2</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
+<td class="ta-c">2</td>
+<td class="ta-c">2</td>
+<td class="ta-c">3</td>
+<td class="ta-c">3</td>
+<td class="ta-c">2</td>
+<td class="ta-c">2</td>
 <td class="ta-c">1</td>
 </tr>
 <tr>
@@ -769,19 +730,6 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 <td class="ta-c">2</td>
 <td class="ta-c">2</td>
 </tr>
-<tr>
-<td>X6</td>
-<td>Agent-Readiness</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-<td class="ta-c">1</td>
-</tr>
 </tbody>
 </table>
 <p><strong>Bold</strong> = gate for that preset.</p>
@@ -903,7 +851,7 @@ grader scores + findings  →  gradekit rollup  →  overall, gates, maturity, r
 </tr>
 </tbody>
 </table>
-<p>Within a tier, actions are ordered by <strong>weight × points gained (up to target) × zone multiplier ÷ effort cost</strong>, where effort costs S = 1, M = 2, L = 4. Improving agents work through this list in order.</p>
+<p>Within a tier, actions are ordered by <strong>weight × points gained (up to target) × zone multiplier ÷ effort cost</strong>, where effort costs S = 1, M = 2, L = 4. An action never ranks above an earlier action on the same benchmark, because its new score assumes that one is done: the earlier one moves up to just before it. Improving agents work through this list in order.</p>
 <nav class="pager"><a href="../../docs/TUNING.html"><small>Previous</small>Tuning guide</a><a class="next" href="../../docs/config/defaults.html"><small>Next</small>Default config</a></nav></main></div>
 <script src="../../assets/site.js"></script>
 </body>

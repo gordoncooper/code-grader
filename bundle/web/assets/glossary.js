@@ -1,6 +1,6 @@
 // Generated from rubric/glossary.json by build_web.py. Don't edit.
 window.GLOSSARY = {
-"benchmark": "One of the 35 things the suite grades, such as A2 Security & Privacy. Each has a rubric with what to assess and what each score means.",
+"benchmark": "One of the things the suite grades, such as A2 Security & Privacy. Each has a rubric with what to assess and what each score means.",
 "pillar": "A group of benchmarks (A to F, plus X for the conditional ones). A pillar's score is the weighted average of its benchmarks.",
 "score": "A whole number from 1 to 10 for a benchmark, set by the grader from evidence. The overall score and pillar scores are weighted averages computed by gradekit.",
 "applicability": "Whether a benchmark applies to a project: full, limited (counts at most weight 1 and its target is capped) or not applicable (weight 0, no score). Decided by the project's purpose, never its quality.",

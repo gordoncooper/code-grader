@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://cdn.jsdelivr.net https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self' blob:">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>E · Adoption &amp; Experience · Code Grading Suite</title>
-<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 35 benchmarks and improve them.">
+<meta name="description" content="A rubric, prompts and browser tools for AI coding agents to grade codebases from 1 to 10 on 31 benchmarks and improve them.">
 <link rel="stylesheet" href="../../assets/style.css">
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
 <link rel="alternate" type="text/markdown" href="../../AGENT.md" title="Agent entry point">
@@ -16,13 +16,13 @@
 <header class="topbar">
   <button class='menu-btn' type='button'>Menu</button>
   <a class="brand" href="../../index.html">Code <span>Grading</span> Suite</a>
-  <span class="ver">v5.1.0</span>
+  <span class="ver">v6.0.0</span>
   <nav class="main" aria-label="Main"><a href="../../docs/GETTING-STARTED.html">Get started</a><a href="../../app/setup.html">Set up</a><a href="../../app/run.html">Start a run</a><a href="../../app/review.html">Review</a><a href="../../app/projects.html">Projects</a><a href="../../docs/README.html" class="active" aria-current="page">Docs</a></nav>
   <span class="spacer"></span>
   <a class="top opt" href="../../AGENT.md">AGENT.md</a>
-  <a class="top opt" href="../../downloads/code-grading-suite-5.1.0.zip">Download</a>
+  <a class="top opt" href="../../downloads/code-grading-suite-6.0.0.zip">Download</a>
 </header>
-<div class="layout"><nav class="sidebar" aria-label="Documentation"><h4>Start</h4><a href="../../docs/GETTING-STARTED.html">Getting started</a><a href="../../docs/README.html">Overview &amp; reference</a><a href="../../docs/GLOSSARY.html">Glossary</a><a href="../../docs/AGENT.html">Agent entry point</a><a href="../../docs/DEPLOY.html">Hosting this site</a><h4>Configuration</h4><a href="../../docs/TUNING.html">Tuning guide</a><a href="../../docs/rubric/weights.html">How scoring works</a><a href="../../docs/config/defaults.html">Default config</a><a href="../../docs/config/project.example.html">Example project config</a><h4>Prompts</h4><a href="../../docs/prompts/grader.html">Grader</a><a href="../../docs/prompts/reviewer.html">Report reviewer</a><a href="../../docs/prompts/improver.html">Improver</a><a href="../../docs/prompts/pr-review.html">PR check</a><h4>Rubric</h4><a href="../../docs/rubric/A-correctness-trust.html">A · Correctness &amp; Trust</a><a href="../../docs/rubric/B-design-structure.html">B · Design &amp; Structure</a><a href="../../docs/rubric/C-code-health.html">C · Code Health</a><a href="../../docs/rubric/D-value-fitness.html">D · Value &amp; Fitness</a><a href="../../docs/rubric/E-adoption-experience.html" class="active" aria-current="page">E · Adoption &amp; Experience</a><a href="../../docs/rubric/F-operations-delivery.html">F · Operations &amp; Delivery</a><a href="../../docs/rubric/X-conditional.html">X · Conditional</a><h4>Guides</h4><a href="../../docs/calibration/README.html">Calibration</a><a href="../../docs/holdout/README.html">Hidden checks</a><a href="../../docs/CHANGELOG.html">Changelog</a></nav><main class="doc" id="main"><div class="docbar"><a class="btn" href="../../suite/rubric/E-adoption-experience.md">View raw .md</a><button class="btn" type="button" data-copy="../../suite/rubric/E-adoption-experience.md">Copy raw URL for an agent</button></div><details class="toc"><summary>On this page</summary><ul><li><a href="#e1-adopter-friendliness">E1. Adopter Friendliness</a></li><li><a href="#e2-documentation">E2. Documentation</a></li><li><a href="#e3-developer-experience-inner-loop">E3. Developer Experience &amp; Inner Loop</a></li><li><a href="#e4-native-tooling-ecosystem-fit">E4. Native Tooling &amp; Ecosystem Fit</a></li></ul></details><!-- Part of the Code Grading Suite v5.1.0. Read together with prompts/grader.md, which holds the scoring rules, anti-gaming rules and output format. -->
+<div class="layout"><nav class="sidebar" aria-label="Documentation"><h4>Start</h4><a href="../../docs/GETTING-STARTED.html">Getting started</a><a href="../../docs/README.html">Overview &amp; reference</a><a href="../../docs/GLOSSARY.html">Glossary</a><a href="../../docs/AGENT.html">Agent entry point</a><a href="../../docs/DEPLOY.html">Hosting this site</a><h4>Configuration</h4><a href="../../docs/TUNING.html">Tuning guide</a><a href="../../docs/rubric/weights.html">How scoring works</a><a href="../../docs/config/defaults.html">Default config</a><a href="../../docs/config/project.example.html">Example project config</a><h4>Prompts</h4><a href="../../docs/prompts/grader.html">Grader</a><a href="../../docs/prompts/reviewer.html">Report reviewer</a><a href="../../docs/prompts/improver.html">Improver</a><a href="../../docs/prompts/pr-review.html">PR check</a><h4>Rubric</h4><a href="../../docs/rubric/A-correctness-trust.html">A · Correctness &amp; Trust</a><a href="../../docs/rubric/B-design-structure.html">B · Design &amp; Structure</a><a href="../../docs/rubric/C-code-health.html">C · Code Health</a><a href="../../docs/rubric/D-value-fitness.html">D · Value &amp; Fitness</a><a href="../../docs/rubric/E-adoption-experience.html" class="active" aria-current="page">E · Adoption &amp; Experience</a><a href="../../docs/rubric/F-operations-delivery.html">F · Operations &amp; Delivery</a><a href="../../docs/rubric/X-conditional.html">X · Conditional</a><h4>Guides</h4><a href="../../docs/calibration/README.html">Calibration</a><a href="../../docs/holdout/README.html">Hidden checks</a><a href="../../docs/CHANGELOG.html">Changelog</a></nav><main class="doc" id="main"><div class="docbar"><a class="btn" href="../../suite/rubric/E-adoption-experience.md">View raw .md</a><button class="btn" type="button" data-copy="../../suite/rubric/E-adoption-experience.md">Copy raw URL for an agent</button></div><!-- Part of the Code Grading Suite v6.0.0. Read together with prompts/grader.md, which holds the scoring rules, anti-gaming rules and output format. -->
 <h1 id="pillar-e-rubric-adoption-experience">Pillar E rubric: Adoption &amp; Experience<a class="anchor" href="#pillar-e-rubric-adoption-experience" aria-label="Link to this section">#</a></h1>
 <p><em>How easy is it for new users, integrators and contributors to pick up and work with?</em></p>
 <h2 id="e1-adopter-friendliness">E1. Adopter Friendliness<a class="anchor" href="#e1-adopter-friendliness" aria-label="Link to this section">#</a></h2>
@@ -41,7 +41,7 @@
 <li>No lock-in surprises.</li>
 </ul>
 </li>
-<li><strong>Not this:</strong> The contributor experience (E3). Docs accuracy in general (E2).</li>
+<li><strong>Not this:</strong> The contributor experience (E3). Docs accuracy beyond the quickstart (E2).</li>
 <li><strong>Assess:</strong> From a clean environment, follow the quickstart literally. Count the steps, minutes and stumbles to the first meaningful result. A quickstart that needs something the documented install doesn't provide (an extra package, a system library) fails as written.</li>
 <li><strong>Anchors:</strong>
 <ul>
@@ -56,14 +56,14 @@
 <h2 id="e2-documentation">E2. Documentation<a class="anchor" href="#e2-documentation" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><strong>Measures:</strong> Quality and accuracy of the documentation at every layer: README (purpose, setup, usage, configuration), API reference, architecture overview, decision records, runbooks, changelog, and inline comments explaining <em>why</em>. Above all, docs must match the code.</li>
-<li><strong>Not this:</strong> The onboarding experience (E1). A contributor setup or test command that doesn't work, even where it's documented (E3). Agent-specific instructions (X6).</li>
+<li><strong>Not this:</strong> The onboarding experience, including a quickstart that fails (E1). Contributor setup, test commands and agent instructions, even where they're documented (E3).</li>
 <li><strong>Assess:</strong> Do the same checks every time, so graders find the same things:
 <ul>
 <li><strong>Run every example</strong> in the README and the main usage guide, as written, in a clean environment. Reading them isn't enough.</li>
 <li><strong>Compare the API reference with the public names in the code:</strong> what's missing, and what's documented but gone.</li>
 <li><strong>Check five documented behaviors</strong> that users rely on (defaults, error handling, timing, limits) against the code.</li>
-<li><strong>Severity of a docs error:</strong> <code>major</code> when following the docs gives a wrong program, or a failure with no obvious fix; otherwise <code>minor</code> (a typo, a stale date with a clear error, a missing name).</li>
-<li><code>E2-cap-1</code> is for instructions users follow to install, configure or run the project; a contributor setup that fails is E3.</li>
+<li><strong>Severity of a docs error:</strong> <code>major</code> when following the docs gives a wrong program, or a failure with no obvious fix. A wrong program includes one that runs without an error but does something other than the docs say: a wrong stated result, time, value or default in a behavior users rely on. Otherwise <code>minor</code> (a typo, a stale date whose error makes the fix plain, a missing name). A clear error with no way to do what the docs promise is still <code>major</code>.</li>
+<li><code>E2-cap-1</code> is for instructions and documented behavior users rely on to install, configure or use the project, beyond the quickstart (a failing quickstart is <code>E1-cap-1</code>). A contributor setup that fails is E3.</li>
 </ul>
 </li>
 <li><strong>Anchors:</strong>
@@ -74,57 +74,33 @@
 <li><strong>9–10:</strong> Complete and layered; versioned with the code and verified (doc tests, examples run in CI, generated references).</li>
 </ul>
 </li>
-<li><strong>Caps:</strong> Wrong setup instructions → max 5 (<code>E2-cap-1</code>).</li>
+<li><strong>Caps:</strong> Docs misstate how to install, configure or use the project, beyond the quickstart → max 5 (<code>E2-cap-1</code>).</li>
 </ul>
-<h2 id="e3-developer-experience-inner-loop">E3. Developer Experience &amp; Inner Loop<a class="anchor" href="#e3-developer-experience-inner-loop" aria-label="Link to this section">#</a></h2>
+<h2 id="e3-contributor-agent-experience">E3. Contributor &amp; Agent Experience<a class="anchor" href="#e3-contributor-agent-experience" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>Measures:</strong> How productive a <em>contributor</em> is day to day:
+<li><strong>Measures:</strong> How productive a <em>contributor</em>, a person or an AI coding agent, is day to day:
 <ul>
-<li>One-command dev setup.</li>
-<li>Fast edit-build-test cycle, with hot reload where relevant.</li>
-<li>Easy single-test runs.</li>
-<li>Local environment that matches production (compose file, devcontainer, Nix...), plus seed data.</li>
-<li>A working debugger.</li>
-<li>Discoverable task scripts (<code>make</code>, <code>just</code>, npm scripts).</li>
-<li>A contribution guide.</li>
-<li>Fast CI feedback.</li>
+<li>One-command dev setup through the ecosystem's standard package manager and manifest (<code>pyproject.toml</code>, <code>package.json</code>, <code>Cargo.toml</code>, <code>go.mod</code>, Gradle/Maven...).</li>
+<li>The standard test runner, formatter and linter, and the conventional project layout, rather than bespoke scripts that reinvent the toolchain.</li>
+<li>A fast edit-build-test cycle, easy single-test runs, and a local environment that matches production (compose file, devcontainer, Nix...), plus seed data.</li>
+<li>A working debugger, and IDE and language-server integration.</li>
+<li>Discoverable task scripts (<code>make</code>, <code>just</code>, npm scripts) and a contribution guide.</li>
+<li>Instructions an agent can follow: an <code>AGENTS.md</code>, <code>CLAUDE.md</code> or equivalent with exact build, test, lint and run commands, the conventions and module boundaries written down, and generated or protected files marked.</li>
+<li>Clear signals of success and failure (exit codes, machine-readable output), and fast CI feedback.</li>
 </ul>
 </li>
-<li><strong>Not this:</strong> The outsider-adopter experience (E1). Choice of standard toolchain (E4).</li>
-<li><strong>Assess:</strong> Measure time from clone to passing tests, time to run one test, incremental build time, and how many undocumented steps you hit. A documented dev setup or test command that fails is an E3 finding, not an E2 one.</li>
+<li><strong>Not this:</strong> The outsider-adopter experience (E1). Code-level idiom (C1). Whether CI blocks merges (F2). Publishing artifacts (F1).</li>
+<li><strong>Assess:</strong> Measure time from clone to passing tests, time to run one test, incremental build time, and how many undocumented steps you hit. Inventory the build, test, lint, format and task tools, and flag each custom tool where a standard exists without a documented reason. Ask whether an agent with no prior context could make a correct, verified change from the repo alone. A documented dev setup or test command that fails is an E3 finding, not an E2 one.</li>
 <li><strong>Anchors:</strong>
 <ul>
-<li><strong>1–3:</strong> Painful setup; slow loops.</li>
-<li><strong>4–6:</strong> Workable with tribal knowledge.</li>
-<li><strong>7–8:</strong> Quick setup; fast loops.</li>
-<li><strong>9–10:</strong> Productive within an hour of cloning; inner loop measured in seconds.</li>
+<li><strong>1–3:</strong> Painful setup; slow loops; a homegrown toolchain that fights the ecosystem.</li>
+<li><strong>4–6:</strong> Workable with tribal knowledge; several bespoke pieces.</li>
+<li><strong>7–8:</strong> Quick setup with standard tools; fast loops; the main tasks are written down.</li>
+<li><strong>9–10:</strong> Productive within an hour of cloning, for people and agents alike: the inner loop takes seconds, and the instructions give the exact commands.</li>
 </ul>
 </li>
-</ul>
-<h2 id="e4-native-tooling-ecosystem-fit">E4. Native Tooling &amp; Ecosystem Fit<a class="anchor" href="#e4-native-tooling-ecosystem-fit" aria-label="Link to this section">#</a></h2>
-<ul>
-<li><strong>Measures:</strong> The project uses its ecosystem's standard tools and conventions rather than bespoke ones:
-<ul>
-<li>The native package manager and manifest (<code>pyproject.toml</code>, <code>package.json</code>, <code>Cargo.toml</code>, <code>go.mod</code>, Gradle/Maven...).</li>
-<li>The standard test runner, formatter and linter.</li>
-<li>The conventional project layout.</li>
-<li>Built-in language features and the standard library over custom scripts.</li>
-<li>Publishing in native formats (wheel, crate, npm package, OCI image).</li>
-<li>Working IDE and language-server integration.</li>
-<li>No sprawl of shell scripts that reinvent what the toolchain already does.</li>
-</ul>
-</li>
-<li><strong>Not this:</strong> Code-level idiom (C3).</li>
-<li><strong>Assess:</strong> Inventory the build, test, lint, format, release and task-running tools. Flag each custom tool where a standard exists, and check whether a documented reason is given.</li>
-<li><strong>Anchors:</strong>
-<ul>
-<li><strong>1–3:</strong> A homegrown toolchain that fights the ecosystem.</li>
-<li><strong>4–6:</strong> Mixed; several bespoke pieces.</li>
-<li><strong>7–8:</strong> Standard tools used throughout.</li>
-<li><strong>9–10:</strong> Feels native; any ecosystem developer is productive immediately with tools they already know.</li>
-</ul>
-</li>
-<li><strong>Caps:</strong> A custom build or test harness where a standard exists, with no documented reason → max 6 (<code>E4-cap-1</code>).</li>
+<li><strong>Caps:</strong> A custom build or test harness where a standard exists, with no documented reason → max 6 (<code>E3-cap-1</code>).</li>
+<li><strong>Scope:</strong> repo</li>
 </ul>
 <nav class="pager"><a href="../../docs/rubric/D-value-fitness.html"><small>Previous</small>D · Value &amp; Fitness</a><a class="next" href="../../docs/rubric/F-operations-delivery.html"><small>Next</small>F · Operations &amp; Delivery</a></nav></main></div>
 <script src="../../assets/site.js"></script>
