@@ -30,7 +30,9 @@ before(() => {
   git('init', '-q');
   git('add', '-A');
   git('commit', '-qm', 'one');
-  const answers = checksFor({ kinds: [] }).filter((c) => c.by !== 'scan').map((c) => PROBLEMS[c.id] ?? `${c.id} pass test_app.py | Read it and ran the tests; all pass`);
+  const answers = checksFor({ kinds: [] })
+    .filter((c) => c.by !== 'scan')
+    .map((c) => PROBLEMS[c.id] ?? `${c.id} pass test_app.py | Read it and ran the tests; all pass`);
   writeFileSync(sheet, `repo: me/app @ ${git('rev-parse', '--short=10', 'HEAD')}\nkind: none\n${answers.join('\n')}\n`);
   writeFileSync(join(folder, '.git', 'info', 'exclude'), 'answers.txt\n');
 });
@@ -86,8 +88,15 @@ test("code-grade.json sets the project's own rules", () => {
 });
 
 test('mistakes get one plain sentence and exit 2', () => {
-  for (const [args, says] of [[['scan', 'nowhere'], /There is no folder called nowhere/], [['grade'], /There is no command "grade"/], [['scan', '--deep'], /There is no option --deep/],
-    [['score'], /Which file has the answers/], [['score', 'gone.txt'], /There is no file called gone\.txt/], [['scan', '--kind', 'app'], /"app" isn't one of the kinds/], [['scan', '--since', 'nope'], /git doesn't know "nope"/]]) {
+  for (const [args, says] of [
+    [['scan', 'nowhere'], /There is no folder called nowhere/],
+    [['grade'], /There is no command "grade"/],
+    [['scan', '--deep'], /There is no option --deep/],
+    [['score'], /Which file has the answers/],
+    [['score', 'gone.txt'], /There is no file called gone\.txt/],
+    [['scan', '--kind', 'app'], /"app" isn't one of the kinds/],
+    [['scan', '--since', 'nope'], /git doesn't know "nope"/],
+  ]) {
     const { code, out, err } = grader(...args);
     assert.deepEqual([code, out], [2, ''], args.join(' '));
     assert.match(err, says);

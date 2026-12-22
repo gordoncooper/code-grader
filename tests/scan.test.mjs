@@ -45,12 +45,22 @@ test('style, size, copies and license are settled from the files', () => {
 
 test('leads point at lines, and leave placeholders, comments and tests alone', () => {
   const { leads } = project({
-    'src/app.py': 'API_KEY = "sk-8fJ2kd93jfKq"\nPASSWORD = "changeme-please"\n# eval(x)\ntry:\n    go()\nexcept Exception:\n    pass\ncursor.execute(f"SELECT {x}")\n',
+    'src/app.py':
+      'API_KEY = "sk-8fJ2kd93jfKq"\nPASSWORD = "changeme-please"\n# eval(x)\ntry:\n    go()\nexcept Exception:\n    pass\ncursor.execute(f"SELECT {x}")\n',
     'tests/test_app.py': 'SECRET = "a-real-looking-value"\neval("1")\n',
   });
-  assert.deepEqual(leads.secrets.shown.map((l) => l.where), ['src/app.py:1']);
-  assert.deepEqual(leads['errors-surface'].shown.map((l) => l.where), ['src/app.py:6']);
-  assert.deepEqual(leads.injection.shown.map((l) => l.where), ['src/app.py:8']);
+  assert.deepEqual(
+    leads.secrets.shown.map((l) => l.where),
+    ['src/app.py:1'],
+  );
+  assert.deepEqual(
+    leads['errors-surface'].shown.map((l) => l.where),
+    ['src/app.py:6'],
+  );
+  assert.deepEqual(
+    leads.injection.shown.map((l) => l.where),
+    ['src/app.py:8'],
+  );
 });
 
 test('the kind of project is guessed from what it is, not from what it is called', () => {
@@ -64,7 +74,23 @@ test('the kind of project is guessed from what it is, not from what it is called
 });
 
 test('a grader is sent to the big, shared files first, and never to generated ones', () => {
-  const { read } = project({ 'src/core.js': lines(50, (i) => `const c${i} = ${i};`), 'src/a.js': `import './core.js';\n${lines(50, (i) => `const a${i} = ${i};`)}`, 'dist/app.js': lines(900, (i) => `let d${i};`) });
-  assert.deepEqual(read.map((f) => f.path), ['src/core.js', 'src/a.js']);
+  const { read } = project({
+    'src/core.js': lines(50, (i) => `const c${i} = ${i};`),
+    'src/a.js': `import './core.js';\n${lines(50, (i) => `const a${i} = ${i};`)}`,
+    'dist/app.js': lines(900, (i) => `let d${i};`),
+  });
+  assert.deepEqual(
+    read.map((f) => f.path),
+    ['src/core.js', 'src/a.js'],
+  );
+  const left = scan(
+    [
+      { path: 'src/a.js', text: 'go();' },
+      { path: 'old/b.js', text: 'go();' },
+      { path: 'src/c.js', text: "// Built by build.mjs; don't edit.\nconst API_KEY = 'sk-8fJ2kd93jfKq';\n" },
+    ],
+    { ignore: ['old/'] },
+  );
+  assert.deepEqual([left.read.map((f) => f.path), left.leads], [['src/a.js'], {}]);
   assert.ok(!worthReading('web/node_modules/x/index.js') && !worthReading('api_pb2.py') && worthReading('src/builder.py'));
 });

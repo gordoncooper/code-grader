@@ -22,10 +22,19 @@ test('Rust lifetimes are not strings, and characters are', () => {
 });
 
 test('functions are found, with their names and ends, in each family of languages', () => {
-  assert.deepEqual(units('a.py', 'def f(a,\n      b):\n    """def no():"""\n    return a\n\nclass C:\n    async def g(self):\n        pass\n\nx = 1\n'), ['f:1-4', 'g:7-8']);
+  assert.deepEqual(units('a.py', 'def f(a,\n      b):\n    """def no():"""\n    return a\n\nclass C:\n    async def g(self):\n        pass\n\nx = 1\n'), [
+    'f:1-4',
+    'g:7-8',
+  ]);
   assert.deepEqual(units('a.go', 'func (s *Shop) Pay(n int) (int, error) {\n\tif n > 0 {\n\t\treturn n, nil\n\t}\n\treturn 0, nil\n}\n'), ['Pay:1-6']);
-  assert.deepEqual(units('a.rs', "impl<'a> P<'a> {\n    pub fn go(&self) -> u8 {\n        match self.x {\n            1 => { 2 }\n            _ => 3,\n        }\n    }\n}\n"), ['go:2-7']);
-  assert.deepEqual(units('a.ts', 'export class A {\n  run(x: number): void {\n    if (x) { y(); }\n  }\n}\nconst go = async (a: string) => {\n  a;\n};\nfunction* gen() {}\n'), ['run:2-4', 'go:6-8', 'gen:9-9']);
+  assert.deepEqual(
+    units('a.rs', "impl<'a> P<'a> {\n    pub fn go(&self) -> u8 {\n        match self.x {\n            1 => { 2 }\n            _ => 3,\n        }\n    }\n}\n"),
+    ['go:2-7'],
+  );
+  assert.deepEqual(
+    units('a.ts', 'export class A {\n  run(x: number): void {\n    if (x) { y(); }\n  }\n}\nconst go = async (a: string) => {\n  a;\n};\nfunction* gen() {}\n'),
+    ['run:2-4', 'go:6-8', 'gen:9-9'],
+  );
   assert.deepEqual(units('A.java', '@Override\npublic int size(List<String> a) throws IOException {\n  for (;;) { }\n}\n'), ['size:1-4']);
   assert.deepEqual(units('a.cpp', 'int A::go(const std::vector<int>& x) const noexcept {\n  for (auto y : x) { }\n}\n'), ['go:1-3']);
   assert.deepEqual(units('a.c', 'static int\ngo(int x)\n{\n  if (x) { return 1; }\n  return 0;\n}\nstruct a { int b; };\n'), ['go:1-6']);

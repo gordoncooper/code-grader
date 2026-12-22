@@ -2,7 +2,8 @@
 // Text from repos, answers and links is untrusted, so it only ever becomes text nodes, never HTML.
 'use strict';
 
-const { AREAS, KINDS, STAKES, WEIGHTS, CHECKS, checksFor, scan, worthReading, grade, parseAnswers, parsePlace, excerpt, brief, report, afterBlockers, SITE } = codeGrader;
+const { AREAS, KINDS, STAKES, WEIGHTS, CHECKS, checksFor, scan, worthReading, grade, parseAnswers, parsePlace, excerpt, brief, report, afterBlockers, SITE } =
+  codeGrader;
 
 const page = document.getElementById('page');
 const AGENT_PROMPT = `Grade this project's code: run \`curl -fsSL ${SITE}grader.js | node - scan .\` and follow what it prints. If you can't run commands, follow ${SITE}grade.md instead.`;
@@ -26,7 +27,15 @@ function drawing(paths, box = '0 0 32 32') {
   svg.setAttribute('aria-hidden', 'true');
   for (const d of paths) {
     const p = document.createElementNS(svg.namespaceURI, 'path');
-    for (const [k, v] of Object.entries({ d, fill: 'none', stroke: 'currentColor', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) p.setAttribute(k, v);
+    for (const [k, v] of Object.entries({
+      d,
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '3',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    }))
+      p.setAttribute(k, v);
     svg.append(p);
   }
   return svg;
@@ -57,7 +66,8 @@ async function copy(text, done) {
   }
 }
 
-const copyBox = (text, done) => h('div', { class: 'copy' }, h('pre', {}, text), h('button', { class: 'plain', type: 'button', onclick: () => copy(text, done) }, 'Copy'));
+const copyBox = (text, done) =>
+  h('div', { class: 'copy' }, h('pre', {}, text), h('button', { class: 'plain', type: 'button', onclick: () => copy(text, done) }, 'Copy'));
 
 function download(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
@@ -98,7 +108,7 @@ function keep() {
 
 function begin(files, repo, sha) {
   const custom = customFrom(files);
-  const scanned = scan(files, { kinds: custom.kinds });
+  const scanned = scan(files, { kinds: custom.kinds, ignore: custom.ignore });
   if (!scanned.size.lines) throw new Error('There is no source code in there that this can read.');
   texts = new Map(files.map((f) => [f.path, f.text]));
   const saved = files.find((f) => f.path === 'code-grade.txt')?.text;
@@ -112,7 +122,11 @@ function customFrom(files) {
   const text = files.find((f) => f.path === 'code-grade.json')?.text;
   if (!text) return {};
   let custom;
-  try { custom = JSON.parse(text); } catch { throw new Error("Its code-grade.json isn't valid JSON."); }
+  try {
+    custom = JSON.parse(text);
+  } catch {
+    throw new Error("Its code-grade.json isn't valid JSON.");
+  }
   const problems = codeGrader.customProblems(custom);
   if (problems.length) throw new Error(`Its code-grade.json has a problem: ${problems[0]}.`);
   return custom;
@@ -122,13 +136,15 @@ function customFrom(files) {
 
 const MAX_FILES = 900;
 const MAX_BYTES = 1_000_000;
-const TEXTUAL = /\.(py|m?[jt]sx?|c[jt]s|vue|svelte|go|rs|java|kts?|cs|csproj|cc?|h|cpp|cxx|hpp|hh|swift|php|scala|dart|rb|sh|bash|sql|html?|ya?ml|toml|json|cfg|ini|txt|md|rst|gradle|xml)$|(^|\/)(Makefile|Dockerfile|Gemfile|Pipfile|Jenkinsfile|LICEN[CS]E|COPYING|go\.mod|justfile|\.[\w-]+rc|\.editorconfig|\.flake8)[^/]*$/i;
+const TEXTUAL =
+  /\.(py|m?[jt]sx?|c[jt]s|vue|svelte|go|rs|java|kts?|cs|csproj|cc?|h|cpp|cxx|hpp|hh|swift|php|scala|dart|rb|sh|bash|sql|html?|ya?ml|toml|json|cfg|ini|txt|md|rst|gradle|xml)$|(^|\/)(Makefile|Dockerfile|Gemfile|Pipfile|Jenkinsfile|LICEN[CS]E|COPYING|go\.mod|justfile|\.[\w-]+rc|\.editorconfig|\.flake8)[^/]*$/i;
 
 async function askGitHub(path) {
   const r = await fetch(`https://api.github.com/repos/${path}`);
   if (r.ok) return r.json();
   if (r.status === 404) throw new Error("GitHub has no public repo there. If it's private, open its folder instead.");
-  if (r.status === 403 || r.status === 429) throw new Error('GitHub allows 60 lookups an hour without signing in, and they are used up. Try later, or open the folder instead.');
+  if (r.status === 403 || r.status === 429)
+    throw new Error('GitHub allows 60 lookups an hour without signing in, and they are used up. Try later, or open the folder instead.');
   throw new Error(`GitHub answered with an error (${r.status}). Try again in a minute.`);
 }
 
@@ -137,7 +153,10 @@ async function readGitHub(name, ref, tell) {
   const commit = await askGitHub(`${name}/commits/${encodeURIComponent(ref || 'HEAD')}`);
   const { tree, truncated } = await askGitHub(`${name}/git/trees/${commit.commit.tree.sha}?recursive=1`);
   const blobs = tree.filter((f) => f.type === 'blob');
-  const wanted = blobs.filter((f) => f.size <= MAX_BYTES && worthReading(f.path) && TEXTUAL.test(f.path)).sort((a, b) => a.path.split('/').length - b.path.split('/').length).slice(0, MAX_FILES);
+  const wanted = blobs
+    .filter((f) => f.size <= MAX_BYTES && worthReading(f.path) && TEXTUAL.test(f.path))
+    .sort((a, b) => a.path.split('/').length - b.path.split('/').length)
+    .slice(0, MAX_FILES);
   const files = new Map(blobs.map((f) => [f.path, null]));
   let done = 0;
   const queue = [...wanted];
@@ -175,34 +194,86 @@ function repoIn(text) {
 
 function showStart() {
   const status = h('p', { class: 'progress', role: 'status' });
-  const tell = (text, wrong = false) => { status.textContent = text; status.classList.toggle('wrong', wrong); };
+  const tell = (text, wrong = false) => {
+    status.textContent = text;
+    status.classList.toggle('wrong', wrong);
+  };
   const attempt = async (job) => {
     go.disabled = true;
-    try { await job(); } catch (e) { tell(e instanceof TypeError ? "Couldn't reach GitHub. Check your connection, or open a folder instead." : e.message, true); } finally { go.disabled = false; }
+    try {
+      await job();
+    } catch (e) {
+      tell(e instanceof TypeError ? "Couldn't reach GitHub. Check your connection, or open a folder instead." : e.message, true);
+    } finally {
+      go.disabled = false;
+    }
   };
-  const input = h('input', { id: 'repo', type: 'text', placeholder: 'owner/repo or a GitHub link', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'GitHub repo' });
+  const input = h('input', {
+    id: 'repo',
+    type: 'text',
+    placeholder: 'owner/repo or a GitHub link',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    'aria-label': 'GitHub repo',
+  });
   const go = h('button', { class: 'key', type: 'submit' }, 'Grade it');
-  const folder = h('input', { type: 'file', hidden: true, webkitdirectory: '', onchange: () => attempt(async () => {
-    if (!folder.files.length) return;
-    const { files, repo } = await readFolder(folder.files, tell);
-    begin(files, repo, '');
-  }) });
-  const form = h('form', { class: 'ask', onsubmit: (e) => {
-    e.preventDefault();
-    const repo = repoIn(input.value);
-    if (!repo) return tell('Type a GitHub repo, like sharkdp/hexyl.', true);
-    attempt(async () => { const { files, sha } = await readGitHub(repo.name, repo.ref, tell); begin(files, repo.name, sha); });
-  } }, input, go);
-  page.replaceChildren(h('section', { class: 'sheet start' },
-    h('h1', {}, 'Grade code with plain yes/no questions'),
-    h('p', { class: 'lead' }, 'About 30 checks, each with a clear rule for what fails. The scanner answers the mechanical ones. You, or an agent, answer the rest and get a grade with what to fix first.'),
-    form,
-    h('p', { class: 'or' }, 'Private code? ', h('button', { class: 'link', type: 'button', onclick: () => folder.click() }, 'Open a folder'), '. It stays on your computer.'),
-    folder, status,
-    h('div', { class: 'agent' },
-      h('h2', {}, 'Have a coding agent?'),
-      h('p', {}, 'Paste this into it, inside the project. It installs nothing.'),
-      copyBox(AGENT_PROMPT, 'Prompt copied'))));
+  const folder = h('input', {
+    type: 'file',
+    hidden: true,
+    webkitdirectory: '',
+    onchange: () =>
+      attempt(async () => {
+        if (!folder.files.length) return;
+        const { files, repo } = await readFolder(folder.files, tell);
+        begin(files, repo, '');
+      }),
+  });
+  const form = h(
+    'form',
+    {
+      class: 'ask',
+      onsubmit: (e) => {
+        e.preventDefault();
+        const repo = repoIn(input.value);
+        if (!repo) return tell('Type a GitHub repo, like sharkdp/hexyl.', true);
+        attempt(async () => {
+          const { files, sha } = await readGitHub(repo.name, repo.ref, tell);
+          begin(files, repo.name, sha);
+        });
+      },
+    },
+    input,
+    go,
+  );
+  page.replaceChildren(
+    h(
+      'section',
+      { class: 'sheet start' },
+      h('h1', {}, 'Grade code with plain yes/no questions'),
+      h(
+        'p',
+        { class: 'lead' },
+        'About 30 checks, each with a clear rule for what fails. The scanner answers the mechanical ones. You, or an agent, answer the rest and get a grade with what to fix first.',
+      ),
+      form,
+      h(
+        'p',
+        { class: 'or' },
+        'Private code? ',
+        h('button', { class: 'link', type: 'button', onclick: () => folder.click() }, 'Open a folder'),
+        '. It stays on your computer.',
+      ),
+      folder,
+      status,
+      h(
+        'div',
+        { class: 'agent' },
+        h('h2', {}, 'Have a coding agent?'),
+        h('p', {}, 'Paste this into it, inside the project. It installs nothing.'),
+        copyBox(AGENT_PROMPT, 'Prompt copied'),
+      ),
+    ),
+  );
 }
 
 const isRemote = () => /^[\w.-]+\/[\w.-]+$/.test(work.repo) && work.sha;
@@ -211,7 +282,15 @@ function placeLink(place) {
   const p = parsePlace(place);
   if (!p || !isRemote()) return h('code', {}, place);
   const lines = p.start ? `#L${p.start}${p.end > p.start ? `-L${p.end}` : ''}` : '';
-  return h('a', { href: `https://github.com/${work.repo}/blob/${work.sha}/${p.path.split('/').map(encodeURIComponent).join('/')}${lines}`, target: '_blank', rel: 'noopener' }, h('code', {}, place));
+  return h(
+    'a',
+    {
+      href: `https://github.com/${work.repo}/blob/${work.sha}/${p.path.split('/').map(encodeURIComponent).join('/')}${lines}`,
+      target: '_blank',
+      rel: 'noopener',
+    },
+    h('code', {}, place),
+  );
 }
 
 function codeAt(place) {
@@ -220,7 +299,15 @@ function codeAt(place) {
   return text && p.start ? excerpt(text.split('\n'), p) : '';
 }
 
-const current = () => grade({ facts: work.scanned.facts, answers: work.answers, kinds: work.kinds, stakes: work.stakes, custom: work.custom, repo: work.sha ? `${work.repo} @ ${work.sha}` : work.repo });
+const current = () =>
+  grade({
+    facts: work.scanned.facts,
+    answers: work.answers,
+    kinds: work.kinds,
+    stakes: work.stakes,
+    custom: work.custom,
+    repo: work.sha ? `${work.repo} @ ${work.sha}` : work.repo,
+  });
 
 function answerWith(id, change) {
   const mine = work.answers.filter((a) => a.id === id);
@@ -238,10 +325,13 @@ const codeView = (where) => {
 };
 
 function problemView(p) {
-  return h('div', { class: 'found' },
+  return h(
+    'div',
+    { class: 'found' },
     h('p', {}, ...prose(p.problem), p.where.length ? [' (', ...p.where.flatMap((w, i) => [i ? ', ' : '', placeLink(w)]), ')'] : null),
     codeView(p.where),
-    p.fix ? h('p', {}, h('b', {}, 'Fix: '), ...prose(p.fix)) : null);
+    p.fix ? h('p', {}, h('b', {}, 'Fix: '), ...prose(p.fix)) : null,
+  );
 }
 
 /** The three fields behind a fail or part given by hand. Typing updates the grade but never redraws the fields. */
@@ -249,58 +339,153 @@ function writeUp(check, refresh) {
   const mine = () => work.answers.find((a) => a.id === check.id);
   const cited = h('div');
   const showCode = () => cited.replaceChildren(...[codeView(mine().where)].filter(Boolean));
-  const field = (label, key, hint) => h('label', {}, label, h('input', { type: 'text', value: [mine()[key]].flat().join(', '), placeholder: hint, oninput: (e) => {
-    answerWith(check.id, { [key]: key === 'where' ? e.target.value.split(/[,\s]+/).filter((w) => parsePlace(w)) : e.target.value });
-    showCode();
-    refresh();
-  } }));
+  const field = (label, key, hint) =>
+    h(
+      'label',
+      {},
+      label,
+      h('input', {
+        type: 'text',
+        value: [mine()[key]].flat().join(', '),
+        placeholder: hint,
+        oninput: (e) => {
+          answerWith(check.id, { [key]: key === 'where' ? e.target.value.split(/[,\s]+/).filter((w) => parsePlace(w)) : e.target.value });
+          showCode();
+          refresh();
+        },
+      }),
+    );
   showCode();
-  return h('div', { class: 'write' },
+  return h(
+    'div',
+    { class: 'write' },
     field('Where', 'where', 'src/pay.py:41'),
     field("What's wrong", 'problem', 'A failed charge is reported as paid'),
     field('How to fix it', 'fix', 'Return the error to the caller'),
-    cited);
+    cited,
+  );
 }
 
 function checkView(check, result, redraw, refresh) {
   const lead = work.scanned.leads[check.id];
-  const pick = h('fieldset', { class: 'pick', 'aria-label': `Answer for ${check.id}` }, Object.entries(WORDS).filter(([v]) => v !== 'na' || check.na).map(([v, word]) => h('label', {},
-    h('input', { type: 'radio', name: check.id, value: v, checked: result.verdict === v, onchange: () => { answerWith(check.id, { verdict: v }); redraw(check.id, v); } }), word)));
+  const pick = h(
+    'fieldset',
+    { class: 'pick', 'aria-label': `Answer for ${check.id}` },
+    Object.entries(WORDS)
+      .filter(([v]) => v !== 'na' || check.na)
+      .map(([v, word]) =>
+        h(
+          'label',
+          {},
+          h('input', {
+            type: 'radio',
+            name: check.id,
+            value: v,
+            checked: result.verdict === v,
+            onchange: () => {
+              answerWith(check.id, { verdict: v });
+              redraw(check.id, v);
+            },
+          }),
+          word,
+        ),
+      ),
+  );
   const mark = MARKS[result.verdict]?.() ?? h('span', { class: 'quiet' }, result.verdict === 'open' ? '' : WORDS[result.verdict]);
   const mine = work.answers.filter((a) => a.id === check.id);
   const writing = mine.length === 1 && mine[0].byHand && ['fail', 'part'].includes(result.verdict);
-  return h('li', { class: 'check', id: `check-${check.id}` },
+  return h(
+    'li',
+    { class: 'check', id: `check-${check.id}` },
     h('div', { class: `tick ${result.verdict}` }, mark),
-    h('div', { class: 'body' },
-      h('div', { class: 'row' }, h('p', { class: 'q' }, check.blocker ? h('strong', { title: 'A confirmed fail here makes the whole grade an F' }, 'BLOCKER') : null, check.ask), pick),
+    h(
+      'div',
+      { class: 'body' },
+      h(
+        'div',
+        { class: 'row' },
+        h('p', { class: 'q' }, check.blocker ? h('strong', { title: 'A confirmed fail here makes the whole grade an F' }, 'BLOCKER') : null, check.ask),
+        pick,
+      ),
       h('p', { class: 'fail-rule' }, `Fails if: ${check.fail}`),
       check.look ? h('p', { class: 'fail-rule' }, check.look) : null,
       check.na ? h('p', { class: 'fail-rule' }, `N/A if: ${check.na}.`) : null,
-      result.verdict === 'pass' && result.note ? h('p', { class: 'held' }, ...(result.by === 'scan' ? [`Scanner: ${result.note}.`] : prose(result.note))) : null,
+      result.verdict === 'pass' && result.note
+        ? h('p', { class: 'held' }, ...(result.by === 'scan' ? [`Scanner: ${result.note}.`] : prose(result.note)))
+        : null,
       h('div', { class: 'notes' }, writing ? writeUp(check, refresh) : result.problems.map(problemView)),
-      lead ? h('details', {}, h('summary', {}, `${lead.total} ${lead.total === 1 ? 'line' : 'lines'} worth a look`),
-        h('ul', {}, lead.shown.map((l) => h('li', {}, placeLink(l.where), ` ${l.means}: `, h('code', {}, l.line))))) : null));
+      lead
+        ? h(
+            'details',
+            {},
+            h('summary', {}, `${lead.total} ${lead.total === 1 ? 'line' : 'lines'} worth a look`),
+            h(
+              'ul',
+              {},
+              lead.shown.map((l) => h('li', {}, placeLink(l.where), ` ${l.means}: `, h('code', {}, l.line))),
+            ),
+          )
+        : null,
+    ),
+  );
 }
 
 function gradeView(g) {
   const letter = g.letter ?? '?';
-  const line = !g.letter ? [h('b', {}, `${g.answered}% answered`), 'A grade needs 75%.']
-    : g.blockers.length ? [h('b', {}, 'Blocked'), `${g.blockers.join(' and ')} failed. ${afterBlockers(g, (l) => `${'AF'.includes(l) ? 'an' : 'a'} ${l}`)}`]
+  const line = !g.letter
+    ? [h('b', {}, `${g.answered}% answered`), 'A grade needs 75%.']
+    : g.blockers.length
+      ? [h('b', {}, 'Blocked'), `${g.blockers.join(' and ')} failed. ${afterBlockers(g, (l) => `${'AF'.includes(l) ? 'an' : 'a'} ${l}`)}`]
       : [h('b', {}, `${g.score} out of 100`), g.answered < 100 ? `${g.answered}% answered` : 'Everything answered'];
-  return h('aside', { class: 'sheet grade', 'aria-label': 'Grade' },
-    h('div', { class: 'stamp' },
+  return h(
+    'aside',
+    { class: 'sheet grade', 'aria-label': 'Grade' },
+    h(
+      'div',
+      { class: 'stamp' },
       h('div', { class: 'ring' }, drawing(['M54 6C22 4 5 24 6 49c1 26 24 42 50 41 28-1 47-19 46-44C101 20 80 3 44 9'], '0 0 108 96'), h('b', {}, letter)),
-      h('p', { role: 'status' }, ...line)),
-    h('div', { class: 'bars' }, g.areas.flatMap((a) => [h('span', {}, a.name), barView(a.score), h('span', {}, a.score === null ? '–' : String(a.score))])),
-    g.fixFirst.length ? h('section', {}, h('h2', {}, 'Fix first'), h('ol', { class: 'fixes' }, g.fixFirst.slice(0, 6).map((f) => h('li', {},
-      h('button', { class: 'link', type: 'button', onclick: () => document.getElementById(`check-${f.id}`).scrollIntoView({ block: 'center' }) }, f.id),
-      h('span', {}, `then ${f.then.letter} (${f.then.score})`))))) : null,
-    h('div', { class: 'acts' },
+      h('p', { role: 'status' }, ...line),
+    ),
+    h(
+      'div',
+      { class: 'bars' },
+      g.areas.flatMap((a) => [h('span', {}, a.name), barView(a.score), h('span', {}, a.score === null ? '–' : String(a.score))]),
+    ),
+    g.fixFirst.length
+      ? h(
+          'section',
+          {},
+          h('h2', {}, 'Fix first'),
+          h(
+            'ol',
+            { class: 'fixes' },
+            g.fixFirst
+              .slice(0, 6)
+              .map((f) =>
+                h(
+                  'li',
+                  {},
+                  h(
+                    'button',
+                    { class: 'link', type: 'button', onclick: () => document.getElementById(`check-${f.id}`).scrollIntoView({ block: 'center' }) },
+                    f.id,
+                  ),
+                  h('span', {}, `then ${f.then.letter} (${f.then.score})`),
+                ),
+              ),
+          ),
+        )
+      : null,
+    h(
+      'div',
+      { class: 'acts' },
       h('button', { class: 'key', type: 'button', onclick: () => copy(agentBrief(), 'Copied. Paste it into your agent.') }, 'Copy for an agent'),
       h('button', { class: 'plain', type: 'button', onclick: pasteAnswers }, 'Paste answers'),
       h('button', { class: 'plain', type: 'button', onclick: () => copy(report(current(), { codeAt }), 'Report copied') }, 'Copy report'),
       h('button', { class: 'plain', type: 'button', onclick: () => download('code-grade.md', report(current(), { codeAt })) }, 'Save report'),
-      h('button', { class: 'plain', type: 'button', onclick: () => copy(location.href, 'Link copied. It holds the whole sheet.') }, 'Copy link')));
+      h('button', { class: 'plain', type: 'button', onclick: () => copy(location.href, 'Link copied. It holds the whole sheet.') }, 'Copy link'),
+    ),
+  );
 }
 
 function barView(score) {
@@ -309,30 +494,63 @@ function barView(score) {
   return h('i', {}, fill);
 }
 
-const agentBrief = () => brief({ ...work.scanned, kinds: work.kinds }, {
-  repo: `${work.repo}${work.sha ? ` @ ${work.sha}` : ''}`, stakes: work.stakes, custom: work.custom,
-});
+const agentBrief = () =>
+  brief(
+    { ...work.scanned, kinds: work.kinds },
+    {
+      repo: `${work.repo}${work.sha ? ` @ ${work.sha}` : ''}`,
+      stakes: work.stakes,
+      custom: work.custom,
+    },
+  );
 
 function pasteAnswers() {
-  const box = h('textarea', { 'aria-label': 'Answers', spellcheck: 'false', placeholder: 'errors-surface fail src/pay.py:41 | A failed charge is reported as paid | Return the error to the caller' });
+  const box = h('textarea', {
+    'aria-label': 'Answers',
+    spellcheck: 'false',
+    placeholder: 'errors-surface fail src/pay.py:41 | A failed charge is reported as paid | Return the error to the caller',
+  });
   const wrong = h('p', { class: 'wrong', role: 'alert' });
-  openDialog('Paste the answers', "One line per check. Anything that isn't an answer is ignored.", box, wrong, h('button', { class: 'key', type: 'button', onclick: (e) => {
-    const known = new Set(checksFor(work).map((c) => c.id));
-    const answers = parseAnswers(box.value).answers.filter((a) => known.has(a.id));
-    if (!answers.length) { wrong.textContent = 'No answers found in that text. A line looks like: main-paths pass src/app.py'; return; }
-    const ids = new Set(answers.map((a) => a.id));
-    work.answers = [...work.answers.filter((a) => !ids.has(a.id)), ...answers];
-    keep();
-    e.target.closest('dialog').close();
-    showSheet();
-    say(`Marked ${ids.size} checks`);
-  } }, 'Mark it'));
+  openDialog(
+    'Paste the answers',
+    "One line per check. Anything that isn't an answer is ignored.",
+    box,
+    wrong,
+    h(
+      'button',
+      {
+        class: 'key',
+        type: 'button',
+        onclick: (e) => {
+          const known = new Set(checksFor(work).map((c) => c.id));
+          const answers = parseAnswers(box.value).answers.filter((a) => known.has(a.id));
+          if (!answers.length) {
+            wrong.textContent = 'No answers found in that text. A line looks like: main-paths pass src/app.py';
+            return;
+          }
+          const ids = new Set(answers.map((a) => a.id));
+          work.answers = [...work.answers.filter((a) => !ids.has(a.id)), ...answers];
+          keep();
+          e.target.closest('dialog').close();
+          showSheet();
+          say(`Marked ${ids.size} checks`);
+        },
+      },
+      'Mark it',
+    ),
+  );
 }
 
 function openDialog(title, about, ...parts) {
   const actions = parts.pop();
-  const box = h('dialog', { 'aria-label': title, onclose: () => box.remove() }, h('h2', {}, title), h('p', {}, about), ...parts,
-    h('div', { class: 'acts' }, h('button', { class: 'plain', type: 'button', onclick: () => box.close() }, 'Close'), actions));
+  const box = h(
+    'dialog',
+    { 'aria-label': title, onclose: () => box.remove() },
+    h('h2', {}, title),
+    h('p', {}, about),
+    ...parts,
+    h('div', { class: 'acts' }, h('button', { class: 'plain', type: 'button', onclick: () => box.close() }, 'Close'), actions),
+  );
   document.body.append(box);
   box.showModal();
 }
@@ -342,7 +560,7 @@ const showText = (title, about, text) => openDialog(title, about, h('textarea', 
 function showSheet() {
   document.title = `${work.repo} · Code Grader`;
   const { size, languages } = work.scanned;
-  const refresh = (g = current()) => side.replaceWith(side = gradeView(g));
+  const refresh = (g = current()) => side.replaceWith((side = gradeView(g)));
   const draw = (focusId, focusValue) => {
     const g = current();
     const results = new Map(g.results.map((r) => [r.id, r]));
@@ -350,8 +568,18 @@ function showSheet() {
     const areas = Object.entries(AREAS).map(([id, name]) => {
       const mine = checks.filter((c) => c.area === id);
       const score = g.areas.find((a) => a.id === id).score;
-      return mine.length ? h('section', { class: 'area' }, h('h2', {}, name, h('span', {}, score === null ? '' : `${score}`)),
-        h('ul', { style: undefined }, mine.map((c) => checkView(c, results.get(c.id), draw, refresh)))) : null;
+      return mine.length
+        ? h(
+            'section',
+            { class: 'area' },
+            h('h2', {}, name, h('span', {}, score === null ? '' : `${score}`)),
+            h(
+              'ul',
+              { style: undefined },
+              mine.map((c) => checkView(c, results.get(c.id), draw, refresh)),
+            ),
+          )
+        : null;
     });
     paper.replaceChildren(...areas.filter(Boolean));
     refresh(g);
@@ -359,15 +587,69 @@ function showSheet() {
   };
   const paper = h('div', { class: 'paper' });
   let side = h('aside');
-  const kinds = h('fieldset', {}, h('legend', {}, 'Kind'), Object.entries(KINDS).map(([k, about]) => h('label', { title: about },
-    h('input', { type: 'checkbox', checked: work.kinds.includes(k), onchange: (e) => { work.kinds = Object.keys(KINDS).filter((x) => (x === k ? e.target.checked : work.kinds.includes(x))); keep(); draw(); } }), k)));
-  const stakes = h('label', {}, h('b', {}, 'Stakes'), h('select', { onchange: (e) => { work.stakes = e.target.value; keep(); draw(); } },
-    Object.entries(STAKES).map(([s, about]) => h('option', { value: s, title: about, selected: work.stakes === s }, s))));
-  page.replaceChildren(h('div', { class: 'desk' },
-    h('section', { class: 'sheet' }, h('div', { class: 'about' }, h('h1', {}, work.repo),
-      h('p', {}, `${work.sha ? `${work.sha} · ` : ''}${size.lines.toLocaleString('en-US')} lines of ${languages.map((l) => l.name).slice(0, 3).join(', ')} · ${size.testLines.toLocaleString('en-US')} of tests`),
-      h('div', { class: 'dials' }, kinds, stakes)), paper),
-    side));
+  const kinds = h(
+    'fieldset',
+    {},
+    h('legend', {}, 'Kind'),
+    Object.entries(KINDS).map(([k, about]) =>
+      h(
+        'label',
+        { title: about },
+        h('input', {
+          type: 'checkbox',
+          checked: work.kinds.includes(k),
+          onchange: (e) => {
+            work.kinds = Object.keys(KINDS).filter((x) => (x === k ? e.target.checked : work.kinds.includes(x)));
+            keep();
+            draw();
+          },
+        }),
+        k,
+      ),
+    ),
+  );
+  const stakes = h(
+    'label',
+    {},
+    h('b', {}, 'Stakes'),
+    h(
+      'select',
+      {
+        onchange: (e) => {
+          work.stakes = e.target.value;
+          keep();
+          draw();
+        },
+      },
+      Object.entries(STAKES).map(([s, about]) => h('option', { value: s, title: about, selected: work.stakes === s }, s)),
+    ),
+  );
+  page.replaceChildren(
+    h(
+      'div',
+      { class: 'desk' },
+      h(
+        'section',
+        { class: 'sheet' },
+        h(
+          'div',
+          { class: 'about' },
+          h('h1', {}, work.repo),
+          h(
+            'p',
+            {},
+            `${work.sha ? `${work.sha} · ` : ''}${size.lines.toLocaleString('en-US')} lines of ${languages
+              .map((l) => l.name)
+              .slice(0, 3)
+              .join(', ')} · ${size.testLines.toLocaleString('en-US')} of tests`,
+          ),
+          h('div', { class: 'dials' }, kinds, stakes),
+        ),
+        paper,
+      ),
+      side,
+    ),
+  );
   draw();
   window.scrollTo(0, 0);
 }
@@ -380,35 +662,112 @@ function showRubric() {
   const output = h('div');
   const show = () => {
     const file = Object.fromEntries(Object.entries(custom).filter(([, v]) => Object.keys(v).length));
-    output.replaceChildren(Object.keys(file).length
-      ? h('div', {}, h('p', {}, 'Save this as ', h('code', {}, 'code-grade.json'), ' at the top of your project. Reports will say the rubric was changed.'), copyBox(JSON.stringify(file, null, 2), 'Settings copied'))
-      : h('p', {}, 'Change a weight or turn a check off to make your own version.'));
+    output.replaceChildren(
+      Object.keys(file).length
+        ? h(
+            'div',
+            {},
+            h('p', {}, 'Save this as ', h('code', {}, 'code-grade.json'), ' at the top of your project. Reports will say the rubric was changed.'),
+            copyBox(JSON.stringify(file, null, 2), 'Settings copied'),
+          )
+        : h('p', {}, 'Change a weight or turn a check off to make your own version.'),
+    );
   };
   const row = (c) => {
-    const why = h('label', { class: 'why', hidden: true }, 'Why does this check not apply here?', h('input', { type: 'text', oninput: (e) => { custom.skip[c.id] = e.target.value; show(); } }));
-    const item = h('li', { class: 'rule' },
-      h('p', { class: 'q' }, c.blocker ? h('strong', {}, 'BLOCKER') : null, c.ask),
-      h('div', { class: 'set' },
-        h('label', {}, 'Points ', h('select', { 'aria-label': `Points for ${c.id}`, onchange: (e) => { const n = Number(e.target.value); if (n === c.weight) delete custom.weights[c.id]; else custom.weights[c.id] = n; show(); } },
-          WEIGHTS.map((n) => h('option', { value: String(n), selected: n === c.weight }, String(n))))),
-        h('label', {}, h('input', { type: 'checkbox', checked: true, 'aria-label': `Use ${c.id}`, onchange: (e) => {
-          item.classList.toggle('off', !e.target.checked);
-          why.hidden = e.target.checked;
-          if (e.target.checked) delete custom.skip[c.id]; else { custom.skip[c.id] = ''; why.querySelector('input').focus(); }
+    const why = h(
+      'label',
+      { class: 'why', hidden: true },
+      'Why does this check not apply here?',
+      h('input', {
+        type: 'text',
+        oninput: (e) => {
+          custom.skip[c.id] = e.target.value;
           show();
-        } }), ' Use')),
+        },
+      }),
+    );
+    const item = h(
+      'li',
+      { class: 'rule' },
+      h('p', { class: 'q' }, c.blocker ? h('strong', {}, 'BLOCKER') : null, c.ask),
+      h(
+        'div',
+        { class: 'set' },
+        h(
+          'label',
+          {},
+          'Points ',
+          h(
+            'select',
+            {
+              'aria-label': `Points for ${c.id}`,
+              onchange: (e) => {
+                const n = Number(e.target.value);
+                if (n === c.weight) delete custom.weights[c.id];
+                else custom.weights[c.id] = n;
+                show();
+              },
+            },
+            WEIGHTS.map((n) => h('option', { value: String(n), selected: n === c.weight }, String(n))),
+          ),
+        ),
+        h(
+          'label',
+          {},
+          h('input', {
+            type: 'checkbox',
+            checked: true,
+            'aria-label': `Use ${c.id}`,
+            onchange: (e) => {
+              item.classList.toggle('off', !e.target.checked);
+              why.hidden = e.target.checked;
+              if (e.target.checked) delete custom.skip[c.id];
+              else {
+                custom.skip[c.id] = '';
+                why.querySelector('input').focus();
+              }
+              show();
+            },
+          }),
+          ' Use',
+        ),
+      ),
       h('p', { class: 'fail-rule' }, h('code', {}, c.id), ` fails if: ${c.fail}`),
-      why);
+      why,
+    );
     return item;
   };
   const group = (title, checks) => h('section', { class: 'area' }, h('h2', {}, title), h('ul', {}, checks.map(row)));
   show();
-  page.replaceChildren(h('section', { class: 'sheet rubric' },
-    h('div', { class: 'about' }, h('h1', {}, 'The rubric'),
-      h('p', {}, 'Pass earns all the points, part earns half, fail earns none. 90 is an A, 80 a B, 70 a C, 60 a D. One failed blocker makes it an F.'), output),
-    h('div', { class: 'paper' },
-      Object.entries(AREAS).map(([id, name]) => group(name, CHECKS.filter((c) => c.area === id && !c.kinds))),
-      Object.keys(KINDS).map((k) => group(`Also for ${k === 'cli' ? 'command-line tools' : k === 'ml' ? 'data and ML' : k === 'web' ? 'web apps' : k === 'library' ? 'libraries' : 'services'}`, CHECKS.filter((c) => c.kinds?.includes(k)))))));
+  page.replaceChildren(
+    h(
+      'section',
+      { class: 'sheet rubric' },
+      h(
+        'div',
+        { class: 'about' },
+        h('h1', {}, 'The rubric'),
+        h('p', {}, 'Pass earns all the points, part earns half, fail earns none. 90 is an A, 80 a B, 70 a C, 60 a D. One failed blocker makes it an F.'),
+        output,
+      ),
+      h(
+        'div',
+        { class: 'paper' },
+        Object.entries(AREAS).map(([id, name]) =>
+          group(
+            name,
+            CHECKS.filter((c) => c.area === id && !c.kinds),
+          ),
+        ),
+        Object.keys(KINDS).map((k) =>
+          group(
+            `Also for ${k === 'cli' ? 'command-line tools' : k === 'ml' ? 'data and ML' : k === 'web' ? 'web apps' : k === 'library' ? 'libraries' : 'services'}`,
+            CHECKS.filter((c) => c.kinds?.includes(k)),
+          ),
+        ),
+      ),
+    ),
+  );
   window.scrollTo(0, 0);
 }
 

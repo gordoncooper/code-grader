@@ -27,9 +27,7 @@ const LANGUAGES = {
   SQL: { ext: ['sql'], line: ['--'], block: [['/*', '*/']], quotes: ["'"] },
 };
 
-const BY_EXT = Object.fromEntries(
-  Object.entries(LANGUAGES).flatMap(([name, lang]) => lang.ext.map((e) => [e, { name, ...lang }])),
-);
+const BY_EXT = Object.fromEntries(Object.entries(LANGUAGES).flatMap(([name, lang]) => lang.ext.map((e) => [e, { name, ...lang }])));
 
 export const languageOf = (path) => BY_EXT[path.split('.').pop().toLowerCase()] ?? null;
 
@@ -73,7 +71,8 @@ function tokenAt(text, i, lang) {
   }
   const quote = lang.quotes.find((q) => text.startsWith(q, i));
   if (quote) return { kind: 'string', end: stringEnd(text, i, quote) };
-  if (lang.lifetimes && text[i] === "'") {   // Rust: 'x' is a character, 'a is a lifetime
+  if (lang.lifetimes && text[i] === "'") {
+    // Rust: 'x' is a character, 'a is a lifetime
     const char = /^'(\\.[^']*|[^\\'])'/.exec(text.slice(i, i + 12));
     if (char) return { kind: 'string', end: i + char[0].length };
   }
@@ -88,11 +87,16 @@ function tokenAt(text, i, lang) {
 export function strip(text, lang) {
   let code = '';
   let bare = '';
-  const plain = /[^/'"`#-]+/y;   // text that can't start a comment, string or regex
-  for (let i = 0; i < text.length;) {
+  const plain = /[^/'"`#-]+/y; // text that can't start a comment, string or regex
+  for (let i = 0; i < text.length; ) {
     plain.lastIndex = i;
     const run = plain.exec(text)?.[0];
-    if (run) { code += run; bare += run; i += run.length; continue; }
+    if (run) {
+      code += run;
+      bare += run;
+      i += run.length;
+      continue;
+    }
     const token = tokenAt(text, i, lang);
     const end = token ? token.end : i + 1;
     const piece = text.slice(i, end);
@@ -140,12 +144,13 @@ function pythonFunctions(bare) {
 
 const unit = (name, start, end, text, style) => ({ name, start, end, lines: codeLines(text), branches: branches(text, style) });
 
-const NOT_FUNCTIONS = /^(if|for|foreach|while|switch|catch|with|do|else|try|finally|return|new|match|select|when|using|lock|synchronized|loop|unsafe|class|struct|enum|interface|impl|trait|namespace|module|mod|object|package|describe|it|test)\b/;
+const NOT_FUNCTIONS =
+  /^(if|for|foreach|while|switch|catch|with|do|else|try|finally|return|new|match|select|when|using|lock|synchronized|loop|unsafe|class|struct|enum|interface|impl|trait|namespace|module|mod|object|package|describe|it|test)\b/;
 
 /** The function name in the text before a `{`, or null when that brace opens something else. */
 function functionName(header, lang) {
   const h = header.trim();
-  if (/=>$/.test(h)) return !lang.arrows ? null : /(?:const|let|var)?\s*(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h)?.[1] ?? '(arrow)';
+  if (/=>$/.test(h)) return !lang.arrows ? null : (/(?:const|let|var)?\s*(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h)?.[1] ?? '(arrow)');
   const keyword = /\b(?:func|fn|fun|function|def)\b\s*\*?\s*(?:\([^)]*\)\s*)?([\w$]+)?/.exec(h);
   if (keyword) return keyword[1] ?? '(anonymous)';
   const clean = h.replace(/^(@\w+(\([^)]*\))?\s*)+/, '');
@@ -157,7 +162,7 @@ function functionName(header, lang) {
 function braceFunctions(bare, lang) {
   const found = [];
   const open = [];
-  let boundary = 0;   // just after the last ; { or } outside parentheses
+  let boundary = 0; // just after the last ; { or } outside parentheses
   let depth = 0;
   for (let i = 0; i < bare.length; i++) {
     const ch = bare[i];
@@ -199,7 +204,11 @@ export function functionsIn(bare, lang) {
 }
 
 const PUBLIC = {
-  Python: [/^(?: {4}|\t)?(?:async )?(?:def|class) ([a-zA-Z]\w*)/gm, /^\s+self\.([a-zA-Z]\w*)(?:\s*:[^=\n]+)?\s*=[^=]/gm, /^([a-zA-Z]\w*)\s*(?::[^=\n]+)?=[^=]/gm],
+  Python: [
+    /^(?: {4}|\t)?(?:async )?(?:def|class) ([a-zA-Z]\w*)/gm,
+    /^\s+self\.([a-zA-Z]\w*)(?:\s*:[^=\n]+)?\s*=[^=]/gm,
+    /^([a-zA-Z]\w*)\s*(?::[^=\n]+)?=[^=]/gm,
+  ],
   JavaScript: [/^\s*export (?:default )?(?:async )?(?:function\*?|class|const|let|var) ([\w$]+)/gm, /^\s*(?:module\.)?exports\.([\w$]+)\s*=/gm],
   TypeScript: [/^\s*export (?:default )?(?:declare )?(?:abstract )?(?:async )?(?:function\*?|class|const|let|var|interface|type|enum) ([\w$]+)/gm],
   Go: [/^func (?:\([^)]*\) )?([A-Z]\w*)/gm, /^type ([A-Z]\w*)/gm],
@@ -221,14 +230,20 @@ export function copies(files) {
   const pairs = new Map();
   let total = 0;
   for (const f of files) {
-    const lines = f.code.split('\n').map((l, i) => ({ n: i + 1, t: l.replace(/\s+/g, ' ').trim() })).filter((l) => !TRIVIAL.test(l.t));
+    const lines = f.code
+      .split('\n')
+      .map((l, i) => ({ n: i + 1, t: l.replace(/\s+/g, ' ').trim() }))
+      .filter((l) => !TRIVIAL.test(l.t));
     total += lines.length;
     for (let i = 0; i + WINDOW <= lines.length; i++) {
       const run = lines.slice(i, i + WINDOW);
       const key = run.map((l) => l.t).join('\n');
       const first = seen.get(key);
-      if (!first) { seen.set(key, { path: f.path, run }); continue; }
-      if (first.path === f.path && first.run.at(-1).n >= run[0].n) continue;   // a run overlapping itself
+      if (!first) {
+        seen.set(key, { path: f.path, run });
+        continue;
+      }
+      if (first.path === f.path && first.run.at(-1).n >= run[0].n) continue; // a run overlapping itself
       run.forEach((l) => copied.get(f.path).add(l.n));
       first.run.forEach((l) => copied.get(first.path).add(l.n));
       const pair = `${first.path} ${f.path}`;

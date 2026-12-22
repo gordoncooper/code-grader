@@ -33,14 +33,24 @@ test('answer keys only name real checks and working patterns', () => {
   const defects = [...Object.keys(OWN_TESTS).flatMap((p) => keyOf(p).plants), ...Object.values(real.repos).flatMap((r) => r.defects)];
   assert.ok(defects.length > 30);
   for (const d of defects) {
-    assert.ok(d.checks.every((c) => ids.has(c)), `${d.id}: ${d.checks}`);
+    assert.ok(
+      d.checks.every((c) => ids.has(c)),
+      `${d.id}: ${d.checks}`,
+    );
     assert.doesNotThrow(() => new RegExp(d.says, 'i'), d.id);
   }
 });
 
 test('marking wants the right check and the right reason', () => {
-  const defects = [{ id: 'leak', checks: ['secrets'], says: 'key' }, { id: 'race', checks: ['races'], says: 'lock' }];
+  const defects = [
+    { id: 'leak', checks: ['secrets'], says: 'key' },
+    { id: 'race', checks: ['races'], says: 'lock' },
+  ];
   const answer = (id, verdict, problem) => ({ id, verdict, problem, fix: '', where: [] });
-  const { found, missed, others } = mark(defects, [answer('secrets', 'fail', 'The key is committed'), answer('races', 'pass', 'no lock'), answer('ci', 'part', 'slow')]);
+  const { found, missed, others } = mark(defects, [
+    answer('secrets', 'fail', 'The key is committed'),
+    answer('races', 'pass', 'no lock'),
+    answer('ci', 'part', 'slow'),
+  ]);
   assert.deepEqual([found, missed, others.map((a) => a.id)], [['leak'], ['race'], ['ci']]);
 });

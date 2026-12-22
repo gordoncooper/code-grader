@@ -15,7 +15,7 @@ export function applyEdit(text, edit, where) {
     return text.slice(0, from).trimEnd() + '\n\n' + (edit.put ?? '') + text.slice(to);
   }
   const times = text.split(edit.find).length - 1;
-  if (times === 0 && edit.optional) return text;   // another planted bug has already removed it
+  if (times === 0 && edit.optional) return text; // another planted bug has already removed it
   if (times === 0 || (times > 1 && !edit.all)) throw new Error(`${where}: found ${times} times: ${edit.find.slice(0, 60)}`);
   return text.split(edit.find).join(edit.put);
 }

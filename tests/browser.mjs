@@ -32,15 +32,19 @@ after(async () => {
   server.close();
 });
 
-const sampleFiles = () => readdirSync(sample, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.parentPath.includes('__pycache__'))
-  .map((e) => join(e.parentPath, e.name).slice(sample.length + 1));
+const sampleFiles = () =>
+  readdirSync(sample, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && !e.parentPath.includes('__pycache__'))
+    .map((e) => join(e.parentPath, e.name).slice(sample.length + 1));
 
 async function open(options = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'], ...options });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', (e) => problems.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(m.text());
+  });
   const reply = (body) => ({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('https://api.github.com/**', (route) => {
     const url = route.request().url();
@@ -50,7 +54,12 @@ async function open(options = {}) {
   });
   await page.route('https://raw.githubusercontent.com/**', (route) => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(4).join('/'));
-    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: readFileSync(join(sample, path), 'utf8') });
+    return route.fulfill({
+      status: 200,
+      headers: { 'access-control-allow-origin': '*' },
+      contentType: 'text/plain',
+      body: readFileSync(join(sample, path), 'utf8'),
+    });
   });
   await page.goto(base);
   return { page, problems };

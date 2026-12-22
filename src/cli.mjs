@@ -20,7 +20,7 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
       --min LETTER      fail below this grade
   rubric                print the whole method on one page
 
-Settings that belong to the project go in code-grade.json: kinds, stakes, skip, weights and checks.`;
+Settings that belong to the project go in code-grade.json: kinds, stakes, ignore, skip, weights and checks.`;
 
 const MAX_BYTES = 1_000_000;
 const SAVED = 'code-grade.txt';
@@ -28,16 +28,24 @@ const FLAGS_WITH_VALUES = ['kind', 'stakes', 'since', 'answers', 'min'];
 const FLAGS = [...FLAGS_WITH_VALUES, 'json', 'save', 'help', 'version'];
 
 class Refusal extends Error {}
-const refuse = (message) => { throw new Refusal(message); };
+const refuse = (message) => {
+  throw new Refusal(message);
+};
 
 export function parseArgs(argv) {
   const flags = {};
   const words = [];
   for (let i = 0; i < argv.length; i++) {
     const m = /^--?([a-z]+)(?:=(.*))?$/.exec(argv[i]);
-    if (!m) { words.push(argv[i]); continue; }
+    if (!m) {
+      words.push(argv[i]);
+      continue;
+    }
     if (!FLAGS.includes(m[1])) refuse(`There is no option --${m[1]}. Run it with --help to see them all.`);
-    if (!FLAGS_WITH_VALUES.includes(m[1])) { flags[m[1]] = true; continue; }
+    if (!FLAGS_WITH_VALUES.includes(m[1])) {
+      flags[m[1]] = true;
+      continue;
+    }
     flags[m[1]] = m[2] ?? argv[++i];
     if (!flags[m[1]]) refuse(`--${m[1]} needs a value.`);
   }
@@ -63,14 +71,19 @@ function openProject(dir, { fs, path, run }) {
   const lines = (name) => (texts.get(name) ?? read(name))?.split('\n') ?? null;
   const inside = (name) => !path.isAbsolute(name) && !path.normalize(name).startsWith('..');
   return {
-    dir, files, git,
-    name: git('config', '--get', 'remote.origin.url')?.trim().replace(/^.*[:/]([^/]+\/[^/]+?)(\.git)?$/, '$1') || path.basename(path.resolve(dir)),
+    dir,
+    files,
+    git,
+    name:
+      git('config', '--get', 'remote.origin.url')
+        ?.trim()
+        .replace(/^.*[:/]([^/]+\/[^/]+?)(\.git)?$/, '$1') || path.basename(path.resolve(dir)),
     commit: git('rev-parse', '--short=10', 'HEAD')?.trim() || '',
     lineCount: (name) => {
       if (!inside(name)) return null;
       const folder = name.replace(/\/?$/, '/');
       if (name === '.' || files.some((f) => f.path.startsWith(folder))) return Infinity;
-      return lines(name)?.length ?? (texts.has(name) ? Infinity : null);   // a file too big to read has no line count
+      return lines(name)?.length ?? (texts.has(name) ? Infinity : null); // a file too big to read has no line count
     },
     codeAt: (cited) => {
       const p = parsePlace(cited);
@@ -92,7 +105,11 @@ function settingsOf(project) {
   const file = project.files.find((f) => f.path === 'code-grade.json');
   if (!file) return {};
   let custom;
-  try { custom = JSON.parse(file.text); } catch (e) { refuse(`code-grade.json isn't valid JSON: ${e.message}`); }
+  try {
+    custom = JSON.parse(file.text);
+  } catch (e) {
+    refuse(`code-grade.json isn't valid JSON: ${e.message}`);
+  }
   const problems = customProblems(custom);
   if (problems.length) refuse(`code-grade.json has ${problems.length === 1 ? 'a problem' : 'problems'}:\n- ${problems.join('\n- ')}`);
   return custom;
@@ -106,7 +123,10 @@ function removedNames(project) {
   if (!before) return [];
   const namesAt = (tag) => {
     const names = new Map();
-    const paths = (project.git('ls-tree', '-r', '--name-only', tag) ?? '').split('\n').filter((p) => languageOf(p) && isSource(p)).slice(0, 200);
+    const paths = (project.git('ls-tree', '-r', '--name-only', tag) ?? '')
+      .split('\n')
+      .filter((p) => languageOf(p) && isSource(p))
+      .slice(0, 200);
     for (const path of paths) {
       const lang = languageOf(path);
       for (const name of publicNames(strip(project.git('show', `${tag}:${path}`) ?? '', lang).code, lang)) names.set(name, path);
@@ -114,7 +134,9 @@ function removedNames(project) {
     return names;
   };
   const kept = namesAt(now);
-  return [...namesAt(before)].filter(([name]) => !kept.has(name)).map(([name, path]) => ({ where: path, means: `public in ${before}, gone in ${now}`, line: name }));
+  return [...namesAt(before)]
+    .filter(([name]) => !kept.has(name))
+    .map(([name, path]) => ({ where: path, means: `public in ${before}, gone in ${now}`, line: name }));
 }
 
 const listOf = (s) => s.split(/[,\s+]+/).filter((k) => k && k !== 'none');
@@ -136,8 +158,8 @@ function churnOf(project) {
   return churn;
 }
 
-const scanProject = (project, kinds) => {
-  const scanned = scan(project.files, { kinds, churn: churnOf(project) });
+const scanProject = (project, kinds, { ignore } = {}) => {
+  const scanned = scan(project.files, { kinds, ignore, churn: churnOf(project) });
   if (kinds && !kinds.length) scanned.kinds = [];
   if (!scanned.size.lines) refuse(`No source code found in ${project.dir}.`);
   const gone = scanned.kinds.includes('library') ? removedNames(project) : [];
@@ -184,10 +206,13 @@ Each check asks whether the change breaks it. Answer \`na\` for a check the chan
 function runScan(words, flags, node) {
   const project = openProject(words[0] ?? '.', node);
   const { custom, stakes, kinds } = settle(project, flags);
-  const scanned = scanProject(project, kinds);
+  const scanned = scanProject(project, kinds, custom);
   if (flags.json) return { text: JSON.stringify(scanned, null, 2) };
   const change = flags.since || flags.answers ? changeNote(project, flags, node) : null;
-  if (flags.answers && !change) return { text: `Nothing has changed since ${flags.answers} was written, so its answers still stand. Score them again with: ${node.command} score ${flags.answers}` };
+  if (flags.answers && !change)
+    return {
+      text: `Nothing has changed since ${flags.answers} was written, so its answers still stand. Score them again with: ${node.command} score ${flags.answers}`,
+    };
   const repo = `${project.name} @ ${project.commit || 'no commit'}`;
   const where = words[0] && words[0] !== '.' ? ` ${words[0]}` : '';
   return { text: brief(scanned, { repo, stakes, custom, change, scoreCommand: `${node.command} score answers.txt${where}` }) };
@@ -196,7 +221,7 @@ function runScan(words, flags, node) {
 function gradeSheet(project, text, flags) {
   const sheet = parseAnswers(text);
   const { custom, stakes, kinds } = settle(project, flags, sheet.head);
-  const scanned = scanProject(project, kinds);
+  const scanned = scanProject(project, kinds, custom);
   const about = { kinds: scanned.kinds, stakes, custom };
   const problems = sheetProblems(sheet.answers, checksFor(about), project.lineCount);
   const g = grade({ ...about, facts: scanned.facts, answers: sheet.answers, repo: sheet.head.repo ?? project.name });
@@ -218,10 +243,12 @@ function runCheck(words, flags, node) {
   const saved = project.files.find((f) => f.path === SAVED)?.text;
   if (!saved) {
     const { stakes, kinds, custom } = settle(project, flags);
-    const scanned = scanProject(project, kinds);
+    const scanned = scanProject(project, kinds, custom);
     const g = grade({ kinds: scanned.kinds, stakes, custom, facts: scanned.facts, repo: project.name });
     const failed = g.results.filter((r) => r.verdict === 'fail').map((r) => `- **${r.id}**: ${r.problems[0].problem}`);
-    return { text: `# Code Grader\n\nNo ${SAVED} in this repo yet, so only the scanner's facts were checked.\n\n${failed.join('\n') || 'All of them are fine.'}\n` };
+    return {
+      text: `# Code Grader\n\nNo ${SAVED} in this repo yet, so only the scanner's facts were checked.\n\n${failed.join('\n') || 'All of them are fine.'}\n`,
+    };
   }
   const { sheet, g, problems } = gradeSheet(project, saved, flags);
   const from = commitIn(sheet.head);
@@ -275,6 +302,6 @@ export async function main(argv) {
   if (text) process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
   if (note) process.stderr.write(`\n${note}`);
   process.exitCode = code;
-  const summary = process.env.GITHUB_STEP_SUMMARY;   // in GitHub Actions, the report also goes on the run's page
+  const summary = process.env.GITHUB_STEP_SUMMARY; // in GitHub Actions, the report also goes on the run's page
   if (summary && text && argv[0] === 'check') tools.fs.appendFileSync(summary, `${text}\n${note}`);
 }

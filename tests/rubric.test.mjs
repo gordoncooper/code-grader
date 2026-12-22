@@ -42,8 +42,27 @@ test('a project can skip, reweight and add checks', () => {
 });
 
 test('mistakes in code-grade.json are named', () => {
-  const problems = customProblems({ kind: 'cli', kinds: ['app'], stakes: 'high', skip: { nope: 'x', ci: '' }, weights: { ci: 4 }, checks: [{ id: 'Bad Id' }, { id: 'ci', ask: 'a', fail: 'b' }] });
-  for (const part of ['unknown setting "kind"', 'unknown kind "app"', 'unknown stakes "high"', 'no check called "nope"', 'say why "ci"', '"ci" must be 1, 2 or 5', '"Bad Id" isn\'t a valid id', '"ci" is already in the rubric']) {
-    assert.ok(problems.some((p) => p.includes(part)), part);
+  const problems = customProblems({
+    kind: 'cli',
+    kinds: ['app'],
+    stakes: 'high',
+    skip: { nope: 'x', ci: '' },
+    weights: { ci: 4 },
+    checks: [{ id: 'Bad Id' }, { id: 'ci', ask: 'a', fail: 'b' }],
+  });
+  for (const part of [
+    'unknown setting "kind"',
+    'unknown kind "app"',
+    'unknown stakes "high"',
+    'no check called "nope"',
+    'say why "ci"',
+    '"ci" must be 1, 2 or 5',
+    '"Bad Id" isn\'t a valid id',
+    '"ci" is already in the rubric',
+  ]) {
+    assert.ok(
+      problems.some((p) => p.includes(part)),
+      part,
+    );
   }
 });

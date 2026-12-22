@@ -5,11 +5,16 @@
   "license": "MIT",
   "type": "module",
   "private": true,
-  "bin": { "code-grader": "bin.mjs" },
-  "engines": { "node": ">=18" },
+  "bin": {
+    "code-grader": "bin.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "node build.mjs",
     "test": "node build.mjs --check && node --test tests/*.test.mjs",
-    "lint": "node --check site/grader.js && node --check site/app.js"
+    "lint": "npx --yes prettier@3.7.4 --check .",
+    "format": "npx --yes prettier@3.7.4 --write ."
   }
 }

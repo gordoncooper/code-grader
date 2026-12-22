@@ -8,8 +8,8 @@ import { AREAS, STAKES, checksFor } from './rubric.mjs';
 
 const RANK = { fail: 4, part: 3, pass: 2, skip: 1, na: 0 };
 const LINE = /^[\s>*-]*[`*]*([a-z][a-z0-9-]*)[`*:]*\s+(pass|part|fail|na|n\/a|skip)\b[`*]*\s*(.*)$/i;
-const PLACE = /^`?([^\s:|`]*[./][^\s:|`]*|\w+file)(?::(\d+)(?:-(\d+))?)?`?$/;   // a file, a folder (src/ or .), or file:12-20
-const NEEDED = 0.75;   // the share of points that must be answered before a letter means anything
+const PLACE = /^`?([^\s:|`]*[./][^\s:|`]*|\w+file)(?::(\d+)(?:-(\d+))?)?`?$/; // a file, a folder (src/ or .), or file:12-20
+const NEEDED = 0.75; // the share of points that must be answered before a letter means anything
 
 /** Read an answer sheet. Lines that aren't answers are ignored, so prose around it does no harm. */
 export function parseAnswers(text) {
@@ -17,7 +17,10 @@ export function parseAnswers(text) {
   const answers = [];
   for (const raw of text.split('\n')) {
     const h = /^\s*(repo|kinds?|stakes|scope)\s*:\s*(.+?)\s*$/i.exec(raw);
-    if (h) { head[h[1].toLowerCase().replace('kinds', 'kind')] = h[2]; continue; }
+    if (h) {
+      head[h[1].toLowerCase().replace('kinds', 'kind')] = h[2];
+      continue;
+    }
     const m = LINE.exec(raw);
     if (!m) continue;
     const [where = '', problem = '', fix = ''] = m[3].split('|').map((s) => s.trim());
@@ -38,7 +41,10 @@ export function parsePlace(place) {
 export function excerpt(lines, { start, end }) {
   const cited = lines.slice(start - 1, Math.min(end, start + 4)).map((l) => l.slice(0, 160).trimEnd());
   const indent = Math.min(...cited.filter(Boolean).map((l) => l.search(/\S/)));
-  return cited.map((l) => l.slice(indent)).join('\n').trimEnd();
+  return cited
+    .map((l) => l.slice(indent))
+    .join('\n')
+    .trimEnd();
 }
 
 /** What a grader still has to fix before the sheet can be trusted. `lineCount(path)` is null for a missing file. */
@@ -47,12 +53,16 @@ export function sheetProblems(answers, checks, lineCount) {
   const out = [];
   for (const a of answers) {
     const check = known.get(a.id);
-    if (!check) { out.push(`${a.id}: not a check for this project; remove it`); continue; }
+    if (!check) {
+      out.push(`${a.id}: not a check for this project; remove it`);
+      continue;
+    }
     if (a.verdict === 'na' && !check.na && !a.problem) out.push(`${a.id}: say why it doesn't apply`);
     if (a.verdict === 'skip' && !a.problem) out.push(`${a.id}: say what stopped you`);
     if (['fail', 'part'].includes(a.verdict) && !a.problem) out.push(`${a.id}: say what is wrong`);
     if (a.verdict === 'pass' && !a.where.length) out.push(`${a.id}: name a file you checked`);
-    if (a.verdict === 'pass' && check.weight > 1 && a.problem.length < 15) out.push(`${a.id}: a pass needs proof; after a |, say what you ran or traced and what came out`);
+    if (a.verdict === 'pass' && check.weight > 1 && a.problem.length < 15)
+      out.push(`${a.id}: a pass needs proof; after a |, say what you ran or traced and what came out`);
     if (check.blocker && a.verdict === 'fail' && !a.where.length) out.push(`${a.id}: a blocker needs the exact place it happens`);
     for (const place of lineCount ? a.where : []) {
       const { path, end } = parsePlace(place);
@@ -62,7 +72,7 @@ export function sheetProblems(answers, checks, lineCount) {
     }
   }
   const lost = out.filter((p) => p.includes('no file called')).length;
-  if (lost > 5) out.unshift('most of the cited files aren\'t here: is this the project\'s folder?');
+  if (lost > 5) out.unshift("most of the cited files aren't here: is this the project's folder?");
   const missing = checks.filter((c) => c.by !== 'scan' && !answers.some((a) => a.id === c.id)).map((c) => c.id);
   if (missing.length) out.push(`not answered yet: ${missing.join(', ')}`);
   return out;
@@ -107,22 +117,41 @@ export function grade({ facts = {}, answers = [], kinds = [], stakes = 'normal',
   const complete = answered >= NEEDED && !openBlockers.length;
   const score = percent(counted, stakes);
   const cleared = percent(counted, stakes, (r) => blockers.includes(r));
-  const areas = Object.entries(AREAS).map(([id, name]) => ({ id, name, score: percent(counted.filter((r) => r.area === id), stakes) }));
+  const areas = Object.entries(AREAS).map(([id, name]) => ({
+    id,
+    name,
+    score: percent(
+      counted.filter((r) => r.area === id),
+      stakes,
+    ),
+  }));
   return {
-    repo, kinds, stakes, score, areas, results, complete,
+    repo,
+    kinds,
+    stakes,
+    score,
+    areas,
+    results,
+    complete,
     letter: !complete ? null : blockers.length ? 'F' : letterFor(score),
     blockers: blockers.map((r) => r.id),
     withoutBlockers: blockers.length ? { score: cleared, letter: letterFor(cleared) } : null,
     answered: Math.round(answered * 100),
     fixFirst: fixFirst(counted, stakes),
-    changes: { skipped: Object.keys(custom.skip ?? {}), reweighted: Object.keys(custom.weights ?? {}), added: (custom.checks ?? []).map((c) => c.id) },
+    changes: {
+      ignored: custom.ignore ?? [],
+      skipped: Object.keys(custom.skip ?? {}),
+      reweighted: Object.keys(custom.weights ?? {}),
+      added: (custom.checks ?? []).map((c) => c.id),
+    },
   };
 }
 
 /** What to fix, most valuable first: blockers, then the points each would earn; with the grade after each step. */
 function fixFirst(counted, stakes) {
   const lost = (r) => r.weight * (1 - worth(r.verdict, stakes));
-  const order = counted.filter((r) => lost(r) > 0)
+  const order = counted
+    .filter((r) => lost(r) > 0)
     .sort((a, b) => Number(b.blocker && b.verdict === 'fail') - Number(a.blocker && a.verdict === 'fail') || lost(b) - lost(a));
   const done = new Set();
   return order.map((r) => {

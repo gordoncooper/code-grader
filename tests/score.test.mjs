@@ -17,9 +17,15 @@ Kind: cli, library
 secrets pass src/ | searched
 this line fails to be an answer`);
   assert.deepEqual(head, { repo: 'me/app @ 1a2b3c4d', kind: 'cli, library' });
-  assert.deepEqual(answers.map((a) => [a.id, a.verdict, a.where.join(' '), a.problem]), [
-    ['errors-surface', 'fail', 'src/pay.py:41-43 src/b.py', 'Hidden'], ['races', 'na', '', ''], ['runs', 'skip', '', 'no Docker here'], ['secrets', 'pass', 'src/', 'searched'],
-  ]);
+  assert.deepEqual(
+    answers.map((a) => [a.id, a.verdict, a.where.join(' '), a.problem]),
+    [
+      ['errors-surface', 'fail', 'src/pay.py:41-43 src/b.py', 'Hidden'],
+      ['races', 'na', '', ''],
+      ['runs', 'skip', '', 'no Docker here'],
+      ['secrets', 'pass', 'src/', 'searched'],
+    ],
+  );
 });
 
 test('the score is points earned out of points that apply', () => {
@@ -35,7 +41,11 @@ test('a failed blocker is an F that says what fixing it gives; a partial one is 
   assert.deepEqual([g.letter, g.blockers, g.withoutBlockers], ['F', ['secrets'], { score: 100, letter: 'A' }]);
   assert.equal(graded({ secrets: 'part' }).letter, 'A');
   assert.match(report(g), /\*\*F\*\* · blocked by \*\*secrets\*\*\. Fix it and this is an \*\*A\*\* \(100\/100\)/);
-  const worse = Object.fromEntries(checksFor().slice(0, 20).map((c) => [c.id, 'fail']));
+  const worse = Object.fromEntries(
+    checksFor()
+      .slice(0, 20)
+      .map((c) => [c.id, 'fail']),
+  );
   assert.match(report(graded(worse)), /Fixing them alone still leaves an \*\*F\*\*/);
 });
 
@@ -51,7 +61,11 @@ test('there is no letter until three quarters of the points are answered', () =>
 });
 
 test('the worse of two answers counts, and both problems are kept', () => {
-  const answers = [...all('pass'), { id: 'bad-input', verdict: 'part', where: [], problem: 'one', fix: '' }, { id: 'bad-input', verdict: 'fail', where: [], problem: 'two', fix: '' }];
+  const answers = [
+    ...all('pass'),
+    { id: 'bad-input', verdict: 'part', where: [], problem: 'one', fix: '' },
+    { id: 'bad-input', verdict: 'fail', where: [], problem: 'two', fix: '' },
+  ];
   const r = grade({ answers }).results.find((x) => x.id === 'bad-input');
   assert.deepEqual([r.verdict, r.problems.map((p) => p.problem)], ['fail', ['two', 'one']]);
 });
@@ -65,19 +79,36 @@ test("facts settle the scanner's checks unless a grader disagrees", () => {
 
 test('fixes come blockers first, then by points, with the grade after each', () => {
   const g = graded({ access: 'fail', 'one-style': 'fail', 'main-paths': 'fail', 'bad-input': 'part' });
-  assert.deepEqual(g.fixFirst.map((f) => f.id), ['access', 'main-paths', 'bad-input', 'one-style']);
+  assert.deepEqual(
+    g.fixFirst.map((f) => f.id),
+    ['access', 'main-paths', 'bad-input', 'one-style'],
+  );
   assert.equal(g.fixFirst.at(-1).then.score, 100);
   assert.notEqual(g.fixFirst[0].then.letter, 'F');
 });
 
 test('a sheet that cannot be trusted says exactly why', () => {
   const answers = [
-    { id: 'made-up', verdict: 'pass', where: ['a.py'], problem: '', fix: '' }, { id: 'runs', verdict: 'skip', where: [], problem: '', fix: '' },
-    { id: 'secrets', verdict: 'fail', where: [], problem: 'x', fix: '' }, { id: 'readable', verdict: 'pass', where: ['a.py:99', 'gone.py'], problem: '', fix: '' },
-    { id: 'boundaries', verdict: 'pass', where: [], problem: '', fix: '' }, { id: 'quickstart', verdict: 'pass', where: ['a.py'], problem: 'fine', fix: '' }, { id: 'docs-true', verdict: 'fail', where: ['a.py'], problem: '', fix: '' },
+    { id: 'made-up', verdict: 'pass', where: ['a.py'], problem: '', fix: '' },
+    { id: 'runs', verdict: 'skip', where: [], problem: '', fix: '' },
+    { id: 'secrets', verdict: 'fail', where: [], problem: 'x', fix: '' },
+    { id: 'readable', verdict: 'pass', where: ['a.py:99', 'gone.py'], problem: '', fix: '' },
+    { id: 'boundaries', verdict: 'pass', where: [], problem: '', fix: '' },
+    { id: 'quickstart', verdict: 'pass', where: ['a.py'], problem: 'fine', fix: '' },
+    { id: 'docs-true', verdict: 'fail', where: ['a.py'], problem: '', fix: '' },
   ];
   const problems = sheetProblems(answers, checksFor(), (path) => (path === 'a.py' ? 10 : null)).join('\n');
-  for (const part of ['made-up: not a check', 'runs: say what stopped you', 'secrets: a blocker needs the exact place', 'a.py has only 10 lines, not 99', 'no file called gone.py', 'boundaries: name a file', 'quickstart: a pass needs proof', 'docs-true: say what is wrong', 'not answered yet: main-paths']) {
+  for (const part of [
+    'made-up: not a check',
+    'runs: say what stopped you',
+    'secrets: a blocker needs the exact place',
+    'a.py has only 10 lines, not 99',
+    'no file called gone.py',
+    'boundaries: name a file',
+    'quickstart: a pass needs proof',
+    'docs-true: say what is wrong',
+    'not answered yet: main-paths',
+  ]) {
     assert.ok(problems.includes(part), part);
   }
 });

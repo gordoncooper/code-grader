@@ -36,18 +36,21 @@ const checkLine = (c) => {
   return `- **${c.id}**${c.blocker ? ' ⛔' : ''} (${c.weight}) ${c.ask} *Fail:* ${c.fail}${extra ? ` *How:* ${extra}` : ''}`;
 };
 
-const byArea = (checks) => Object.entries(AREAS)
-  .map(([id, name]) => [name, checks.filter((c) => c.area === id)])
-  .filter(([, list]) => list.length)
-  .map(([name, list]) => `**${name}**\n${list.map(checkLine).join('\n')}`)
-  .join('\n\n');
+const byArea = (checks) =>
+  Object.entries(AREAS)
+    .map(([id, name]) => [name, checks.filter((c) => c.area === id)])
+    .filter(([, list]) => list.length)
+    .map(([name, list]) => `**${name}**\n${list.map(checkLine).join('\n')}`)
+    .join('\n\n');
 
 function leadLines(leads, checks) {
-  const lines = checks.filter((c) => leads[c.id]).map((c) => {
-    const { total, shown } = leads[c.id];
-    const more = total > shown.length ? ` (+${total - shown.length} more)` : '';
-    return shown.map((l) => `- ${c.id}: ${l.where} ${l.means}: \`${l.line.replace(/`/g, "'")}\``).join('\n') + more;
-  });
+  const lines = checks
+    .filter((c) => leads[c.id])
+    .map((c) => {
+      const { total, shown } = leads[c.id];
+      const more = total > shown.length ? ` (+${total - shown.length} more)` : '';
+      return shown.map((l) => `- ${c.id}: ${l.where} ${l.means}: \`${l.line.replace(/`/g, "'")}\``).join('\n') + more;
+    });
   return lines.length ? lines.join('\n') : '- None';
 }
 
@@ -61,7 +64,8 @@ function readingList(read) {
   }
   const total = read.reduce((n, f) => n + f.lines, 0);
   const files = list.map((f) => `${f.path} (${f.lines})`).join(', ');
-  return total <= BUDGET ? `Read all the source, ${total} lines: ${files}`
+  return total <= BUDGET
+    ? `Read all the source, ${total} lines: ${files}`
     : `Read about ${BUDGET.toLocaleString('en-US')} lines, starting with the files that matter most: ${files}`;
 }
 
@@ -115,15 +119,21 @@ export function afterBlockers({ blockers, withoutBlockers: { letter, score } }, 
 }
 
 function headline(g) {
-  if (!g.letter) return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.stakes === 'critical' ? ' and every blocker' : ''}.`;
+  if (!g.letter)
+    return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.stakes === 'critical' ? ' and every blocker' : ''}.`;
   if (!g.blockers.length) return `**${g.letter}** · ${g.score}/100`;
   return `**F** · blocked by ${g.blockers.map((b) => `**${b}**`).join(' and ')}. ${afterBlockers(g)}`;
 }
 
 const bar = (score) => (score === null ? '–' : `${'█'.repeat(Math.round(score / 10))}${'░'.repeat(10 - Math.round(score / 10))} ${score}`);
 
-function customNote({ skipped, reweighted, added }) {
-  const parts = [skipped.length && `skips ${skipped.join(', ')}`, reweighted.length && `reweights ${reweighted.join(', ')}`, added.length && `adds ${added.join(', ')}`].filter(Boolean);
+function customNote({ ignored, skipped, reweighted, added }) {
+  const parts = [
+    ignored.length && `ignores ${ignored.join(', ')}`,
+    skipped.length && `skips ${skipped.join(', ')}`,
+    reweighted.length && `reweights ${reweighted.join(', ')}`,
+    added.length && `adds ${added.join(', ')}`,
+  ].filter(Boolean);
   return parts.length ? `\n> Changed rubric: this project ${parts.join('; ')}. Don't compare the score with a standard one.\n` : '';
 }
 
@@ -146,7 +156,9 @@ export function report(g, { codeAt = () => '' } = {}) {
   const passed = g.results.filter((r) => r.verdict === 'pass');
   const shown = passed.filter((r) => r.note).map((r) => `- **${r.id}:** ${r.note}`);
   const bare = passed.filter((r) => !r.note).map((r) => r.id);
-  const aside = g.results.filter((r) => ['skip', 'open'].includes(r.verdict)).map((r) => `${r.id}${r.problems[0]?.problem ? ` (${r.problems[0].problem})` : ''}`);
+  const aside = g.results
+    .filter((r) => ['skip', 'open'].includes(r.verdict))
+    .map((r) => `${r.id}${r.problems[0]?.problem ? ` (${r.problems[0].problem})` : ''}`);
   const na = g.results.filter((r) => r.verdict === 'na').map((r) => r.id);
   return `# Code grade: ${g.repo || 'this project'}
 
@@ -168,14 +180,21 @@ ${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `
 /** grade.md: the whole method on one page, for an agent or person with no tools at all. */
 export function handbook() {
   const core = CHECKS.filter((c) => !c.kinds);
-  const packs = Object.entries(KINDS).map(([k, about]) => `### Also for: ${k}\n${about}.\n\n${CHECKS.filter((c) => c.kinds?.includes(k)).map(checkLine).join('\n')}`);
+  const packs = Object.entries(KINDS).map(
+    ([k, about]) =>
+      `### Also for: ${k}\n${about}.\n\n${CHECKS.filter((c) => c.kinds?.includes(k))
+        .map(checkLine)
+        .join('\n')}`,
+  );
   return `# Grade code with one page
 
 **Can you run commands?** Then run \`${COMMAND} scan .\` in the project and follow what it prints. It installs nothing, answers the mechanical checks, and prints only the checks that apply. (It needs Node 18 or later.)
 
 **Can't?** Everything you need is below.
 
-1. **Pick the kind** (${Object.keys(KINDS).join(', ')}; a project can be several, or none) **and the stakes:** ${Object.entries(STAKES).map(([k, v]) => `*${k}* (${v.charAt(0).toLowerCase()}${v.slice(1)})`).join(', ')}.
+1. **Pick the kind** (${Object.keys(KINDS).join(', ')}; a project can be several, or none) **and the stakes:** ${Object.entries(STAKES)
+    .map(([k, v]) => `*${k}* (${v.charAt(0).toLowerCase()}${v.slice(1)})`)
+    .join(', ')}.
 2. **Read.** Read all the source if it's under ${BUDGET.toLocaleString('en-US')} lines. Otherwise read about that much, starting with the biggest files that others depend on. Then read the README and the tests.
 3. **Run** the tests and the README's first steps, if you can.
 4. **Answer** every check, one line each: \`id answer file:line | what's wrong | how to fix it\`, or for a pass, \`id pass file | what you did and saw\`.
@@ -188,7 +207,10 @@ ${RULES}
 6. **Report** the grade, then what to fix first: blockers, then the failed checks with the most points. Or paste your answers at ${SITE} to get the full report.
 
 ## Checks for every project
-Points are in brackets. With *prototype* stakes, answer only: ${core.filter((c) => c.core).map((c) => c.id).join(', ')}.
+Points are in brackets. With *prototype* stakes, answer only: ${core
+    .filter((c) => c.core)
+    .map((c) => c.id)
+    .join(', ')}.
 
 ${byArea(core)}
 

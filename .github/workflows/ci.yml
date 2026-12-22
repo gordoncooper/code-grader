@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
-      - uses: actions/setup-python@v6   # one of the answer-key projects is Python
+      - uses: actions/setup-python@v6 # one of the answer-key projects is Python
         with:
           python-version: '3.13'
       - run: npm test

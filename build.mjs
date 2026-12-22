@@ -5,14 +5,38 @@ import { CHECKS, AREAS, KINDS, STAKES, VERSION } from './src/rubric.mjs';
 import { handbook } from './src/render.mjs';
 
 const MODULES = ['rubric', 'code', 'scan', 'score', 'render', 'cli'];
-const API = ['VERSION', 'AREAS', 'KINDS', 'STAKES', 'WEIGHTS', 'CHECKS', 'checksFor', 'customProblems', 'scan', 'worthReading', 'grade', 'parseAnswers', 'parsePlace', 'excerpt', 'sheetProblems', 'letterFor', 'brief', 'report', 'afterBlockers', 'handbook', 'SITE'];
+const API = [
+  'VERSION',
+  'AREAS',
+  'KINDS',
+  'STAKES',
+  'WEIGHTS',
+  'CHECKS',
+  'checksFor',
+  'customProblems',
+  'scan',
+  'worthReading',
+  'grade',
+  'parseAnswers',
+  'parsePlace',
+  'excerpt',
+  'sheetProblems',
+  'letterFor',
+  'brief',
+  'report',
+  'afterBlockers',
+  'handbook',
+  'SITE',
+];
 
 const at = (p) => new URL(p, import.meta.url);
 
 function pack() {
   const names = new Map();
   const parts = MODULES.map((m) => {
-    const text = readFileSync(at(`./src/${m}.mjs`), 'utf8').replace(/^import [\s\S]*?from '\.\/\w+\.mjs';\n/gm, '').replace(/^export (?=(async )?(const|function|class))/gm, '');
+    const text = readFileSync(at(`./src/${m}.mjs`), 'utf8')
+      .replace(/^import [\s\S]*?from '\.\/\w+\.mjs';\n/gm, '')
+      .replace(/^export (?=(async )?(const|function|class))/gm, '');
     for (const [, name] of text.matchAll(/^(?:async )?(?:const|let|function|class) (\w+)/gm)) {
       if (names.has(name)) throw new Error(`${name} is declared in both ${names.get(name)}.mjs and ${m}.mjs; the packed file needs one name each`);
       names.set(name, m);
@@ -37,9 +61,14 @@ const outputs = {
   './site/rubric.json': `${JSON.stringify({ version: VERSION, areas: AREAS, kinds: KINDS, stakes: STAKES, checks: CHECKS }, null, 1)}\n`,
 };
 
-const stale = Object.entries(outputs).filter(([p, text]) => !existsSync(at(p)) || readFileSync(at(p), 'utf8') !== text).map(([p]) => p);
+const stale = Object.entries(outputs)
+  .filter(([p, text]) => !existsSync(at(p)) || readFileSync(at(p), 'utf8') !== text)
+  .map(([p]) => p);
 if (process.argv.includes('--check')) {
-  if (stale.length) { console.error(`Out of date: ${stale.join(', ')}. Run: node build.mjs`); process.exitCode = 1; }
+  if (stale.length) {
+    console.error(`Out of date: ${stale.join(', ')}. Run: node build.mjs`);
+    process.exitCode = 1;
+  }
 } else {
   for (const p of stale) writeFileSync(at(p), outputs[p]);
   console.log(stale.length ? `Wrote ${stale.join(', ')}` : 'Already up to date');

@@ -47,6 +47,7 @@ For your own rules, put a `code-grade.json` in the project. The [rubric page](ht
 ```json
 {
   "stakes": "critical",
+  "ignore": ["third-party"],
   "skip": { "races": "One process, one user" },
   "weights": { "docs-true": 5 },
   "checks": [{ "id": "money-is-decimal", "ask": "Is money kept in decimals?", "fail": "A price is a float.", "weight": 5 }]
