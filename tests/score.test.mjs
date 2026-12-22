@@ -14,7 +14,7 @@ Kind: cli, library
 - **errors-surface** fail src/pay.py:41-43, src/b.py | Hidden | Say so
 \`races\` N/A
 > runs skip | no Docker here
-secrets pass src/ | searched
+secrets pass ./src/ | searched
 this line fails to be an answer`);
   assert.deepEqual(head, { repo: 'me/app @ 1a2b3c4d', kind: 'cli, library' });
   assert.deepEqual(

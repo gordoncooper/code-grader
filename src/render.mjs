@@ -143,7 +143,8 @@ export function report(g, { codeAt = () => '' } = {}) {
   const problem = (p) => {
     const code = p.where.slice(0, 1).map(codeAt).filter(Boolean)[0];
     const lines = [`${p.problem}${p.where.length ? ` (${p.where.map(place).join(', ')})` : ''}`];
-    if (code) lines.push('', '   ```', ...code.split('\n').map((l) => `   ${l}`), '   ```');
+    const fence = code?.includes('```') ? '~~~~' : '```';
+    if (code) lines.push('', `   ${fence}`, ...code.split('\n').map((l) => `   ${l}`), `   ${fence}`);
     if (p.fix) lines.push(`   **Fix:** ${p.fix}`);
     return lines.join('\n');
   };

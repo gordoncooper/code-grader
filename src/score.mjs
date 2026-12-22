@@ -25,7 +25,7 @@ export function parseAnswers(text) {
     if (!m) continue;
     const [where = '', problem = '', fix = ''] = m[3].split('|').map((s) => s.trim());
     const places = where.split(/[,\s]+/).filter(Boolean);
-    const cited = places.filter((p) => PLACE.test(p)).map((p) => p.replace(/`/g, ''));
+    const cited = places.filter((p) => PLACE.test(p)).map((p) => p.replace(/`/g, '').replace(/^\.\/(?=.)/, ''));
     const prose = cited.length === 0 && where && where !== '-' ? where : '';
     answers.push({ id: m[1].toLowerCase(), verdict: m[2].toLowerCase().replace('n/a', 'na'), where: cited, problem: problem || prose, fix });
   }

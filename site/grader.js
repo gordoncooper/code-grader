@@ -1249,7 +1249,7 @@ function parseAnswers(text) {
     if (!m) continue;
     const [where = '', problem = '', fix = ''] = m[3].split('|').map((s) => s.trim());
     const places = where.split(/[,\s]+/).filter(Boolean);
-    const cited = places.filter((p) => PLACE.test(p)).map((p) => p.replace(/`/g, ''));
+    const cited = places.filter((p) => PLACE.test(p)).map((p) => p.replace(/`/g, '').replace(/^\.\/(?=.)/, ''));
     const prose = cited.length === 0 && where && where !== '-' ? where : '';
     answers.push({ id: m[1].toLowerCase(), verdict: m[2].toLowerCase().replace('n/a', 'na'), where: cited, problem: problem || prose, fix });
   }
@@ -1533,7 +1533,8 @@ function report(g, { codeAt = () => '' } = {}) {
   const problem = (p) => {
     const code = p.where.slice(0, 1).map(codeAt).filter(Boolean)[0];
     const lines = [`${p.problem}${p.where.length ? ` (${p.where.map(place).join(', ')})` : ''}`];
-    if (code) lines.push('', '   ```', ...code.split('\n').map((l) => `   ${l}`), '   ```');
+    const fence = code?.includes('```') ? '~~~~' : '```';
+    if (code) lines.push('', `   ${fence}`, ...code.split('\n').map((l) => `   ${l}`), `   ${fence}`);
     if (p.fix) lines.push(`   **Fix:** ${p.fix}`);
     return lines.join('\n');
   };
