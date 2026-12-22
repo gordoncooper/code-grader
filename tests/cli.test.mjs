@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -85,6 +85,16 @@ test("code-grade.json sets the project's own rules", () => {
   write('code-grade.json', '{"weight": {}}');
   assert.match(grader('scan').err, /unknown setting "weight"/);
   rmSync(join(folder, 'code-grade.json'));
+});
+
+test('a link in the project never leads the scanner out of it', () => {
+  const outside = join(tmpdir(), `outside-${process.pid}.py`);
+  writeFileSync(outside, 'API_KEY = "sk-8fJ2kd93jfKq"\n');
+  symlinkSync(outside, join(folder, 'linked.py'));
+  const { out } = grader('scan');
+  rmSync(join(folder, 'linked.py'));
+  rmSync(outside);
+  assert.ok(!out.includes('sk-8f') && !out.includes('linked.py'));
 });
 
 test('mistakes get one plain sentence and exit 2', () => {

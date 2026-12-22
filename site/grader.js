@@ -1661,12 +1661,13 @@ function parseArgs(argv) {
 /** A project folder on disk. */
 function openProject(dir, { fs, path, run }) {
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) refuse(`There is no folder called ${dir}.`);
-  const git = (...args) => run('git', ['-C', dir, ...args]);
+  // The project may not be trusted: links that could lead out of it aren't followed, and its git settings can't start programs.
+  const git = (...args) => run('git', ['-C', dir, '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', ...args]);
   const listed = git('ls-files', '-co', '--exclude-standard', '-z');
   const names = listed === null ? walk(dir, fs, path) : listed.split('\0').filter(Boolean);
   const read = (name) => {
     const full = path.join(dir, name);
-    const stat = fs.statSync(full, { throwIfNoEntry: false });
+    const stat = fs.lstatSync(full, { throwIfNoEntry: false });
     if (!stat?.isFile()) return undefined;
     if (stat.size > MAX_BYTES || !worthReading(name)) return null;
     const text = fs.readFileSync(full, 'utf8');
@@ -1674,8 +1675,7 @@ function openProject(dir, { fs, path, run }) {
   };
   const files = names.map((name) => ({ path: name, text: read(name) })).filter((f) => f.text !== undefined);
   const texts = new Map(files.map((f) => [f.path, f.text]));
-  const lines = (name) => (texts.get(name) ?? read(name))?.split('\n') ?? null;
-  const inside = (name) => !path.isAbsolute(name) && !path.normalize(name).startsWith('..');
+  const lines = (name) => texts.get(name)?.split('\n') ?? null; // only files the project lists, so an answer can't reach outside it
   return {
     dir,
     files,
@@ -1686,14 +1686,13 @@ function openProject(dir, { fs, path, run }) {
         .replace(/^.*[:/]([^/]+\/[^/]+?)(\.git)?$/, '$1') || path.basename(path.resolve(dir)),
     commit: git('rev-parse', '--short=10', 'HEAD')?.trim() || '',
     lineCount: (name) => {
-      if (!inside(name)) return null;
       const folder = name.replace(/\/?$/, '/');
       if (name === '.' || files.some((f) => f.path.startsWith(folder))) return Infinity;
       return lines(name)?.length ?? (texts.has(name) ? Infinity : null); // a file too big to read has no line count
     },
     codeAt: (cited) => {
       const p = parsePlace(cited);
-      const all = p?.start && inside(p.path) ? lines(p.path) : null;
+      const all = p?.start ? lines(p.path) : null;
       return all ? excerpt(all, p) : '';
     },
   };
@@ -1774,7 +1773,7 @@ const scanProject = (project, kinds, { ignore } = {}) => {
 };
 
 function changedSince(project, ref) {
-  const out = project.git('diff', '--name-only', ref, '--');
+  const out = ref.startsWith('-') ? null : project.git('diff', '--name-only', '--no-ext-diff', ref, '--');
   if (out === null) refuse(`git doesn't know "${ref}" here.`);
   return out.split('\n').filter((f) => f && worthReading(f));
 }
