@@ -1,0 +1,51 @@
+# Testing the grader
+
+A grade is an opinion until it's checked against something known. There are two answer keys here:
+
+- **Planted bugs** (`planted/`): two small, good projects, a notes service in JavaScript and a ledger tool in Python. Each has 8 bugs written as exact edits. The projects' own tests stay green with every bug in place, so a grader has to read the code to find them.
+- **Real defects** (`real.json`): 34 defects in five open-source projects, at pinned commits. Each was reproduced, or found by more than one of the long version 6 grades.
+
+## Run one
+
+1. Make a copy with the bugs in it: `node evals/plant.mjs notes /tmp/try/project`. Add `--clean` for the version without them.
+2. Give a fresh agent, one that can't see this folder, this prompt:
+
+   > Grade the code in /tmp/try/project. In that folder, run `node /path/to/grader.js scan .` and follow what it prints. Save your answers as /tmp/try/answers.txt. Work only inside /tmp/try.
+
+3. Mark it: `node evals/mark.mjs planted/notes /tmp/try/answers.txt`. For a real repo, use `real/schedule` and so on.
+
+`mark.mjs` counts a defect as found when the right check fails for the right reason. It lists everything else the grader reported. Read that list: some of it is real too.
+
+Do this after changing a check or the brief. A change that helps one model can lose another, so use at least two, one of them small.
+
+## Results, December 2026
+
+Each row is one fresh agent. Tokens leave out the roughly 64,000 that an agent here uses before it reads anything.
+
+| Project | Model | Known defects found | Grade | Minutes | Tokens |
+|---|---|:-:|:-:|:-:|:-:|
+| notes, bugs planted | Haiku | 8 of 8 | F | 4 | 72k |
+| notes, bugs planted | Sonnet | 8 of 8 | F | 1 | 22k |
+| ledger, bugs planted | Haiku | 8 of 8 | D | 2 | 44k |
+| ledger, bugs planted | Sonnet | 8 of 8 | F | 1 | 19k |
+| notes, clean | Sonnet | – | B | 1 | 19k |
+| ledger, clean | Sonnet | – | A | 1 | 18k |
+| schedule (Python library) | Opus | 8 of 8 | C (74) | 6 | 82k |
+| schedule | Sonnet | 7 of 8 | C (79) | 3 | 62k |
+| schedule | Haiku | 8 of 8 | C (73) | 5 | 84k |
+| realworld-go (Go service) | Sonnet | 8 of 8 | F | 4 | 73k |
+| realworld-angular (web app) | Sonnet | 7 of 7 | F | 6 | 77k |
+| nanogpt (Python ML) | Sonnet | 6 of 6 | F | 6 | 48k |
+| hexyl (Rust command line) | Sonnet | 4 of 5 | C (71) | 4 | 68k |
+| hexyl | Haiku | 4 of 5 | B (80) | 6 | 130k |
+
+What they show:
+- **Bugs lower the grade.** The two clean projects got 89 and 93 points; with bugs planted, 51 to 65. The "bugs" reported in the clean ones were mostly real, and most have been fixed since.
+- **Different models mostly agree.** Three models gave `schedule` 73, 74 and 79. Two gave hexyl 71 and 80, each missing a different defect.
+- **It costs about a fifth of version 6,** which took 35 to 39 minutes and about 396,000 tokens to grade `schedule`, and found the same eight defects. Version 6 did list more small findings: 34 to 42 per report, against about 15.
+
+And what they don't:
+- The rubric changed between rounds, and the runs before a change aren't all repeated. Most of the rows above came before two changes: passes must show proof, and the biggest checks are worth 5 points instead of 3. The grades shown use the new points.
+- The change to passes came from a failure. Under the first wording, Haiku found 2 of 8 defects in `schedule` and gave it an A, because it passed checks it hadn't done.
+- The real defects came from version 6 reports, so a defect that both versions miss doesn't show up here.
+- One run per row is thin evidence. Treat a difference of a few points as noise.

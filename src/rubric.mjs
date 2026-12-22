@@ -120,7 +120,7 @@ const secure = [
     id: 'deps-safe',
     weight: 2,
     ask: 'Are the dependencies and the runtime supported and free of known serious holes?',
-    fail: 'A version in use has a known high-severity hole, or everything it says it runs on is past end of life. (Part: only the oldest version it allows is.)',
+    fail: 'A version in use has a known high-severity hole, or everything it says it runs on is past end of life. (Part: only some of the versions it lists are.)',
     look: "Run the ecosystem's audit command once. Tools used only for development don't count. With no dependencies, judge the runtime alone.",
   },
 ];

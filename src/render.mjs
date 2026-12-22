@@ -88,7 +88,7 @@ Then read the README, and skim the tests for what they check.
 Run the tests once${scanned.commands.length ? ` (found: ${scanned.commands.map((c) => `\`${c}\``).join(', ')})` : ''}, and the README's first steps. Work in a copy, and run the project's code without your own tokens or keys in its environment. When a check hangs on a doubt, settle it with a five-line script.
 
 ## 3. Answer
-One line per check: \`id answer file:line | what's wrong | how to fix it\`, or for a pass, \`id pass file | what you did and saw\`. Save it as a text file:
+One line per check: \`id answer file:line | what's wrong | how to fix it\`, or for a pass, \`id pass file | what you did and saw\`. Save it as a text file, outside the project if you can:
 ${FORMAT.replace('NAME @ COMMIT', repo).replace('KINDS', kind).replace('STAKES', stakes)}
 ${RULES}
 
@@ -104,7 +104,7 @@ Leave these out, unless one is wrong; then answer it yourself and say why.
 ${facts.join('\n')}
 
 ## 4. Score
-First take the three passes you're least sure of and try to break each one. Then, from the project's folder, run \`${scoreCommand}\`. Fix anything it asks about, then reply with the report it prints. Can't run it? Reply with just the answers; pasting them at ${SITE} makes the report.
+First take the three passes you're least sure of and try to break each one. Then, in the project's folder, run \`${scoreCommand}\`, with the path to your answers. Fix anything it asks about, then reply with the report it prints. Can't run it? Reply with just the answers; pasting them at ${SITE} makes the report.
 `;
 }
 
