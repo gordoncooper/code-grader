@@ -1,0 +1,49 @@
+{
+ "about": "Defects confirmed in real repos by the seven deep 6.0 grades (each reproduced by running the code, or found by more than one grader). `checks` are the answers that count as finding it; `says` is a pattern the answer's words must match.",
+ "repos": {
+  "schedule": { "url": "https://github.com/dbader/schedule", "commit": "82a43db", "kinds": ["library"], "defects": [
+    { "id": "zero-interval-hangs", "checks": ["edge-cases", "bad-input", "main-paths"], "says": "every\\(0|zero|negative|interval" },
+    { "id": "raising-job-never-rescheduled", "checks": ["errors-surface", "recovers"], "says": "rais|exception|reschedul" },
+    { "id": "clock-change-runs", "checks": ["edge-cases", "main-paths"], "says": "dst|time.?zone|spring|fall|clock|offset" },
+    { "id": "quickstart-needs-pytz", "checks": ["quickstart", "docs-true"], "says": "pytz" },
+    { "id": "wrong-first-run-in-docs", "checks": ["docs-true"], "says": "examples|first run|06:20|07:20" },
+    { "id": "public-attribute-removed-in-patch", "checks": ["versioning"], "says": "period|removed|1\\.2\\.2" },
+    { "id": "dev-setup-broken", "checks": ["dev-setup", "runs"], "says": "flake8|black|install|requirements|setup|fail" },
+    { "id": "builder-untyped", "checks": ["honest-types"], "says": "annot|return|typed|types|any" }
+  ] },
+  "realworld-go": { "url": "https://github.com/gothinkster/golang-gin-realworld-example-app", "commit": "de2be2ab8832", "kinds": ["service"], "defects": [
+    { "id": "committed-signing-key", "checks": ["secrets"], "says": "secret|key|sign|jwt" },
+    { "id": "usernames-not-unique", "checks": ["main-paths", "edge-cases", "races", "bad-input", "data-safe", "data-access", "access"], "says": "usernames?|unique" },
+    { "id": "everyone-sees-favorited", "checks": ["main-paths", "edge-cases", "access"], "says": "favorit|follow|anonym" },
+    { "id": "database-errors-ignored", "checks": ["errors-surface", "api-errors"], "says": "ignor|error|swallow|200" },
+    { "id": "double-favorite-race", "checks": ["races", "data-safe"], "says": "favorit|follow|unique|concurren|firstorcreate|check" },
+    { "id": "token-in-url-or-no-throttle", "checks": ["safe-defaults", "limits"], "says": "query|url|access_token|rate|throttl|login|limit" },
+    { "id": "logic-mixed-with-database", "checks": ["boundaries", "data-access"], "says": "serializ|validat|database|query|n\\+1|db" },
+    { "id": "no-way-to-deploy", "checks": ["deployable"], "says": "deploy|health|docker|roll" }
+  ] },
+  "nanogpt": { "url": "https://github.com/karpathy/nanoGPT", "commit": "93a43d9", "kinds": ["ml"], "defects": [
+    { "id": "eval-only-overwrites-checkpoint", "checks": ["data-safe", "main-paths"], "says": "eval_only|overwrit|checkpoint" },
+    { "id": "checkpoint-not-atomic", "checks": ["recovers", "data-safe"], "says": "atomic|crash|kill|partial|half|interrupt|in place" },
+    { "id": "failed-download-cached", "checks": ["errors-surface", "recovers", "data-checked", "outside-calls"], "says": "download|input\\.txt|http|status" },
+    { "id": "nan-loss-unnoticed", "checks": ["data-checked", "errors-surface"], "says": "nan|diverg" },
+    { "id": "no-tests", "checks": ["has-tests", "tests-bite", "tests-failures"], "says": "no test" },
+    { "id": "no-dependency-list", "checks": ["locked-deps", "reproducible", "dev-setup"], "says": "manifest|depend|requirement|version|pin" }
+  ] },
+  "hexyl": { "url": "https://github.com/sharkdp/hexyl", "commit": "6ecc29b9c8c8", "kinds": ["cli", "library"], "defects": [
+    { "id": "hex-block-size-prints-nothing", "checks": ["main-paths", "edge-cases", "bad-input", "docs-true", "help"], "says": "block.?size" },
+    { "id": "wrong-codepage-glyphs", "checks": ["main-paths", "edge-cases", "docs-true"], "says": "1047|codepage|ebcdic|glyph" },
+    { "id": "read-errors-swallowed", "checks": ["errors-surface", "exit-codes"], "says": "read|swallow|ignor|error" },
+    { "id": "negative-offset-rejected", "checks": ["docs-true", "help", "main-paths", "edge-cases"], "says": "display.?offset|negative" },
+    { "id": "library-panics-on-zero", "checks": ["edge-cases", "bad-input"], "says": "group|panel|zero|panic" }
+  ] },
+  "realworld-angular": { "url": "https://github.com/gothinkster/angular-realworld-example-app", "commit": "a7a19c511b0b", "kinds": ["web"], "defects": [
+    { "id": "profile-shows-previous-user", "checks": ["main-paths", "races", "edge-cases"], "says": "profile" },
+    { "id": "failed-list-loads-forever", "checks": ["errors-surface", "ui-states"], "says": "article|loading|list|error" },
+    { "id": "unit-tests-cannot-run", "checks": ["runs", "dev-setup", "tests-bite"], "says": "zone|test" },
+    { "id": "slow-reply-overwrites", "checks": ["races"], "says": "stale|slow|older|cancel|switchmap|order|previous|overwrit" },
+    { "id": "keyboard-cannot-delete-comment", "checks": ["keyboard"], "says": "comment|tag|click|keyboard|button" },
+    { "id": "images-without-text", "checks": ["keyboard"], "says": "alt|image|img|avatar" },
+    { "id": "api-address-in-code", "checks": ["settings"], "says": "url|address|api" }
+  ] }
+ }
+}

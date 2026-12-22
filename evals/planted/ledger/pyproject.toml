@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77,<90"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pocket-ledger"
+version = "2.1.0"
+description = "Keeps a household ledger from bank exports"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+ledger = "ledger.__main__:main"
+
+[tool.setuptools]
+packages = ["ledger"]
+
+[tool.ruff]
+line-length = 130

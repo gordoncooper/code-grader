@@ -1,0 +1,303 @@
+// The scanner. Takes a list of files and returns what a machine can settle (facts), what it can only point at (leads),
+// and where a grader should read first. It never calls a lead a problem: that takes judgement.
+import { copies, functionsIn, languageOf, strip } from './code.mjs';
+
+const IGNORED = /(^|\/)(node_modules|bower_components|vendor|third_party|dist|build|target|out|coverage|\.git|\.venv|venv|__pycache__|\.next|\.tox|site-packages)\//;
+const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g)\.\w+$|_pb2\.py$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|go\.sum)$/;
+const TEST_PATH = /(^|\/)(tests?|__tests__|specs?|e2e|testdata|fixtures?|testing)\/|(_test|_spec|\.test|\.spec|\.cy|-test)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
+const ASIDE = /(^|\/)(examples?|samples?|docs?|benchmarks?|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$/;
+const SOURCE_LANGS_WITHOUT_FUNCTIONS = new Set(['SQL', 'Shell']);
+
+export const worthReading = (path) => !IGNORED.test(`/${path}`.slice(1)) && !GENERATED.test(path);
+
+export const isSource = (path) => worthReading(path) && !TEST_PATH.test(path) && !ASIDE.test(path);
+
+const has = (files, re) => files.find((f) => re.test(f.path));
+const pct = (n, of) => (of ? Math.round((1000 * n) / of) / 10 : 0);
+const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/** Rust keeps tests at the end of the source file, so those lines are split off as a test file of their own. */
+function splitInlineTests(file) {
+  const at = file.lang?.name === 'Rust' ? file.text.search(/^#\[cfg\(test\)\]\s*\n\s*mod \w+ \{/m) : -1;
+  if (at < 0) return [file];
+  const before = file.text.slice(0, at);
+  return [{ ...file, text: before }, { ...file, text: before.replace(/[^\n]/g, '') + file.text.slice(at), role: 'test' }];
+}
+
+/** Every file that holds code, with its role (source, test or aside), stripped text and line count. */
+function readCode(files) {
+  return files
+    .filter((f) => f.text && worthReading(f.path))
+    .map((f) => ({ ...f, lang: languageOf(f.path) }))
+    .filter((f) => f.lang && !/^.{0,300}(code generated|@generated|(do not|don't) edit)/is.test(f.text))
+    .map((f) => ({ ...f, role: TEST_PATH.test(f.path) ? 'test' : ASIDE.test(f.path) ? 'aside' : 'source' }))
+    .flatMap(splitInlineTests)
+    .map((f) => {
+      const stripped = strip(f.text, f.lang);
+      return { ...f, ...stripped, lines: stripped.code.split('\n').filter((l) => l.trim()).length };
+    });
+}
+
+// ---- facts: checks a machine can settle ----------------------------------------------------------------------------
+
+const verdict = (v, note, where = []) => ({ verdict: v, note, where });
+
+function testAmount(code) {
+  const lines = (role) => code.filter((f) => f.role === role).reduce((n, f) => n + f.lines, 0);
+  const [src, test] = [lines('source'), lines('test')];
+  if (!test) return verdict('fail', 'No test files found');
+  const note = `${count(test, 'line')} of tests for ${count(src, 'line')} of source`;
+  return verdict(test * 4 >= src ? 'pass' : 'part', note, code.filter((f) => f.role === 'test').slice(0, 1).map((f) => f.path));
+}
+
+const LONG = 60;
+const BRANCHY = 15;
+
+function unitSizes(source) {
+  const units = source.filter((f) => !SOURCE_LANGS_WITHOUT_FUNCTIONS.has(f.lang.name))
+    .flatMap((f) => functionsIn(f.bare, f.lang).map((u) => ({ ...u, path: f.path })));
+  const big = units.filter((u) => u.lines > LONG || u.branches > BRANCHY)
+    .sort((a, b) => b.lines + 3 * b.branches - a.lines - 3 * a.branches);
+  if (!units.length) return { units, big, result: verdict('na', 'No functions found to measure') };
+  const share = pct(big.length, units.length);
+  const worst = big.slice(0, 3).map((u) => `${u.name} (${count(u.lines, 'line')}, ${count(u.branches, 'branch', 'branches')})`).join(', ');
+  const note = big.length ? `${big.length} of ${count(units.length, 'function')} too big (${share}%): ${worst}` : `None of ${count(units.length, 'function')} is too big`;
+  return { units, big, result: verdict(share > 10 ? 'fail' : share > 3 ? 'part' : 'pass', note, big.slice(0, 3).map((u) => `${u.path}:${u.start}-${u.end}`)) };
+}
+
+function duplication(source) {
+  const c = copies(source);
+  const share = pct(c.lines, c.total);
+  const top = c.pairs.slice(0, 2);
+  const note = c.lines ? `${share}% of source lines are copies; the largest: ${top.map((p) => `${p.a} and ${p.b} (${count(p.lines, 'line')})`).join('; ')}` : 'No copied blocks of 8 lines or more';
+  return verdict(share > 10 ? 'fail' : share > 4 ? 'part' : 'pass', note, share > 4 ? top.flatMap((p) => [p.a, p.b]) : []);
+}
+
+const CI_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^\.circleci\/config\.yml$|^azure-pipelines\.yml$|^Jenkinsfile$|^\.travis\.yml$|^bitbucket-pipelines\.yml$/;
+const RUNS_TESTS = /\b(pytest|tox|nox|unittest|jest|vitest|mocha|ctest|rspec|phpunit)\b|\b(cargo|cross|go|dotnet|mix|flutter|swift|bun|deno|zig|sbt|gradlew?|mvnw?|make|just|npm|pnpm|yarn|composer|command:)( run)?(\s+-\S+)* +(\S+ )?(test|verify|check)\b|\brake\b|node --test|playwright test/;
+const ON_CHANGE = /\bpull_request\b|\bmerge_request|\bon:\s*(\[?\s*push|push)|^\s+push:/m;
+
+/** The commands behind the npm scripts that `text` runs, following scripts that run scripts. */
+function npmCommands(text, files) {
+  let scripts = {};
+  try { scripts = JSON.parse(files.find((f) => f.path === 'package.json')?.text ?? '{}').scripts ?? {}; } catch { /* unreadable: nothing to follow */ }
+  const reached = new Set();
+  const follow = (commands) => {
+    for (const [, name] of commands.matchAll(/\b(?:npm|pnpm|yarn|bun)(?: run)? ([\w:.-]+)/g)) {
+      if (!(name in scripts) || reached.has(name)) continue;
+      reached.add(name);
+      follow(scripts[name]);
+    }
+  };
+  follow(text);
+  return [...reached].map((name) => scripts[name]).join('\n');
+}
+
+/** CI files, each with the text of the scripts and task files it runs, so a test behind `tox` or `./check.sh` counts. */
+function ciFiles(files) {
+  const helpers = files.filter((f) => f.text && /(^|\/)([^/]+\.sh|Makefile|tox\.ini|noxfile\.py|justfile|Taskfile\.ya?ml)$/.test(f.path));
+  const calls = { Makefile: /\bmake\b/, 'tox.ini': /\btox\b/, 'noxfile.py': /\bnox\b/, justfile: /\bjust\b/, 'Taskfile.yml': /\btask\b/ };
+  const runs = (ci, helper) => {
+    const name = helper.path.split('/').pop();
+    return calls[name]?.test(ci.text) || (name.endsWith('.sh') && ci.text.includes(name));
+  };
+  return files.filter((f) => CI_FILE.test(f.path) && f.text)
+    .map((ci) => ({ path: ci.path, text: ci.text, runs: [ci, ...helpers.filter((h) => runs(ci, h))].map((f) => f.text).concat(npmCommands(ci.text, files)).join('\n') }));
+}
+
+function continuousTests(files) {
+  const ci = ciFiles(files);
+  if (!ci.length) return verdict('fail', 'No CI configuration found');
+  const testing = ci.filter((f) => RUNS_TESTS.test(f.runs));
+  if (!testing.length) return verdict('part', 'CI runs, but no test command was found in it', [ci[0].path]);
+  const onChange = testing.find((f) => !f.path.startsWith('.github/') || ON_CHANGE.test(f.text));
+  return onChange ? verdict('pass', 'CI runs tests on every change', [onChange.path]) : verdict('part', 'CI runs tests, but not on every change', [testing[0].path]);
+}
+
+const ECOSYSTEMS = [
+  { name: 'npm', manifest: /(^|\/)package\.json$/, lock: /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/, any: /"(dev)?[dD]ependencies"\s*:\s*\{\s*"/ },
+  { name: 'Go', manifest: /(^|\/)go\.mod$/, lock: /(^|\/)go\.sum$/, any: /^\s*(require\b|\t\S+ v)/m },
+  { name: 'Cargo', manifest: /(^|\/)Cargo\.toml$/, lock: /(^|\/)Cargo\.lock$/, any: /^\[(.*\.)?dependencies/m },
+  { name: 'Python', manifest: /(^|\/)(pyproject\.toml|setup\.py|setup\.cfg|requirements[^/]*\.(txt|in)|Pipfile)$/, lock: /(^|\/)(uv\.lock|poetry\.lock|Pipfile\.lock|pdm\.lock|requirements[^/]*\.lock|pylock\.toml)$/, any: /dependencies\s*=\s*\[\s*["']|install_requires\s*=\s*[[\n]?\s*\[?\s*["'\w]|\[tool\.poetry\.dependencies\]|^[\w.-]+\s*([=<>~!]=|$)/m },
+  { name: 'Bundler', manifest: /(^|\/)Gemfile$/, lock: /(^|\/)Gemfile\.lock$/, any: /^\s*gem /m },
+  { name: 'Composer', manifest: /(^|\/)composer\.json$/, lock: /(^|\/)composer\.lock$/, any: /"require/ },
+  { name: 'Maven or Gradle', manifest: /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/, lock: /(^|\/)(gradle\.lockfile|pom\.xml)$/, any: /dependenc/ },
+  { name: '.NET', manifest: /\.csproj$/, lock: /(^|\/)packages\.lock\.json$|\.csproj$/, any: /PackageReference/ },
+];
+const PY_THIRD_PARTY = /^\s*(?:import|from)\s+(numpy|torch|tensorflow|pandas|requests|flask|django|fastapi|sklearn|scipy|tiktoken|transformers|datasets|pytz|yaml|click|sqlalchemy|pydantic|httpx|boto3)\b/m;
+
+/** Every requirement pinned with == counts as a lock. */
+const isPinned = (files) => files.filter((f) => /(^|\/)requirements[^/]*\.txt$/.test(f.path) && f.text)
+  .some((f) => { const reqs = f.text.split('\n').filter((l) => /^\s*[\w.-]/.test(l)); return reqs.length > 0 && reqs.every((l) => l.includes('==')); });
+
+function lockedVersions(files, code, kinds) {
+  const onlyLibrary = kinds.includes('library') && !kinds.some((k) => ['service', 'web', 'cli', 'ml'].includes(k));
+  const parts = files.filter((f) => f.text && worthReading(f.path) || /lock|go\.sum/.test(f.path));
+  const used = ECOSYSTEMS.map((e) => ({ ...e, file: parts.find((f) => e.manifest.test(f.path) && e.any.test(f.text ?? '')) })).filter((e) => e.file);
+  if (!used.length) {
+    const user = code.find((f) => f.lang.name === 'Python' && PY_THIRD_PARTY.test(f.code));
+    return user ? verdict('fail', 'It imports packages that no manifest declares', [user.path]) : verdict('na', 'It has no dependencies');
+  }
+  const loose = used.filter((e) => !parts.some((f) => e.lock.test(f.path)) && !(e.name === 'Python' && isPinned(files)));
+  if (!loose.length) return verdict('pass', `Locked: ${used.map((e) => e.name).join(', ')}`, [used[0].file.path]);
+  if (onlyLibrary) return verdict('pass', 'Dependencies are declared; a library leaves the exact versions to its users', [loose[0].file.path]);
+  return verdict('part', `Declared but not locked: ${loose.map((e) => e.name).join(', ')}`, loose.map((e) => e.file.path));
+}
+
+const STYLE_FILE = /(^|\/)(\.prettierrc[^/]*|prettier\.config\.\w+|\.?eslint(rc[^/]*|\.config\.\w+)|biome\.jsonc?|\.flake8|\.?ruff\.toml|\.pylintrc|\.golangci\.ya?ml|\.?rustfmt\.toml|\.rubocop\.yml|\.clang-format|\.editorconfig|\.swiftlint\.yml|phpcs\.xml)$/;
+const STYLE_COMMAND = /\b(prettier|eslint|biome|ruff|black|flake8|pylint|golangci-lint|gofmt|go vet|cargo (fmt|clippy)|rustfmt|rubocop|clang-format|dotnet format|phpcs|php-cs-fixer|spotless|checkstyle|ktlint|detekt|xo|standard|oxlint|(run |make )(lint|format(:check)?|fmt))\b|command: (fmt|clippy)/;
+
+function styleKept(files) {
+  const config = has(files, STYLE_FILE) ?? files.find((f) => /(^|\/)(pyproject\.toml|setup\.cfg|tox\.ini|package\.json)$/.test(f.path) && /\[tool\.(ruff|black)|flake8|"(prettier|eslint|@biomejs\/biome)"/.test(f.text ?? ''));
+  const hooks = files.filter((f) => /(^|\/)(\.pre-commit-config\.yaml|\.husky\/[^/]+)$/.test(f.path)).map((f) => ({ path: f.path, runs: f.text ?? '' }));
+  const auto = [...ciFiles(files), ...hooks].find((f) => STYLE_COMMAND.test(f.runs));
+  if (auto) return verdict('pass', 'A formatter or linter runs automatically', [auto.path]);
+  const inBuild = files.find((f) => /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/.test(f.path) && /spotless|checkstyle|ktlint|detekt/.test(f.text ?? ''));
+  if (inBuild && ciFiles(files).some((f) => /\b(mvnw?|gradlew?)\b/.test(f.runs))) return verdict('pass', 'The build runs a formatter or linter', [inBuild.path]);
+  return config ?? inBuild ? verdict('part', 'A formatter or linter is set up, but nothing runs it automatically', [(config ?? inBuild).path]) : verdict('fail', 'No formatter or linter is set up');
+}
+
+function licensed(files) {
+  const f = has(files, /^(LICEN[CS]E|COPYING|UNLICENSE)[^/]*$/i);
+  return f ? verdict('pass', 'License file found', [f.path]) : verdict('fail', 'No license file');
+}
+
+// ---- leads: lines worth a look, by check ---------------------------------------------------------------------------
+
+const PLACEHOLDER = /\b(example|changeme|placeholder|dummy|your[-_ ]|xxx+|test|fake|sample)|<[^>]+>|process\.env|os\.(environ|getenv)|\$\{|\{\{/i;
+
+/** [check, pattern, what it might mean, languages it's for (any when left out), where to look (source when left out)] */
+const LEADS = [
+  ['secrets', /AKIA[0-9A-Z]{16}|gh[pousr]_\w{36}|sk_live_\w{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'looks like a real credential', null, 'all'],
+  ['secrets', /\b\w*(secret|passwd|password|api_?key|private_?key|signing_?key|auth_?token)\w*["']?\s*(:=|=|:)\s*["'`][^"'`\s][^"'`]{7,}["'`]/i, 'a secret written into the code?', null, 'source', PLACEHOLDER],
+  ['injection', /\.(execute|executemany|query|raw|exec)\(\s*(f["']|["'`][^"'`]*["'`]\s*(%|\+|\.format)|`[^`]*\$\{)|Sprintf\(\s*"(SELECT|INSERT|UPDATE|DELETE)/i, 'SQL built from pieces'],
+  ['injection', /shell\s*=\s*True|os\.(system|popen)\(|child_process|\bexecSync\(|Runtime\.getRuntime\(\)\.exec/, 'runs a shell command'],
+  ['injection', /(^|[^.\w])(eval|exec)\(|new Function\(|pickle\.loads?\(|yaml\.load\((?!.*Safe)|unserialize\(|weights_only\s*=\s*False/, 'runs or unpacks data as code'],
+  ['injection', /\.innerHTML\s*=|dangerouslySetInnerHTML|v-html|\{@html|bypassSecurityTrust|\[innerHTML\]/, 'puts raw HTML on the page'],
+  ['safe-defaults', /verify\s*=\s*False|InsecureSkipVerify:\s*true|rejectUnauthorized:\s*false|CURLOPT_SSL_VERIFYPEER,\s*(0|false)/, 'TLS checks are off'],
+  ['safe-defaults', /\b(md5|sha1)\s*\(|createHash\(\s*["'](md5|sha1)/i, 'a weak hash; fine for checksums, not for secrets'],
+  ['safe-defaults', /\bDEBUG\s*=\s*True\b|debug\s*=\s*True\)|Access-Control-Allow-Origin["'],?\s*:?\s*["']\*/, 'an open or debug setting'],
+  ['errors-surface', /except(\s+(Exception|BaseException)[^:]*)?:\s*(pass|continue|\.\.\.)?\s*$|catch\s*(\([^)]*\))?\s*\{\s*\}|\.catch\(\s*\(?\w*\)?\s*=>\s*(\{\s*\}|null|undefined)\s*\)|\blet _ = |^\s*_\s*(,\s*_\s*)?=\s*\w[\w.]*\(|\.ok\(\);|unwrap_or_default\(\)|\b(if|while) let Ok\(/, 'an error may be dropped'],
+  ['outside-calls', /\brequests\.(get|post|put|delete|request)\((?!.*timeout)|\burlopen\((?!.*timeout)|\bhttp\.(Get|Post)\(|\bfetch\((?!.*signal)|\bsubprocess\.(run|check_output|call)\((?!.*timeout)|axios\.(get|post)\((?!.*timeout)/, 'an outside call with no timeout in sight'],
+  ['data-safe', /\b(rmtree|removeSync|rmSync|RemoveAll|remove_dir_all|unlink|truncate)\(|\btorch\.save\(|open\([^)]*["']wb?["']|\bwriteFileSync\(|\bWriteFile\(|File::create\(|\b(DROP TABLE|DELETE FROM)\b/, 'writes or deletes data'],
+  ['races', /\bthreading\.|\bgo func\(|\bthread::spawn|\bPromise\.(all|race)\(|\.subscribe\(|\bsetInterval\(|\bThreadPool|\basyncio\.(gather|create_task)|FirstOrCreate\(/, 'work that overlaps'],
+  ['edge-cases', /\bdatetime\.(now|utcnow)\(\)|\bnew Date\(\)|\btime\.Now\(\)|\.localize\(|\bparseFloat\((\w*\.)*\w*(price|amount|total)/i, 'clock, time zone or money math'],
+  ['honest-types', /@ts-(ignore|nocheck)|#\s*type:\s*ignore|:\s*any\b|\bas any\b|as unknown as/, 'type checking switched off', null, 'source', null, 'text'],
+  ['settings', /["'`]https?:\/\/(?!localhost|127\.|www\.w3\.org|schemas?\.|example\.|json-schema|github\.com)[^"'`\s]+["'`]/, 'an address written into the code'],
+  ['tests-steady', /\btime\.sleep\(|\bsleep\(\d|setTimeout\(|requests\.get\(\s*["']http|Date\.now\(\)|datetime\.now\(\)|time\.Now\(\)/, 'real time or network in a test', null, 'test'],
+  ['tests-bite', /@(pytest\.mark\.)?skip|\b(it|test|describe)\.(skip|only|todo)\(|\bt\.Skip\(|#\[ignore\]|\bxit\(/, 'a test that is skipped, or that hides others', null, 'test'],
+  ['no-dead-weight', /\b(TODO|FIXME|HACK|XXX)\b/, 'left for later', null, 'source', null, 'text'],
+  ['access', /@(app|router|bp|blueprint|api)\.(route|get|post|put|patch|delete)\(|\b(app|router|r|api|group|g|v\d)\.(get|post|put|patch|delete|GET|POST|PUT|PATCH|DELETE)\(\s*["'`]|@(Get|Post|Put|Patch|Delete|Request)Mapping/, 'a route'],
+  ['keyboard', /<(div|span|i|li|img)\b[^>]*(onclick|onClick|\(click\)|@click|on:click)=|<img\b(?![^>]*\balt\b)[^>]*>/, 'clickable or an image, with no keyboard or text support', null, 'markup'],
+  ['data-checked', /\bdropna\(|errors\s*=\s*["'](coerce|ignore)["']|\bfillna\(/, 'bad data dropped or replaced'],
+];
+
+const MARKUP = /\.(html?|jsx|tsx|vue|svelte|ts|js)$/;
+const PER_CHECK = 4;
+
+function placesToLook(files, code) {
+  const roles = {
+    source: code.filter((f) => f.role === 'source'),
+    test: code.filter((f) => f.role === 'test'),
+    all: files.filter((f) => f.text && worthReading(f.path)),
+    markup: files.filter((f) => f.text && MARKUP.test(f.path) && worthReading(f.path) && !TEST_PATH.test(f.path)),
+  };
+  const found = {};
+  for (const [check, pattern, means, , role = 'source', unless, field = 'code'] of LEADS) {
+    for (const f of roles[role]) {
+      (f[field] ?? f.text).split('\n').forEach((line, i) => {
+        if (line.length > 500 || !pattern.test(line) || unless?.test(line)) return;
+        (found[check] ??= []).push({ where: `${f.path}:${i + 1}`, means, line: line.trim().slice(0, 100) });
+      });
+    }
+  }
+  return Object.fromEntries(Object.entries(found).map(([id, all]) => [id, { total: all.length, shown: spread(all, PER_CHECK) }]));
+}
+
+/** The first few, taking a different file and meaning each time while there are any. */
+function spread(all, n) {
+  const groups = new Map();
+  for (const lead of all) {
+    const key = `${lead.means} ${lead.where.split(':')[0]}`;
+    groups.set(key, [...(groups.get(key) ?? []), lead]);
+  }
+  const picked = [];
+  for (let round = 0; picked.length < Math.min(n, all.length); round++) {
+    for (const g of groups.values()) if (g[round] && picked.length < n) picked.push(g[round]);
+  }
+  return picked;
+}
+
+// ---- what kind of project, and where to start ----------------------------------------------------------------------
+
+const KIND_SIGNS = {
+  web: { manifest: /"(react|vue|@angular\/core|svelte|next|nuxt|solid-js|preact|astro)"/, file: /(^|\/)(index\.html|angular\.json|vite\.config\.\w+|next\.config\.\w+)$/ },
+  service: { manifest: /\b(fastapi|flask|django|uvicorn|gin-gonic|labstack\/echo|gofiber|go-chi|actix-web|axum|rocket|spring-boot|rails|sinatra|laravel)\b|"(express|fastify|koa|hono|@nestjs\/core)"\s*:/i, code: /\bcreateServer\(|\bhttp\.ListenAndServe\(|\bBaseHTTPRequestHandler\b|\bDeno\.serve\(/ },
+  cli: { manifest: /"bin"\s*:|\[project\.scripts\]|console_scripts|\[\[bin\]\]|spf13\/cobra|\bclap\b/, file: /(^|\/)src\/main\.rs$|(^|\/)__main__\.py$/, code: /\bargparse\.ArgumentParser\(|\bclick\.command\(|\bparseArgs\(/ },
+  ml: { code: /^\s*(import|from)\s+(torch|tensorflow|jax|sklearn|xgboost|lightgbm)\b/m, file: /(^|\/)train\w*\.py$/ },
+};
+const PUBLISHES = /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<PackageId>|<IsPackable>true|maven-publish|maven-release-plugin|<distributionManagement>/m;
+const OWN_NAME = /^\s*"name"\s*:.*$|^\s*<artifactId>.*$|^module .*$/gm;   // a package that is express doesn't use express
+
+export function guessKinds(files, code) {
+  const manifests = files.filter((f) => ECOSYSTEMS.some((e) => e.manifest.test(f.path)) && worthReading(f.path) && !TEST_PATH.test(f.path)).map((f) => f.text ?? '').join('\n');
+  const named = manifests.replace(OWN_NAME, '');
+  const source = code.filter((f) => f.role === 'source');
+  const own = files.filter((f) => worthReading(f.path) && !TEST_PATH.test(f.path) && !ASIDE.test(f.path));
+  const kinds = Object.entries(KIND_SIGNS)
+    .filter(([, s]) => s.manifest?.test(named) || source.some((f) => s.code?.test(f.code)) || (s.file && own.some((f) => s.file.test(f.path))))
+    .map(([k]) => k);
+  const meantForImport = files.some((f) => /(^|\/)src\/lib\.rs$/.test(f.path)) || /"exports"\s*:/.test(manifests);
+  const importable = PUBLISHES.test(manifests) || files.some((f) => /^[^/]+\.gemspec$/.test(f.path)) || (/^module /m.test(manifests) && !source.some((f) => /^package main\b/m.test(f.code)));
+  const runsOnItsOwn = kinds.some((k) => ['web', 'service', 'ml'].includes(k));
+  if (!runsOnItsOwn && (meantForImport || (importable && !(kinds.includes('cli') && KIND_SIGNS.cli.manifest.test(named))))) kinds.push('library');
+  return kinds;
+}
+
+/** Source files, most worth reading first: big, used by others, often changed. */
+function readingOrder(source, churn) {
+  const imports = source.map((f) => f.text.split('\n').filter((l) => /\b(import|from|require|use|include|mod)\b/.test(l)).join('\n'));
+  return source.map((f) => {
+    const stem = f.path.split('/').pop().replace(/\.\w+$/, '');
+    const usedBy = stem.length > 2 ? imports.filter((text, i) => source[i] !== f && text.includes(stem)).length : 0;
+    return { path: f.path, lines: f.text.split('\n').length, usedBy, score: f.lines * (1 + Math.log2(1 + usedBy)) * (1 + Math.log2(1 + (churn[f.path] ?? 0)) / 4) };
+  }).sort((a, b) => b.score - a.score);
+}
+
+/** Commands the project itself documents or runs, so a grader doesn't hunt for them. */
+function commandsFound(files) {
+  const out = new Set();
+  const manifest = files.find((f) => f.path === 'package.json');
+  try { for (const name of Object.keys(JSON.parse(manifest?.text ?? '{}').scripts ?? {})) if (/^(test|build|lint|start|dev|check|format)/.test(name)) out.add(`npm run ${name}`); } catch { /* a broken package.json is the grader's to find */ }
+  const docs = files.filter((f) => f.text && (CI_FILE.test(f.path) || /^(README|CONTRIBUTING|AGENTS|CLAUDE|Makefile)[^/]*$/i.test(f.path)));
+  for (const f of docs) for (const m of f.text.matchAll(/^\s*(?:run:|-|\$|\d\.)?\s*`?((?:python3? -m )?(?:pytest|tox|nox|cargo (?:test|build|clippy)|go (?:test|build|vet)|make \w+|npm (?:ci|test)|bun run \w+|docker compose up)\b[^`#\n]{0,60})/gm)) out.add(m[1].replace(/\$\{\{.*?\}\}/g, '').trim());
+  return [...out].slice(0, 8);
+}
+
+/** Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. */
+export function scan(files, { kinds, churn = {} } = {}) {
+  const code = readCode(files);
+  const source = code.filter((f) => f.role === 'source');
+  const sum = (list) => list.reduce((n, f) => n + f.lines, 0);
+  const found = kinds?.length ? kinds : guessKinds(files, code);
+  const sizes = unitSizes(source);
+  const languages = {};
+  for (const f of source) languages[f.lang.name] = (languages[f.lang.name] ?? 0) + f.lines;
+  return {
+    kinds: found,
+    languages: Object.entries(languages).sort((a, b) => b[1] - a[1]).map(([name, lines]) => ({ name, lines })),
+    size: { files: source.length, lines: sum(source), testLines: sum(code.filter((f) => f.role === 'test')) },
+    facts: {
+      'has-tests': testAmount(code),
+      'small-units': sizes.result,
+      'one-home': duplication(source),
+      'one-style': styleKept(files),
+      ci: continuousTests(files),
+      'locked-deps': lockedVersions(files, code, found),
+      license: licensed(files),
+    },
+    leads: placesToLook(files, code),
+    read: readingOrder(source, churn),
+    commands: commandsFound(files),
+  };
+}

@@ -1,0 +1,241 @@
+// Reads source code just well enough to measure it: comments and strings blanked, functions found, copies spotted.
+// It's a careful reader, not a parser, so its numbers settle size and duplication, never correctness.
+
+const C_LIKE = { line: ['//'], block: [['/*', '*/']], quotes: ['"', "'"], braces: true };
+const JS_LIKE = { ...C_LIKE, quotes: ['"', "'", '`'], regex: true, arrows: true };
+const HASH = { line: ['#'], block: [], quotes: ['"', "'"], braces: false };
+
+const LANGUAGES = {
+  Python: { ext: ['py'], ...HASH, quotes: ['"""', "'''", '"', "'"], indent: true },
+  JavaScript: { ext: ['js', 'mjs', 'cjs', 'jsx'], ...JS_LIKE },
+  TypeScript: { ext: ['ts', 'tsx', 'mts', 'cts'], ...JS_LIKE },
+  Vue: { ext: ['vue'], ...JS_LIKE },
+  Svelte: { ext: ['svelte'], ...JS_LIKE },
+  Go: { ext: ['go'], ...C_LIKE, quotes: ['"', "'", '`'] },
+  Rust: { ext: ['rs'], ...C_LIKE, quotes: ['"'], lifetimes: true },
+  Java: { ext: ['java'], ...C_LIKE },
+  Kotlin: { ext: ['kt', 'kts'], ...C_LIKE, quotes: ['"""', '"', "'"] },
+  'C#': { ext: ['cs'], ...C_LIKE },
+  C: { ext: ['c', 'h'], ...C_LIKE },
+  'C++': { ext: ['cc', 'cpp', 'cxx', 'hpp', 'hh'], ...C_LIKE },
+  Swift: { ext: ['swift'], ...C_LIKE, quotes: ['"""', '"'] },
+  PHP: { ext: ['php'], ...C_LIKE, line: ['//', '#'] },
+  Scala: { ext: ['scala'], ...C_LIKE, quotes: ['"""', '"'] },
+  Dart: { ext: ['dart'], ...C_LIKE, quotes: ["'''", '"""', '"', "'"] },
+  Ruby: { ext: ['rb'], ...HASH, ends: true },
+  Shell: { ext: ['sh', 'bash'], ...HASH },
+  SQL: { ext: ['sql'], line: ['--'], block: [['/*', '*/']], quotes: ["'"] },
+};
+
+const BY_EXT = Object.fromEntries(
+  Object.entries(LANGUAGES).flatMap(([name, lang]) => lang.ext.map((e) => [e, { name, ...lang }])),
+);
+
+export const languageOf = (path) => BY_EXT[path.split('.').pop().toLowerCase()] ?? null;
+
+const blank = (s) => s.replace(/[^\n]/g, ' ');
+
+/** The end of a string that opens at `from` with `quote`. One-line quotes stop at the line's end. */
+function stringEnd(text, from, quote) {
+  const spansLines = quote.length === 3 || quote === '`';
+  for (let i = from + quote.length; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (text.startsWith(quote, i)) return i + quote.length;
+    else if (text[i] === '\n' && !spansLines) return i;
+  }
+  return text.length;
+}
+
+/** The end of a regex literal at `from`, or 0 when the slash there is a division. */
+function regexEnd(text, from) {
+  const before = text.slice(Math.max(0, from - 20), from).trimEnd();
+  if (!/(^|[=(,:[!&|?{};+]|=>|\breturn|\btypeof)$/.test(before)) return 0;
+  let inClass = false;
+  for (let i = from + 1; i < text.length && text[i] !== '\n'; i++) {
+    if (text[i] === '\\') i++;
+    else if (text[i] === '[') inClass = true;
+    else if (text[i] === ']') inClass = false;
+    else if (text[i] === '/' && !inClass) return i + 1;
+  }
+  return 0;
+}
+
+/** Where the comment, string or regex that starts at `i` ends, and which it is; null when none starts there. */
+function tokenAt(text, i, lang) {
+  if (lang.line.some((m) => text.startsWith(m, i))) {
+    const end = text.indexOf('\n', i);
+    return { kind: 'comment', end: end < 0 ? text.length : end };
+  }
+  for (const [open, close] of lang.block ?? []) {
+    if (!text.startsWith(open, i)) continue;
+    const end = text.indexOf(close, i + open.length);
+    return { kind: 'comment', end: end < 0 ? text.length : end + close.length };
+  }
+  const quote = lang.quotes.find((q) => text.startsWith(q, i));
+  if (quote) return { kind: 'string', end: stringEnd(text, i, quote) };
+  if (lang.lifetimes && text[i] === "'") {   // Rust: 'x' is a character, 'a is a lifetime
+    const char = /^'(\\.[^']*|[^\\'])'/.exec(text.slice(i, i + 12));
+    if (char) return { kind: 'string', end: i + char[0].length };
+  }
+  if (lang.regex && text[i] === '/') {
+    const end = regexEnd(text, i);
+    if (end) return { kind: 'string', end };
+  }
+  return null;
+}
+
+/** The text with comments blanked (`code`), and with strings blanked too (`bare`). Same length, same lines. */
+export function strip(text, lang) {
+  let code = '';
+  let bare = '';
+  const plain = /[^/'"`#-]+/y;   // text that can't start a comment, string or regex
+  for (let i = 0; i < text.length;) {
+    plain.lastIndex = i;
+    const run = plain.exec(text)?.[0];
+    if (run) { code += run; bare += run; i += run.length; continue; }
+    const token = tokenAt(text, i, lang);
+    const end = token ? token.end : i + 1;
+    const piece = text.slice(i, end);
+    code += token?.kind === 'comment' ? blank(piece) : piece;
+    bare += token ? blank(piece) : piece;
+    i = end;
+  }
+  return { code, bare };
+}
+
+const lineAt = (text, index) => text.slice(0, index).split('\n').length;
+const codeLines = (s) => s.split('\n').filter((l) => l.trim()).length;
+
+const BRANCHES = {
+  braces: /\b(if|unless|elsif|for|while|until|case|when|catch|rescue|match)\b|&&|\|\||\?(?![.?:,)])/g,
+  indent: /\b(if|elif|for|while|except|and|or)\b/g,
+};
+const branches = (s, style) => (s.match(BRANCHES[style]) ?? []).length;
+
+function pythonFunctions(bare) {
+  const lines = bare.split('\n');
+  const found = [];
+  const inside = new Set();
+  lines.forEach((line, i) => {
+    const def = /^(\s*)(?:async\s+)?(def|class)\s+(\w+)/.exec(line);
+    if (!def) return;
+    const indent = def[1].length;
+    let end = i;
+    let depth = 0;
+    let body = false;
+    for (let j = i; j < lines.length; j++) {
+      const l = lines[j];
+      if (body && l.trim() && l.search(/\S/) <= indent) break;
+      depth += (l.match(/[([{]/g) ?? []).length - (l.match(/[)\]}]/g) ?? []).length;
+      if (depth === 0 && l.trimEnd().endsWith(':')) body = true;
+      if (l.trim()) end = j;
+    }
+    for (let j = i; j <= end; j++) inside.add(j);
+    if (def[2] === 'def') found.push(unit(def[3], i + 1, end + 1, lines.slice(i, end + 1).join('\n'), 'indent'));
+  });
+  const top = lines.filter((_, i) => !inside.has(i)).join('\n');
+  const script = unit('(top-level code)', 1, lines.length, top, 'indent');
+  return script.branches > 15 ? [...found, script] : found;
+}
+
+const unit = (name, start, end, text, style) => ({ name, start, end, lines: codeLines(text), branches: branches(text, style) });
+
+const NOT_FUNCTIONS = /^(if|for|foreach|while|switch|catch|with|do|else|try|finally|return|new|match|select|when|using|lock|synchronized|loop|unsafe|class|struct|enum|interface|impl|trait|namespace|module|mod|object|package|describe|it|test)\b/;
+
+/** The function name in the text before a `{`, or null when that brace opens something else. */
+function functionName(header, lang) {
+  const h = header.trim();
+  if (/=>$/.test(h)) return !lang.arrows ? null : /(?:const|let|var)?\s*(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h)?.[1] ?? '(arrow)';
+  const keyword = /\b(?:func|fn|fun|function|def)\b\s*\*?\s*(?:\([^)]*\)\s*)?([\w$]+)?/.exec(h);
+  if (keyword) return keyword[1] ?? '(anonymous)';
+  const clean = h.replace(/^(@\w+(\([^)]*\))?\s*)+/, '');
+  if (!clean || NOT_FUNCTIONS.test(clean) || /[=;]\s*$/.test(clean)) return null;
+  const method = /([\w$~]+)\s*(?:<[^>]*>)?\s*\([\s\S]*\)(?:\s*(?::\s*[\w<>[\]|.,\s]+|const|override|noexcept|throws\s+[\w.,\s]+|async))*$/.exec(clean);
+  return method && !NOT_FUNCTIONS.test(method[1]) ? method[1] : null;
+}
+
+function braceFunctions(bare, lang) {
+  const found = [];
+  const open = [];
+  let boundary = 0;   // just after the last ; { or } outside parentheses
+  let depth = 0;
+  for (let i = 0; i < bare.length; i++) {
+    const ch = bare[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === ';' && depth === 0) boundary = i + 1;
+    else if (ch === '{') {
+      open.push({ at: i, name: functionName(bare.slice(boundary, i), lang), depth, header: boundary });
+      boundary = i + 1;
+      depth = 0;
+    } else if (ch === '}') {
+      const start = open.pop();
+      boundary = i + 1;
+      if (!start) continue;
+      depth = start.depth;
+      if (!start.name) continue;
+      const from = start.header + bare.slice(start.header).search(/\S/);
+      found.push(unit(start.name, lineAt(bare, from), lineAt(bare, i), bare.slice(from, i + 1), 'braces'));
+    }
+  }
+  return found.sort((a, b) => a.start - b.start);
+}
+
+/** Ruby: a method runs from `def` to the `end` at the same indent. */
+function rubyFunctions(bare) {
+  const lines = bare.split('\n');
+  return lines.flatMap((line, i) => {
+    const def = /^(\s*)def\s+([\w.?!=]+)/.exec(line);
+    if (!def) return [];
+    const length = lines.slice(i).findIndex((l) => l.startsWith(`${def[1]}end`));
+    return length < 1 ? [] : [unit(def[2], i + 1, i + length + 1, lines.slice(i, i + length + 1).join('\n'), 'braces')];
+  });
+}
+
+export function functionsIn(bare, lang) {
+  if (lang.indent) return pythonFunctions(bare);
+  if (lang.ends) return rubyFunctions(bare);
+  return lang.braces ? braceFunctions(bare, lang) : [];
+}
+
+const PUBLIC = {
+  Python: [/^(?: {4}|\t)?(?:async )?(?:def|class) ([a-zA-Z]\w*)/gm, /^\s+self\.([a-zA-Z]\w*)(?:\s*:[^=\n]+)?\s*=[^=]/gm, /^([a-zA-Z]\w*)\s*(?::[^=\n]+)?=[^=]/gm],
+  JavaScript: [/^\s*export (?:default )?(?:async )?(?:function\*?|class|const|let|var) ([\w$]+)/gm, /^\s*(?:module\.)?exports\.([\w$]+)\s*=/gm],
+  TypeScript: [/^\s*export (?:default )?(?:declare )?(?:abstract )?(?:async )?(?:function\*?|class|const|let|var|interface|type|enum) ([\w$]+)/gm],
+  Go: [/^func (?:\([^)]*\) )?([A-Z]\w*)/gm, /^type ([A-Z]\w*)/gm],
+  Rust: [/^\s*pub (?:const |async |unsafe )*(?:fn|struct|enum|trait|type|const|static|mod) (\w+)/gm],
+};
+
+/** The names a file offers to other code, by each language's own convention. */
+export function publicNames(code, lang) {
+  return new Set((PUBLIC[lang.name] ?? []).flatMap((re) => [...code.matchAll(re)].map((m) => m[1])));
+}
+
+const WINDOW = 8;
+const TRIVIAL = /^([\W_]*|(import|from|use|using|package|include|#include|require|return;?|break;?|else|end)\b.*)$/;
+
+/** Lines that appear again elsewhere, found in runs of 8 or more, ignoring spacing, comments, imports and brackets. */
+export function copies(files) {
+  const seen = new Map();
+  const copied = new Map(files.map((f) => [f.path, new Set()]));
+  const pairs = new Map();
+  let total = 0;
+  for (const f of files) {
+    const lines = f.code.split('\n').map((l, i) => ({ n: i + 1, t: l.replace(/\s+/g, ' ').trim() })).filter((l) => !TRIVIAL.test(l.t));
+    total += lines.length;
+    for (let i = 0; i + WINDOW <= lines.length; i++) {
+      const run = lines.slice(i, i + WINDOW);
+      const key = run.map((l) => l.t).join('\n');
+      const first = seen.get(key);
+      if (!first) { seen.set(key, { path: f.path, run }); continue; }
+      if (first.path === f.path && first.run.at(-1).n >= run[0].n) continue;   // a run overlapping itself
+      run.forEach((l) => copied.get(f.path).add(l.n));
+      first.run.forEach((l) => copied.get(first.path).add(l.n));
+      const pair = `${first.path} ${f.path}`;
+      if (!pairs.has(pair)) pairs.set(pair, { a: `${first.path}:${first.run[0].n}`, b: `${f.path}:${run[0].n}`, lines: 0 });
+      pairs.get(pair).lines++;
+    }
+  }
+  const lines = [...copied.values()].reduce((n, s) => n + s.size, 0);
+  return { lines, total, pairs: [...pairs.values()].map((p) => ({ ...p, lines: p.lines + WINDOW - 1 })).sort((a, b) => b.lines - a.lines) };
+}

@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { checksFor } from '../src/rubric.mjs';
+import { excerpt, grade, letterFor, parseAnswers, sheetProblems } from '../src/score.mjs';
+import { report } from '../src/render.mjs';
+
+const all = (verdict, changes = {}) => checksFor().map(({ id }) => ({ id, verdict: changes[id] ?? verdict, where: ['a.py:1'], problem: 'p', fix: 'f' }));
+const graded = (changes, more = {}) => grade({ answers: all('pass', changes), ...more });
+
+test('answers are read out of whatever a grader wraps them in', () => {
+  const { head, answers } = parseAnswers(`Sure! Here you go:
+repo: me/app @ 1a2b3c4d
+Kind: cli, library
+- **errors-surface** fail src/pay.py:41-43, src/b.py | Hidden | Say so
+\`races\` N/A
+> runs skip | no Docker here
+secrets pass src/ | searched
+this line fails to be an answer`);
+  assert.deepEqual(head, { repo: 'me/app @ 1a2b3c4d', kind: 'cli, library' });
+  assert.deepEqual(answers.map((a) => [a.id, a.verdict, a.where.join(' '), a.problem]), [
+    ['errors-surface', 'fail', 'src/pay.py:41-43 src/b.py', 'Hidden'], ['races', 'na', '', ''], ['runs', 'skip', '', 'no Docker here'], ['secrets', 'pass', 'src/', 'searched'],
+  ]);
+});
+
+test('the score is points earned out of points that apply', () => {
+  assert.equal(graded().score, 100);
+  const total = checksFor().reduce((n, c) => n + c.weight, 0);
+  assert.equal(graded({ 'main-paths': 'fail', 'bad-input': 'part' }).score, Math.round((100 * (total - 5 - 1)) / total));
+  assert.equal(graded({ 'main-paths': 'fail', races: 'na' }).score, Math.round((100 * (total - 2 - 5)) / (total - 2)));
+  assert.deepEqual([90, 89, 80, 70, 60, 59].map(letterFor), ['A', 'B', 'B', 'C', 'D', 'F']);
+});
+
+test('a failed blocker is an F that says what fixing it gives; a partial one is not', () => {
+  const g = graded({ secrets: 'fail' });
+  assert.deepEqual([g.letter, g.blockers, g.withoutBlockers], ['F', ['secrets'], { score: 100, letter: 'A' }]);
+  assert.equal(graded({ secrets: 'part' }).letter, 'A');
+  assert.match(report(g), /\*\*F\*\* · blocked by \*\*secrets\*\*\. Fix it and this is an \*\*A\*\* \(100\/100\)/);
+  const worse = Object.fromEntries(checksFor().slice(0, 20).map((c) => [c.id, 'fail']));
+  assert.match(report(graded(worse)), /Fixing them alone still leaves an \*\*F\*\*/);
+});
+
+test('critical stakes give nothing for "part", and want every blocker answered', () => {
+  assert.ok(graded({ 'main-paths': 'part' }, { stakes: 'critical' }).score < graded({ 'main-paths': 'part' }).score);
+  assert.equal(graded({ access: 'skip' }, { stakes: 'critical' }).letter, null);
+  assert.equal(graded({ access: 'skip' }).letter, 'A');
+});
+
+test('there is no letter until three quarters of the points are answered', () => {
+  const g = grade({ answers: all('pass').slice(0, 10) });
+  assert.deepEqual([g.letter, g.complete], [null, false]);
+});
+
+test('the worse of two answers counts, and both problems are kept', () => {
+  const answers = [...all('pass'), { id: 'bad-input', verdict: 'part', where: [], problem: 'one', fix: '' }, { id: 'bad-input', verdict: 'fail', where: [], problem: 'two', fix: '' }];
+  const r = grade({ answers }).results.find((x) => x.id === 'bad-input');
+  assert.deepEqual([r.verdict, r.problems.map((p) => p.problem)], ['fail', ['two', 'one']]);
+});
+
+test("facts settle the scanner's checks unless a grader disagrees", () => {
+  const facts = { ci: { verdict: 'fail', note: 'No CI', where: [] } };
+  const without = (id) => all('pass').filter((a) => a.id !== id);
+  assert.equal(grade({ facts, answers: without('ci') }).results.find((r) => r.id === 'ci').verdict, 'fail');
+  assert.equal(grade({ facts, answers: all('pass') }).results.find((r) => r.id === 'ci').verdict, 'pass');
+});
+
+test('fixes come blockers first, then by points, with the grade after each', () => {
+  const g = graded({ access: 'fail', 'one-style': 'fail', 'main-paths': 'fail', 'bad-input': 'part' });
+  assert.deepEqual(g.fixFirst.map((f) => f.id), ['access', 'main-paths', 'bad-input', 'one-style']);
+  assert.equal(g.fixFirst.at(-1).then.score, 100);
+  assert.notEqual(g.fixFirst[0].then.letter, 'F');
+});
+
+test('a sheet that cannot be trusted says exactly why', () => {
+  const answers = [
+    { id: 'made-up', verdict: 'pass', where: ['a.py'], problem: '', fix: '' }, { id: 'runs', verdict: 'skip', where: [], problem: '', fix: '' },
+    { id: 'secrets', verdict: 'fail', where: [], problem: 'x', fix: '' }, { id: 'readable', verdict: 'pass', where: ['a.py:99', 'gone.py'], problem: '', fix: '' },
+    { id: 'boundaries', verdict: 'pass', where: [], problem: '', fix: '' }, { id: 'quickstart', verdict: 'pass', where: ['a.py'], problem: 'fine', fix: '' }, { id: 'docs-true', verdict: 'fail', where: ['a.py'], problem: '', fix: '' },
+  ];
+  const problems = sheetProblems(answers, checksFor(), (path) => (path === 'a.py' ? 10 : null)).join('\n');
+  for (const part of ['made-up: not a check', 'runs: say what stopped you', 'secrets: a blocker needs the exact place', 'a.py has only 10 lines, not 99', 'no file called gone.py', 'boundaries: name a file', 'quickstart: a pass needs proof', 'docs-true: say what is wrong', 'not answered yet: main-paths']) {
+    assert.ok(problems.includes(part), part);
+  }
+});
+
+test('the report leads with the grade, shows the cited code, and admits a changed rubric', () => {
+  const custom = { skip: { races: 'One process' } };
+  const answers = all('pass', { 'main-paths': 'fail' }).filter((a) => a.id !== 'races');
+  const text = report(grade({ answers, custom, repo: 'me/app' }), { codeAt: () => 'x = 1' });
+  assert.match(text, /^# Code grade: me\/app\n\n\*\*A\*\* · 9\d\/100/);
+  assert.match(text, /1\. ❌ \*\*main-paths\*\* → A \(100\)\n {3}p \(`a\.py:1`\)\n\n {3}```\n {3}x = 1\n {3}```\n {3}\*\*Fix:\*\* f/);
+  assert.match(text, /Changed rubric: this project skips races/);
+});
+
+test('an excerpt is at most five lines, without the indent they share', () => {
+  const lines = ['a', '    b', '      c', '', '    d', '    e', '    f', '    g'];
+  assert.equal(excerpt(lines, { start: 2, end: 8 }), 'b\n  c\n\nd\ne');
+});

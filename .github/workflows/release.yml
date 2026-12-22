@@ -1,35 +1,12 @@
-# Tags and releases each suite version when its bundle PR merges.
-# The version comes from bundle/web/manifest.json (and must match the top of bundle/bare/CHANGELOG.md).
-# The tag goes on the commit that brought the version in (the bundle PR's merge commit).
-# Versions that are already tagged are skipped, so other changes to bundle/ don't release anything.
-#
-# Each release has SHA256SUMS, and its zips are signed with build provenance (Sigstore, keyless, through
-# GitHub's OIDC token): anyone can check a download with `gh attestation verify FILE --repo OWNER/REPO`.
-#
-# To release a version by hand (for example one merged before this workflow existed):
-#   Actions → Release suite → Run workflow, optionally with the commit to release.
-name: Release suite
-
+# When package.json has a version with no tag yet, tags it, moves the major tag (v7), and writes the release from CHANGELOG.md.
+name: Release
 on:
   push:
     branches: [main]
-    paths: ["bundle/**"]
+    paths: [package.json]
   workflow_dispatch:
-    inputs:
-      ref:
-        description: "Commit to release. Leave empty for the newest version on main."
-        required: false
-        default: ""
-
 permissions:
-  contents: write      # tag and release
-  id-token: write      # sign the build provenance (Sigstore, keyless)
-  attestations: write  # store the provenance with the repository
-
-concurrency:
-  group: release
-  cancel-in-progress: false
-
+  contents: write
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -37,30 +14,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-
-      - name: Build the release files
-        id: stage
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
-          TARGET: ${{ inputs.ref }}
-          STAGE_DIR: ${{ runner.temp }}/release
         run: |
-          bash .github/scripts/release.sh | tee "$RUNNER_TEMP/stage.log"
-          grep '^tag=' "$RUNNER_TEMP/stage.log" >> "$GITHUB_OUTPUT" || true
-
-      - name: Sign them (build provenance)
-        if: steps.stage.outputs.tag != ''
-        id: attest
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-path: ${{ runner.temp }}/release/*.zip
-
-      - name: Release
-        if: steps.stage.outputs.tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLISH_DIR: ${{ runner.temp }}/release
-          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-        run: |
-          [ -z "$BUNDLE" ] || cp "$BUNDLE" "$PUBLISH_DIR/code-grading-suite-${{ steps.stage.outputs.tag }}.intoto.jsonl"
-          bash .github/scripts/release.sh
+          version=$(node -p "require('./package.json').version")
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then echo "v$version is already released"; exit 0; fi
+          awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Code Grader $version" --notes-file notes.md site/grader.js
+          git tag -f "v${version%%.*}" "$GITHUB_SHA"
+          git push -f origin "v${version%%.*}"

@@ -1,16 +1,6 @@
+node_modules/
 __pycache__/
-*.pyc
+.ruff_cache/
 .DS_Store
-Thumbs.db
-*.swp
 .idea/
 .vscode/
-.pytest_cache/
-
-# full reports with withheld security details; never commit them
-*.private.json
-
-# screenshot baselines are fetched from the visual-baselines branch (tests/README.md), never committed here
-tests/visual/*.png
-tests/visual/baselines.json
-tests/visual/out/
