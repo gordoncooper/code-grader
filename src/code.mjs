@@ -11,16 +11,16 @@ const LANGUAGES = {
   TypeScript: { ext: ['ts', 'tsx', 'mts', 'cts'], ...JS_LIKE },
   Vue: { ext: ['vue'], ...JS_LIKE },
   Svelte: { ext: ['svelte'], ...JS_LIKE },
-  Go: { ext: ['go'], ...C_LIKE, quotes: ['"', "'", '`'] },
-  Rust: { ext: ['rs'], ...C_LIKE, quotes: ['"'], lifetimes: true },
+  Go: { ext: ['go'], ...C_LIKE, quotes: ['"', "'", '`'], keyword: true },
+  Rust: { ext: ['rs'], ...C_LIKE, quotes: ['"'], lifetimes: true, keyword: true },
   Java: { ext: ['java'], ...C_LIKE },
-  Kotlin: { ext: ['kt', 'kts'], ...C_LIKE, quotes: ['"""', '"', "'"] },
+  Kotlin: { ext: ['kt', 'kts'], ...C_LIKE, quotes: ['"""', '"', "'"], keyword: true },
   'C#': { ext: ['cs'], ...C_LIKE },
   C: { ext: ['c', 'h'], ...C_LIKE },
   'C++': { ext: ['cc', 'cpp', 'cxx', 'hpp', 'hh'], ...C_LIKE },
-  Swift: { ext: ['swift'], ...C_LIKE, quotes: ['"""', '"'] },
-  PHP: { ext: ['php'], ...C_LIKE, line: ['//', '#'] },
-  Scala: { ext: ['scala'], ...C_LIKE, quotes: ['"""', '"'] },
+  Swift: { ext: ['swift'], ...C_LIKE, quotes: ['"""', '"'], keyword: true },
+  PHP: { ext: ['php'], ...C_LIKE, line: ['//', '#'], keyword: true },
+  Scala: { ext: ['scala'], ...C_LIKE, quotes: ['"""', '"'], keyword: true },
   Dart: { ext: ['dart'], ...C_LIKE, quotes: ["'''", '"""', '"', "'"] },
   Ruby: { ext: ['rb'], ...HASH, ends: true },
   Shell: { ext: ['sh', 'bash'], ...HASH },
@@ -144,19 +144,45 @@ function pythonFunctions(bare) {
 
 const unit = (name, start, end, text, style) => ({ name, start, end, lines: codeLines(text), branches: branches(text, style) });
 
-const NOT_FUNCTIONS =
-  /^(if|for|foreach|while|switch|catch|with|do|else|try|finally|return|new|match|select|when|using|lock|synchronized|loop|unsafe|class|struct|enum|interface|impl|trait|namespace|module|mod|object|package|describe|it|test)\b/;
+const NOT_FUNCTIONS = new Set(
+  'if for foreach while switch catch with do else elseif try finally return new match select when using lock synchronized loop unsafe guard fixed describe it test super this'.split(
+    ' ',
+  ),
+);
+const HEADER = 500; // how far back from a `{` to look for a name; a longer header isn't one
 
 /** The function name in the text before a `{`, or null when that brace opens something else. */
 function functionName(header, lang) {
   const h = header.trim();
-  if (/=>$/.test(h)) return !lang.arrows ? null : (/(?:const|let|var)?\s*(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h)?.[1] ?? '(arrow)');
-  const keyword = /\b(?:func|fn|fun|function|def)\b\s*\*?\s*(?:\([^)]*\)\s*)?([\w$]+)?/.exec(h);
+  if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h.slice(-HEADER))?.[1] ?? '(arrow)';
+  const keyword = [...h.matchAll(/\b(?:func|fn|fun|function|def)\b\s*\*?\s*(?:\([^)]*\)\s*)?([\w$]+)?/g)].at(-1);
   if (keyword) return keyword[1] ?? '(anonymous)';
-  const clean = h.replace(/^(@\w+(\([^)]*\))?\s*)+/, '');
-  if (!clean || NOT_FUNCTIONS.test(clean) || /[=;]\s*$/.test(clean)) return null;
-  const method = /([\w$~]+)\s*(?:<[^>]*>)?\s*\([\s\S]*\)(?:\s*(?::\s*[\w<>[\]|.,\s]+|const|override|noexcept|throws\s+[\w.,\s]+|async))*$/.exec(clean);
-  return method && !NOT_FUNCTIONS.test(method[1]) ? method[1] : null;
+  return lang.keyword ? null : methodName(h);
+}
+
+/** The name in `type name(args) modifiers`, read backwards from the last bracket. Each step only moves left, so it can't stall. */
+function methodName(header) {
+  const tail = header.slice(header.lastIndexOf(')') + 1);
+  if (!/^[\w\s<>[\]|.,:?&*]*$/.test(tail) || /[:,]\s*$|\n\s*\w+\??\s*:/.test(tail)) return null;
+  for (let close = header.lastIndexOf(')'); close >= 0; ) {
+    const open = openingBracket(header, close);
+    if (open < 0) return null;
+    const name = /([\w$~]+)\s*(?:<[^<>]*>)?\s*$/.exec(header.slice(Math.max(0, open - 120), open));
+    if (!name || NOT_FUNCTIONS.has(name[1])) return null;
+    const before = header.slice(0, open - name[0].length).trimEnd();
+    if (!/,$|(^|[^:]):$/.test(before)) return /[=.(]$/.test(before) ? null : name[1];
+    close = before.lastIndexOf(')'); // C++: `A::A(int x) : b(x)` sets up a field; the name is further left
+  }
+  return null;
+}
+
+function openingBracket(text, close) {
+  let depth = 0;
+  for (let i = close; i >= 0; i--) {
+    if (text[i] === ')') depth++;
+    else if (text[i] === '(' && --depth === 0) return i;
+  }
+  return -1;
 }
 
 function braceFunctions(bare, lang) {
@@ -170,7 +196,7 @@ function braceFunctions(bare, lang) {
     else if (ch === ')') depth = Math.max(0, depth - 1);
     else if (ch === ';' && depth === 0) boundary = i + 1;
     else if (ch === '{') {
-      open.push({ at: i, name: functionName(bare.slice(boundary, i), lang), depth, header: boundary });
+      open.push({ at: i, name: functionName(bare.slice(Math.max(boundary, i - HEADER), i), lang), depth, header: boundary });
       boundary = i + 1;
       depth = 0;
     } else if (ch === '}') {

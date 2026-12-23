@@ -437,29 +437,52 @@ export function checksFor({ kinds = [], stakes = 'normal', custom = {} } = {}) {
     .map((c) => (c.id in weights ? { ...c, weight: weights[c.id] } : c));
 }
 
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isTexts = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+const SETTINGS = {
+  kinds: [isTexts, 'a list, like ["cli"]'],
+  stakes: [(v) => typeof v === 'string', 'one word, like "critical"'],
+  ignore: [isTexts, 'a list of folders'],
+  skip: [isObject, 'check names, each with the reason'],
+  weights: [isObject, 'check names, each with 1, 2 or 5'],
+  checks: [(v) => Array.isArray(v) && v.every(isObject), 'a list of checks'],
+};
+
 /** Problems in a code-grade.json, as sentences. An empty list means it's fine. */
 export function customProblems(custom) {
+  if (!isObject(custom)) return ['it must be a set of settings in { }'];
+  const shape = Object.entries(custom).flatMap(([key, value]) => {
+    if (!Object.hasOwn(SETTINGS, key)) return [`unknown setting "${key}" (use ${Object.keys(SETTINGS).join(', ')})`];
+    const [fits, means] = SETTINGS[key];
+    return fits(value) ? [] : [`${key} must be ${means}`];
+  });
+  return shape.length ? shape : [...nameProblems(custom), ...(custom.checks ?? []).flatMap(ownCheckProblems)];
+}
+
+const KNOWN = new Set(CHECKS.map((c) => c.id));
+
+function nameProblems({ kinds = [], stakes, skip = {}, weights = {} }) {
+  return [
+    ...kinds.filter((k) => !Object.hasOwn(KINDS, k)).map((k) => `unknown kind "${k}" (use ${Object.keys(KINDS).join(', ')})`),
+    ...(stakes === undefined || Object.hasOwn(STAKES, stakes) ? [] : [`unknown stakes "${stakes}" (use ${Object.keys(STAKES).join(', ')})`]),
+    ...Object.keys({ ...skip, ...weights })
+      .filter((id) => !KNOWN.has(id))
+      .map((id) => `no check called "${id}"`),
+    ...Object.entries(skip)
+      .filter(([, why]) => typeof why !== 'string' || !why.trim())
+      .map(([id]) => `skip: say why "${id}" is skipped`),
+    ...Object.entries(weights)
+      .filter(([, w]) => !WEIGHTS.includes(w))
+      .map(([id]) => `weights: "${id}" must be 1, 2 or 5`),
+  ];
+}
+
+function ownCheckProblems({ id, ask, fail, area = 'works', weight = 2 }) {
   const out = [];
-  const ids = new Set(CHECKS.map((c) => c.id));
-  for (const key of Object.keys(custom)) {
-    if (!['kinds', 'stakes', 'ignore', 'skip', 'weights', 'checks'].includes(key)) out.push(`unknown setting "${key}"`);
-  }
-  for (const k of custom.kinds ?? []) if (!(k in KINDS)) out.push(`unknown kind "${k}" (use ${Object.keys(KINDS).join(', ')})`);
-  if (custom.stakes && !(custom.stakes in STAKES)) out.push(`unknown stakes "${custom.stakes}" (use ${Object.keys(STAKES).join(', ')})`);
-  if (custom.ignore && !(Array.isArray(custom.ignore) && custom.ignore.every((f) => typeof f === 'string'))) out.push('ignore must be a list of folders');
-  for (const [id, why] of Object.entries(custom.skip ?? {})) {
-    if (!ids.has(id)) out.push(`skip: no check called "${id}"`);
-    if (typeof why !== 'string' || !why.trim()) out.push(`skip: say why "${id}" is skipped`);
-  }
-  for (const [id, w] of Object.entries(custom.weights ?? {})) {
-    if (!ids.has(id)) out.push(`weights: no check called "${id}"`);
-    if (!WEIGHTS.includes(w)) out.push(`weights: "${id}" must be 1, 2 or 5`);
-  }
-  for (const c of custom.checks ?? []) {
-    if (!/^[a-z][a-z0-9-]*$/.test(c.id ?? '')) out.push(`checks: "${c.id}" isn't a valid id (use lowercase words joined by -)`);
-    else if (ids.has(c.id)) out.push(`checks: "${c.id}" is already in the rubric`);
-    if (!c.ask || !c.fail) out.push(`checks: "${c.id}" needs both "ask" and "fail"`);
-    if (c.area && !(c.area in AREAS)) out.push(`checks: "${c.id}" has an unknown area "${c.area}"`);
-  }
-  return out;
+  if (!/^[a-z][a-z0-9-]*$/.test(id ?? '')) out.push(`"${id}" isn't a valid id (use lowercase words joined by -)`);
+  if (KNOWN.has(id)) out.push(`"${id}" is already in the rubric`);
+  if (typeof ask !== 'string' || typeof fail !== 'string' || !ask || !fail) out.push(`"${id}" needs both "ask" and "fail"`);
+  if (!Object.hasOwn(AREAS, area)) out.push(`"${id}" has an unknown area "${area}" (use ${Object.keys(AREAS).join(', ')})`);
+  if (!WEIGHTS.includes(weight)) out.push(`"${id}" must have a weight of 1, 2 or 5`);
+  return out.map((problem) => `checks: ${problem}`);
 }

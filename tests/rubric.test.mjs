@@ -41,28 +41,33 @@ test('a project can skip, reweight and add checks', () => {
   assert.ok(ids(checks).includes('house-style'));
 });
 
-test('mistakes in code-grade.json are named', () => {
-  const problems = customProblems({
-    kind: 'cli',
-    kinds: ['app'],
+test('mistakes in code-grade.json are named, whatever shape they take', () => {
+  const says = (custom) => customProblems(custom).join('\n');
+  assert.match(says(null), /a set of settings/);
+  assert.match(
+    says({ kind: 'cli', checks: {}, weights: [], ignore: 'old' }),
+    /unknown setting "kind"[\s\S]*checks must be a list[\s\S]*weights must be[\s\S]*ignore must be a list/,
+  );
+  const problems = says({
+    kinds: ['app', 'toString'],
     stakes: 'high',
     skip: { nope: 'x', ci: '' },
     weights: { ci: 4 },
-    checks: [{ id: 'Bad Id' }, { id: 'ci', ask: 'a', fail: 'b' }],
+    checks: [{ id: 'Bad Id' }, { id: 'ci', ask: 'a', fail: 'b' }, { id: 'mine', ask: 'a', fail: 'b', weight: '5', area: 'x' }],
   });
   for (const part of [
-    'unknown setting "kind"',
     'unknown kind "app"',
+    'unknown kind "toString"',
     'unknown stakes "high"',
     'no check called "nope"',
     'say why "ci"',
     '"ci" must be 1, 2 or 5',
     '"Bad Id" isn\'t a valid id',
+    '"Bad Id" needs both "ask" and "fail"',
     '"ci" is already in the rubric',
+    '"mine" must have a weight of 1, 2 or 5',
+    '"mine" has an unknown area "x"',
   ]) {
-    assert.ok(
-      problems.some((p) => p.includes(part)),
-      part,
-    );
+    assert.ok(problems.includes(part), part);
   }
 });

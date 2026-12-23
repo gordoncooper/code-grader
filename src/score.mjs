@@ -3,8 +3,10 @@
 //   check-id  pass|part|fail|na|skip  file:line, file:line  |  what's wrong  |  how to fix it
 //   check-id  pass  file  |  what was done to check it, and what came out
 //
+// The bars that split a line have a space on each side, so `a || b` can be quoted.
+//
 // Two lines for the same check mean two problems, and the worse answer counts.
-import { AREAS, STAKES, checksFor } from './rubric.mjs';
+import { AREAS, KINDS, STAKES, checksFor } from './rubric.mjs';
 
 const RANK = { fail: 4, part: 3, pass: 2, skip: 1, na: 0 };
 const LINE = /^[\s>*-]*[`*]*([a-z][a-z0-9-]*)[`*:]*\s+(pass|part|fail|na|n\/a|skip)\b[`*]*\s*(.*)$/i;
@@ -15,21 +17,31 @@ const NEEDED = 0.75; // the share of points that must be answered before a lette
 export function parseAnswers(text) {
   const head = {};
   const answers = [];
-  for (const raw of text.split('\n')) {
-    const h = /^\s*(repo|kinds?|stakes|scope)\s*:\s*(.+?)\s*$/i.exec(raw);
+  for (const raw of text.split(/\r?\n/)) {
+    const h = /^\s*(repo|kinds?|stakes)\s*:\s*(.+?)\s*$/i.exec(raw);
     if (h) {
       head[h[1].toLowerCase().replace('kinds', 'kind')] = h[2];
       continue;
     }
     const m = LINE.exec(raw);
     if (!m) continue;
-    const [where = '', problem = '', fix = ''] = m[3].split('|').map((s) => s.trim());
+    const [where = '', problem = '', ...rest] = m[3].split(/(?:^|\s)\|(?=\s|$)/).map((s) => s.trim());
+    const fix = rest.join(' | ');
     const places = where.split(/[,\s]+/).filter(Boolean);
     const cited = places.filter((p) => PLACE.test(p)).map((p) => p.replace(/`/g, '').replace(/^\.\/(?=.)/, ''));
     const prose = cited.length === 0 && where && where !== '-' ? where : '';
     answers.push({ id: m[1].toLowerCase(), verdict: m[2].toLowerCase().replace('n/a', 'na'), where: cited, problem: problem || prose, fix });
   }
   return { head, answers };
+}
+
+/** Kinds and stakes as an answer sheet names them, or a sentence saying what's wrong with them. */
+export function settingsIn(head) {
+  const kinds = head.kind?.split(/[,\s+]+/).filter((k) => k && k !== 'none');
+  const badKind = kinds?.find((k) => !Object.hasOwn(KINDS, k));
+  if (badKind) return { problem: `"${badKind}" isn't one of the kinds: ${Object.keys(KINDS).join(', ')}.` };
+  if (head.stakes && !Object.hasOwn(STAKES, head.stakes)) return { problem: `"${head.stakes}" isn't one of the stakes: ${Object.keys(STAKES).join(', ')}.` };
+  return { kinds, stakes: head.stakes };
 }
 
 export function parsePlace(place) {
@@ -161,5 +173,3 @@ function fixFirst(counted, stakes) {
     return { id: r.id, then: { score, letter: blocked ? 'F' : letterFor(score) } };
   });
 }
-
-export const describeStakes = (stakes) => STAKES[stakes] ?? '';

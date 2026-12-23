@@ -20,6 +20,12 @@ test('CI counts when tests run on every change, directly or through a script', (
   assert.equal(fact(ci('pytest -q'), 'ci'), 'pass');
   assert.equal(fact(ci('echo hi'), 'ci'), 'part');
   assert.equal(fact(ci('pytest', 'on:\n  schedule:\n    - cron: "0 0 * * *"'), 'ci'), 'part');
+  assert.equal(fact(ci('pytest', 'on:\n  push:\n    tags: ["v*"]'), 'ci'), 'part', 'only on tags');
+  assert.equal(fact(ci('pytest', 'on:\n  push:\n    branches: [main]\n    tags: ["v*"]'), 'ci'), 'pass');
+  assert.equal(fact(ci('echo hi # pytest'), 'ci'), 'part', 'a comment runs nothing');
+  assert.equal(fact(ci('pip install pytest'), 'ci'), 'part', 'neither does installing it');
+  assert.equal(fact(ci('pip install pytest && pytest'), 'ci'), 'pass');
+  assert.equal(fact({ '.gitlab-ci.yml': 'test:\n  script: pytest\n' }, 'ci'), 'pass');
   assert.equal(fact({ ...ci('./scripts/check.sh'), 'scripts/check.sh': 'go test ./...\n' }, 'ci'), 'pass');
   assert.equal(fact({ ...ci('npm run all'), 'package.json': '{"scripts": {"all": "npm run unit", "unit": "vitest run"}}' }, 'ci'), 'pass');
 });
@@ -38,8 +44,19 @@ test('style, size, copies and license are settled from the files', () => {
   assert.equal(fact({}, 'one-style'), 'fail');
   assert.equal(fact({ '.prettierrc': '{}' }, 'one-style'), 'part');
   assert.equal(fact({ '.pre-commit-config.yaml': 'repos:\n - id: ruff\n' }, 'one-style'), 'pass');
-  assert.equal(fact({ 'src/app.py': `def f():\n${lines(61, (i) => `    v${i} = ${i}`)}\n` }, 'small-units'), 'fail');
-  assert.equal(fact({ 'src/app.py': lines(30), 'src/b.py': lines(30) }, 'one-home'), 'fail');
+  const units = (big, small, body) =>
+    fact({ 'src/app.py': `${lines(big, (i) => `def big${i}():\n${body}`)}\n${lines(small, (i) => `def f${i}():\n    pass`)}\n` }, 'small-units');
+  const long = (n) => lines(n, (i) => `    v${i} = ${i}`);
+  const branchy = (n) => lines(n, (i) => `    if a${i}: b${i}()`);
+  assert.deepEqual([units(1, 0, long(59)), units(1, 0, long(60))], ['pass', 'fail'], '60 lines, the def included, is the limit');
+  assert.deepEqual([units(1, 0, branchy(15)), units(1, 0, branchy(16))], ['pass', 'fail'], '15 branches is the limit');
+  assert.deepEqual([units(1, 39, long(80)), units(1, 19, long(80)), units(3, 17, long(80))], ['pass', 'part', 'fail'], 'by share: 3% and 10%');
+  const copied = (n) =>
+    fact(
+      { 'src/app.py': lines(200, (i) => `a${i} = ${i}`), 'src/b.py': `${lines(n, (i) => `a${i} = ${i}`)}\n${lines(200 - n, (i) => `b${i} = ${i}`)}` },
+      'one-home',
+    );
+  assert.deepEqual([copied(8), copied(10), copied(20), copied(24)], ['pass', 'part', 'part', 'fail'], 'by share: 4% and 10%');
   assert.equal(fact({ LICENSE: 'MIT' }, 'license'), 'pass');
 });
 
@@ -53,6 +70,7 @@ test('leads point at lines, and leave placeholders, comments and tests alone', (
     leads.secrets.shown.map((l) => l.where),
     ['src/app.py:1'],
   );
+  assert.equal(leads.secrets.shown[0].line, 'API_KEY = "…"', 'a lead never repeats the secret');
   assert.deepEqual(
     leads['errors-surface'].shown.map((l) => l.where),
     ['src/app.py:6'],
@@ -92,5 +110,12 @@ test('a grader is sent to the big, shared files first, and never to generated on
     { ignore: ['old/'] },
   );
   assert.deepEqual([left.read.map((f) => f.path), left.leads], [['src/a.js'], {}]);
+  assert.deepEqual(left.generated, ['src/c.js']);
+  const told = project({ 'src/users.py': '"""Users who don\'t edit their profile."""\neval(x)\n' });
+  assert.deepEqual(
+    told.read.map((f) => f.path),
+    ['src/users.py'],
+    'words in a comment do not make a file generated',
+  );
   assert.ok(!worthReading('web/node_modules/x/index.js') && !worthReading('api_pb2.py') && worthReading('src/builder.py'));
 });

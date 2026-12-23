@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checksFor } from '../src/rubric.mjs';
-import { excerpt, grade, letterFor, parseAnswers, sheetProblems } from '../src/score.mjs';
+import { excerpt, grade, letterFor, parseAnswers, settingsIn, sheetProblems } from '../src/score.mjs';
 import { report } from '../src/render.mjs';
 
 const all = (verdict, changes = {}) => checksFor().map(({ id }) => ({ id, verdict: changes[id] ?? verdict, where: ['a.py:1'], problem: 'p', fix: 'f' }));
@@ -26,6 +26,14 @@ this line fails to be an answer`);
       ['secrets', 'pass', 'src/', 'searched'],
     ],
   );
+});
+
+test('an answer survives Windows line endings, bars in code, and a sheet names its own settings', () => {
+  const { head, answers } = parseAnswers('kind: cli\r\nstakes: critical\r\nbad-input fail a.js:1 | `a || b` hides 0 | Use a ?? b | or test for null\r\n');
+  assert.deepEqual([answers[0].problem, answers[0].fix], ['`a || b` hides 0', 'Use a ?? b | or test for null']);
+  assert.deepEqual(settingsIn(head), { kinds: ['cli'], stakes: 'critical' });
+  assert.match(settingsIn({ kind: 'app' }).problem, /"app" isn't one of the kinds/);
+  assert.deepEqual(settingsIn({ kind: 'none' }).kinds, []);
 });
 
 test('the score is points earned out of points that apply', () => {
@@ -56,8 +64,15 @@ test('critical stakes give nothing for "part", and want every blocker answered',
 });
 
 test('there is no letter until three quarters of the points are answered', () => {
-  const g = grade({ answers: all('pass').slice(0, 10) });
-  assert.deepEqual([g.letter, g.complete], [null, false]);
+  const answered = (share) => {
+    const total = checksFor().reduce((n, c) => n + c.weight, 0);
+    let points = 0;
+    const some = checksFor().filter((c) => (points + c.weight <= total * share ? (points += c.weight) : false));
+    return grade({ answers: some.map(({ id }) => ({ id, verdict: 'pass', where: [], problem: '', fix: '' })) });
+  };
+  const [short, enough] = [answered(0.74), answered(0.77)];
+  assert.ok(short.answered >= 70 && enough.answered <= 78, `${short.answered}, ${enough.answered}`);
+  assert.deepEqual([short.letter, enough.letter], [null, 'A']);
 });
 
 test('the worse of two answers counts, and both problems are kept', () => {
@@ -120,6 +135,11 @@ test('the report leads with the grade, shows the cited code, and admits a change
   assert.match(text, /^# Code grade: me\/app\n\n\*\*A\*\* · 9\d\/100/);
   assert.match(text, /1\. ❌ \*\*main-paths\*\* → A \(100\)\n {3}p \(`a\.py:1`\)\n\n {3}```\n {3}x = 1\n {3}```\n {3}\*\*Fix:\*\* f/);
   assert.match(text, /Changed rubric: this project skips races/);
+});
+
+test('a report never prints the secret it is about', () => {
+  const text = report(graded({ secrets: 'fail' }), { codeAt: () => 'KEY = "sk-8fJ2kd93jfKq"' });
+  assert.ok(text.includes('KEY = "…"') && !text.includes('8fJ2'));
 });
 
 test('an excerpt is at most five lines, without the indent they share', () => {

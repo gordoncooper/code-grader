@@ -10,7 +10,7 @@ const TEST_PATH =
 const ASIDE = /(^|\/)(examples?|samples?|docs?|benchmarks?|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$/;
 const SOURCE_LANGS_WITHOUT_FUNCTIONS = new Set(['SQL', 'Shell']);
 
-export const worthReading = (path) => !IGNORED.test(`/${path}`.slice(1)) && !GENERATED.test(path);
+export const worthReading = (path) => !IGNORED.test(path) && !GENERATED.test(path);
 
 export const isSource = (path) => worthReading(path) && !TEST_PATH.test(path) && !ASIDE.test(path);
 
@@ -70,7 +70,7 @@ function unitSizes(source) {
     .filter((f) => !SOURCE_LANGS_WITHOUT_FUNCTIONS.has(f.lang.name))
     .flatMap((f) => functionsIn(f.bare, f.lang).map((u) => ({ ...u, path: f.path })));
   const big = units.filter((u) => u.lines > LONG || u.branches > BRANCHY).sort((a, b) => b.lines + 3 * b.branches - a.lines - 3 * a.branches);
-  if (!units.length) return { units, big, result: verdict('na', 'No functions found to measure') };
+  if (!units.length) return verdict('na', 'No functions found to measure');
   const share = pct(big.length, units.length);
   const worst = big
     .slice(0, 3)
@@ -79,15 +79,11 @@ function unitSizes(source) {
   const note = big.length
     ? `${big.length} of ${count(units.length, 'function')} too big (${share}%): ${worst}`
     : `None of ${count(units.length, 'function')} is too big`;
-  return {
-    units,
-    big,
-    result: verdict(
-      share > 10 ? 'fail' : share > 3 ? 'part' : 'pass',
-      note,
-      big.slice(0, 3).map((u) => `${u.path}:${u.start}-${u.end}`),
-    ),
-  };
+  return verdict(
+    share > 10 ? 'fail' : share > 3 ? 'part' : 'pass',
+    note,
+    big.slice(0, 3).map((u) => `${u.path}:${u.start}-${u.end}`),
+  );
 }
 
 function duplication(source) {
@@ -104,7 +100,24 @@ const CI_FILE =
   /^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^\.circleci\/config\.yml$|^azure-pipelines\.yml$|^Jenkinsfile$|^\.travis\.yml$|^bitbucket-pipelines\.yml$/;
 const RUNS_TESTS =
   /\b(pytest|tox|nox|unittest|jest|vitest|mocha|ctest|rspec|phpunit)\b|\b(cargo|cross|go|dotnet|mix|flutter|swift|bun|deno|zig|sbt|gradlew?|mvnw?|make|just|npm|pnpm|yarn|composer|command:)( run)?(\s+-\S+)* +(\S+ )?(test|verify|check)\b|\brake\b|node --test|playwright test/;
-const ON_CHANGE = /\bpull_request\b|\bmerge_request|\bon:\s*(\[?\s*push|push)|^\s+push:/m;
+const INSTALLS = /\b(pipx?|uv|npm|pnpm|yarn|bun|apt(-get)?|brew|gem|cargo|go) (\S+ )?(install|add|i|sync)\b/;
+
+/** The lines of a CI file that do something: no comments, and nothing that only installs a tool. */
+const workLines = (text) =>
+  text
+    .split('\n')
+    .map((l) => l.replace(/(^|\s)#.*$/, ''))
+    .filter((l) => l.trim());
+const runsTests = (text) => workLines(text).some((l) => l.split(/&&|;/).some((part) => RUNS_TESTS.test(part) && !INSTALLS.test(part)));
+
+/** Whether a GitHub workflow runs on pull requests or on pushes to branches, not only on tags or a schedule. */
+function onEveryChange(text) {
+  const clean = workLines(text).join('\n');
+  if (/\bpull_request\b/.test(clean)) return true;
+  const push = /^( *)push:\s*\n((?:\1 +.*\n?)*)/m.exec(clean);
+  if (push) return !/\btags\b/.test(push[2]) || /\bbranches\b/.test(push[2]);
+  return /^on:.*\bpush\b/m.test(clean) || /^ +push:?\s*$|^ *- push\s*$/m.test(clean);
+}
 
 /** The commands behind the npm scripts that `text` runs, following scripts that run scripts. */
 function npmCommands(text, files) {
@@ -149,9 +162,9 @@ function ciFiles(files) {
 function continuousTests(files) {
   const ci = ciFiles(files);
   if (!ci.length) return verdict('fail', 'No CI configuration found');
-  const testing = ci.filter((f) => RUNS_TESTS.test(f.runs));
+  const testing = ci.filter((f) => runsTests(f.runs));
   if (!testing.length) return verdict('part', 'CI runs, but no test command was found in it', [ci[0].path]);
-  const onChange = testing.find((f) => !f.path.startsWith('.github/') || ON_CHANGE.test(f.text));
+  const onChange = testing.find((f) => !f.path.startsWith('.github/') || onEveryChange(f.text));
   return onChange
     ? verdict('pass', 'CI runs tests on every change', [onChange.path])
     : verdict('part', 'CI runs tests, but not on every change', [testing[0].path]);
@@ -221,7 +234,7 @@ function styleKept(files) {
         /\[tool\.(ruff|black)|flake8|"(prettier|eslint|@biomejs\/biome)"/.test(f.text ?? ''),
     );
   const hooks = files.filter((f) => /(^|\/)(\.pre-commit-config\.yaml|\.husky\/[^/]+)$/.test(f.path)).map((f) => ({ path: f.path, runs: f.text ?? '' }));
-  const auto = [...ciFiles(files), ...hooks].find((f) => STYLE_COMMAND.test(f.runs));
+  const auto = [...ciFiles(files), ...hooks].find((f) => workLines(f.runs).some((l) => STYLE_COMMAND.test(l) && !INSTALLS.test(l)));
   if (auto) return verdict('pass', 'A formatter or linter runs automatically', [auto.path]);
   const inBuild = files.find((f) => /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/.test(f.path) && /spotless|checkstyle|ktlint|detekt/.test(f.text ?? ''));
   if (inBuild && ciFiles(files).some((f) => /\b(mvnw?|gradlew?)\b/.test(f.runs)))
@@ -333,6 +346,9 @@ const LEADS = [
   ['data-checked', /\bdropna\(|errors\s*=\s*["'](coerce|ignore)["']|\bfillna\(/, 'bad data dropped or replaced'],
 ];
 
+/** A line without the values in it: enough to find a secret again, not enough to leak it. */
+export const hideSecrets = (text) => text.replace(/(["'`])[^"'`\n]{6,}\1/g, '$1…$1').replace(/\b(AKIA|gh[pousr]_|sk_live_|xox[baprs]-|AIza)[\w-]+/g, '$1…');
+
 const MARKUP = /\.(html?|jsx|tsx|vue|svelte|ts|js)$/;
 const PER_CHECK = 4;
 
@@ -348,7 +364,7 @@ function placesToLook(files, code) {
     for (const f of roles[role]) {
       (f[field] ?? f.text).split('\n').forEach((line, i) => {
         if (line.length > 500 || !pattern.test(line) || unless?.test(line)) return;
-        (found[check] ??= []).push({ where: `${f.path}:${i + 1}`, means, line: line.trim().slice(0, 100) });
+        (found[check] ??= []).push({ where: `${f.path}:${i + 1}`, means, line: (check === 'secrets' ? hideSecrets(line) : line).trim().slice(0, 100) });
       });
     }
   }
@@ -457,29 +473,30 @@ function commandsFound(files) {
   return [...out].slice(0, 8);
 }
 
-const GENERATED_HEADER = /^.{0,300}(code generated|@generated|(do not|don't) edit)/is;
+const GENERATED_HEADER = /@generated|\bcode generated\b|\b(auto-?)?generated (by|from|file)\b|\bbuilt (by|from) .*\b(do not|don't) edit\b/i;
+const isGenerated = (text) => text.split('\n', 5).some((l) => /^\s*(\/\/|\/?\*|#|--|;|<!--)/.test(l) && GENERATED_HEADER.test(l));
 
 /** Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left out. */
 export function scan(all, { kinds, churn = {}, ignore = [] } = {}) {
   const files = all
     .filter((f) => !ignore.some((folder) => f.path === folder || f.path.startsWith(`${folder.replace(/\/$/, '')}/`)))
-    .map((f) => (f.text && GENERATED_HEADER.test(f.text) ? { ...f, text: null } : f));
+    .map((f) => (f.text && isGenerated(f.text) ? { ...f, text: null, generated: true } : f));
   const code = readCode(files);
   const source = code.filter((f) => f.role === 'source');
   const sum = (list) => list.reduce((n, f) => n + f.lines, 0);
   const found = kinds?.length ? kinds : guessKinds(files, code);
-  const sizes = unitSizes(source);
   const languages = {};
   for (const f of source) languages[f.lang.name] = (languages[f.lang.name] ?? 0) + f.lines;
   return {
     kinds: found,
+    generated: files.filter((f) => f.generated).map((f) => f.path),
     languages: Object.entries(languages)
       .sort((a, b) => b[1] - a[1])
       .map(([name, lines]) => ({ name, lines })),
     size: { files: source.length, lines: sum(source), testLines: sum(code.filter((f) => f.role === 'test')) },
     facts: {
       'has-tests': testAmount(code),
-      'small-units': sizes.result,
+      'small-units': unitSizes(source),
       'one-home': duplication(source),
       'one-style': styleKept(files),
       ci: continuousTests(files),

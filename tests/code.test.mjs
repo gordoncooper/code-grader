@@ -44,6 +44,23 @@ test('functions are found, with their names and ends, in each family of language
   assert.deepEqual(units('a.rb', 'class A\n  def go?(x)\n    x.each do |y|\n      y\n    end\n  end\nend\n'), ['go?:2-6']);
 });
 
+test('what only looks like a function is not one', () => {
+  assert.deepEqual(units('a.ts', 'interface A {\n  go(): string\n  b: string\n  c: {\n    d: 1\n  }\n}\n'), []);
+  assert.deepEqual(units('a.js', 'go(1)\nstop(2)\nif (x) {\n  y()\n}\nconst z = {\n  a: 1,\n}\n'), []);
+  assert.deepEqual(units('a.go', 'func f() {\n\ta := g(1)\n\tfor i := range h(a) {\n\t}\n}\n'), ['f:1-5']);
+  assert.deepEqual(units('a.cpp', 'A::A(int x) : b(x), c(1) {\n}\n'), ['A:1-2']);
+});
+
+test('no input makes it stall', () => {
+  const started = Date.now();
+  const fields = Array.from({ length: 400 }, (_, i) => `  field${i}: string`).join('\n');
+  units('a.ts', `interface A {\n  go(): string\n${fields}\n  nested: {\n    x: 1\n  }\n}\n`);
+  units('a.js', `const a = '${'x'.repeat(200_000)}'\nconst b = {}\n`.repeat(3));
+  units('a.js', `${'f('.repeat(20_000)}${')'.repeat(20_000)} {}\n`);
+  units('a.java', `${'a <'.repeat(20_000)} b() {}\n`);
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+});
+
 test('a long script body counts as one function', () => {
   const script = Array.from({ length: 20 }, (_, i) => `if x == ${i}:\n    y = ${i}`).join('\n');
   assert.deepEqual(units('train.py', script), ['(top-level code):1-40']);
