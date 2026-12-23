@@ -2,7 +2,7 @@
 import { h } from './dom.js';
 import { count } from './words.js';
 
-const { RUBRICS, WORDS, afterBlockers, rubricName } = codeGrader;
+const { HELD_AT, RUBRICS, WORDS, afterBlockers, rubricName } = codeGrader;
 const RUNGS = [
   { letter: 'F', from: 0, to: 60 },
   { letter: 'D', from: 60, to: 70 },
@@ -33,8 +33,12 @@ function verdictWords(g, nameOfId) {
     const share = g.parts.length > 1 ? 'three quarters of each half' : 'three quarters';
     return ['No grade yet', `It appears once ${share} is answered${g.strict ? ', and every must-pass check' : ''}. So far, ${g.answered}% is.`];
   }
-  if (!g.blockers.length) return [`${g.word}.`, `${g.score} out of 100${g.answered < 100 ? `, with ${g.answered}% answered` : ''}.`];
-  const names = g.blockers.map((id) => `"${nameOfId(id)}"`).join(' and ');
+  const named = (ids) => ids.map((id) => `"${nameOfId(id)}"`).join(' and ');
+  if (!g.blockers.length) {
+    const held = g.held?.length && g.score === HELD_AT ? ` It can't be more while ${named(g.held)} ${g.held.length > 1 ? 'fail' : 'fails'}.` : '';
+    return [`${g.word}.`, `${g.score} out of 100${g.answered < 100 ? `, with ${g.answered}% answered` : ''}.${held}`];
+  }
+  const names = named(g.blockers);
   return [`${g.word}.`, `${names} failed, and that alone makes it an F. ${afterBlockers(g, withArticle)}`];
 }
 

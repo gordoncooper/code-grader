@@ -1,6 +1,6 @@
 // The website. Everything happens in the page: files are read by the browser, and nothing is sent anywhere.
 import { say } from './dom.js';
-import { LoadProblem, readFolder, readGitHub } from './load.js';
+import { LoadProblem, readFolder, readGitHub, repoIn } from './load.js';
 import { rubricView } from './rubric.js';
 import { sheetView } from './sheet.js';
 import { startView } from './start.js';
@@ -31,7 +31,7 @@ async function load({ repo, folder }, tell, setBusy) {
     signal.throwIfAborted();
     const read = Work.fromFiles(found, chosen.byHand ? chosen.custom : undefined);
     work = read.work;
-    history.pushState(null, '', '#g=');
+    if (!repoIn(location.hash.slice(1))) history.pushState(null, '', '#g='); // going back leads to the first page, not to loading it again
     work.keep();
     show(work.repo, sheetView(work));
     const notes = [found.note, read.note].filter(Boolean).join(' ');
@@ -45,7 +45,8 @@ async function load({ repo, folder }, tell, setBusy) {
   }
 }
 
-const start = () => show('', startView(chosen, load));
+/** The first page. With a repo, it starts reading that at once. */
+const start = (repo) => show('', startView(chosen, load, repo));
 
 function showRubric(code) {
   const { custom, problem } = readRubric(code);
@@ -83,8 +84,8 @@ function route() {
   if (hash === '#compare') return show('Rubrics', tableView());
   if (hash === '#rubric') return showRubric('overall');
   if (hash.startsWith('#r=')) return showRubric(hash);
-  if (hash.startsWith('#g=') && (work || hash.length > 3)) return showSheet(hash);
-  return start();
+  if (work?.isAt(hash) || (hash.startsWith('#g=') && hash.length > 3)) return showSheet(hash);
+  return start(repoIn(hash.slice(1))); // #owner/repo
 }
 
 window.addEventListener('popstate', route);

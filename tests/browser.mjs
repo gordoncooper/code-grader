@@ -74,6 +74,8 @@ async function scanSample(page) {
 const ANSWERS = `Here is what I found:
 - \`main-paths\` fail ledger/reports.py:22 | The last day of a month is left out | Use < following
 errors-surface part ledger/book.py:20 | <img src=x onerror=alert(1)> | Escape it
+main-paths part ledger/book.py:9 | A second thing
+edge-cases note ledger/book.py:5 | A name that says little | Say more
 data-safe pass ledger/book.py | Saved twice and killed it halfway; the book was whole
 injection pass ledger/entries.py | It never builds a command or a query`;
 
@@ -102,6 +104,8 @@ test("an agent's answers are pasted in, shown with the code, and kept by the lin
   await (await unfold(page, 'main-paths')).locator('.found pre').waitFor();
   assert.equal(await page.locator('#check-errors-surface img').count(), 0, 'text from answers is never HTML');
   assert.match(await page.locator('#check-errors-surface').innerText(), /<img src=x onerror=alert\(1\)>/);
+  assert.match(await page.locator('#check-main-paths .gist').innerText(), /a month is left out\. And 1 more\.$/);
+  assert.match(await page.locator('#check-edge-cases summary').innerText(), /With 1 small thing to tidy up\.\s*Pass|Pass\s*With 1 small thing/);
   await page.waitForFunction((hash) => location.hash !== hash, before); // the answers are in the address
   await page.reload();
   await page.getByRole('heading', { name: 'someone/ledger' }).waitFor();
@@ -344,7 +348,7 @@ test('an answer given just before leaving is still there on the way back, with t
 });
 
 test("a repo's own saved answers are used, or it says why not", async () => {
-  const withSaved = async (text) => {
+  const withSaved = async (text, start = scanSample) => {
     const { page } = await open();
     await page.route('https://api.github.com/**/trees/**', (route) =>
       route.fulfill({
@@ -357,11 +361,19 @@ test("a repo's own saved answers are used, or it says why not", async () => {
     await page.route('https://raw.githubusercontent.com/**/code-grade.txt', (route) =>
       route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: text }),
     );
-    await scanSample(page);
+    await start(page);
     return page;
   };
   const good = await withSaved(ANSWERS);
-  await good.locator('#check-main-paths .found').waitFor({ state: 'attached' });
+  await good.locator('#check-main-paths .found').first().waitFor({ state: 'attached' });
+  await good.waitForURL('**/#someone/ledger'); // short, because the repo keeps the answers
+  await answer(good, 'races', 'Pass');
+  await good.waitForFunction(() => location.hash.length > 500);
+  const short = await withSaved(ANSWERS, (page) => page.goto(`${base}#someone/ledger`));
+  await short.locator('#check-main-paths .found').first().waitFor({ state: 'attached' });
+  await short.goto(`${base}#compare`);
+  await short.goBack();
+  await short.getByRole('heading', { name: 'someone/ledger' }).waitFor();
   const bad = await withSaved(`rubric: safety\n${ANSWERS}`);
   await bad.getByText('Its saved answers weren\'t used: there is no rubric called "safety"').waitFor();
   const old = await withSaved(ANSWERS.replace('reports.py:22', 'reports.py:900'));
@@ -369,7 +381,7 @@ test("a repo's own saved answers are used, or it says why not", async () => {
   const earlier = await withSaved(`repo: someone/ledger @ ${'1'.repeat(10)}\n${ANSWERS}`);
   await earlier.getByText('Some answers are about commit 1111111111. The code here is from aaaaaaaaaa').waitFor();
   assert.equal(await earlier.locator('#check-main-paths .found pre').count(), 0, 'lines from another commit are not quoted');
-  assert.match(await earlier.locator('#check-main-paths .found a').getAttribute('href'), /blob\/1111111111\//);
+  assert.match(await earlier.locator('#check-main-paths .found a').first().getAttribute('href'), /blob\/1111111111\//);
   await paste(earlier, `repo: someone/ledger @ ${'a'.repeat(10)}\nmain-paths part ledger/reports.py:22 | Still out by a day | Use <`);
   await earlier.locator('#check-main-paths .found pre').waitFor({ state: 'attached' });
   assert.ok(await earlier.getByText('Some answers are about commit 1111111111').isVisible(), 'the other answers are still old');

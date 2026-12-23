@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
+import { inflateRawSync } from 'node:zlib';
 import { checksFor, rubricCode } from '../src/rubrics.mjs';
 import { repoName } from '../src/cli.mjs';
 
@@ -74,6 +75,18 @@ test('score grades the answers, quotes the code and exits 0', () => {
   assert.equal(JSON.parse(p.run('score', p.sheet, '--json').out).answered, 100);
 });
 
+test('score can write a page that opens the filled-in sheet', () => {
+  const p = project();
+  const { code } = p.run('score', p.sheet, '--page', `${p.folder}-sheet/grade.html`);
+  assert.equal(code, 0);
+  const html = readFileSync(`${p.folder}-sheet/grade.html`, 'utf8');
+  assert.match(html, /<h1>Is this good code\? Partly\. C, 79 out of 100\.<\/h1>/);
+  const packed = /href="https:\/\/gordoncooper\.github\.io\/code-grader\/#g=([\w-]+)"/.exec(html)[1];
+  const sheet = JSON.parse(inflateRawSync(Buffer.from(packed, 'base64url')));
+  assert.deepEqual([sheet.repo, sheet.sha, sheet.kinds], ['me/app', p.first, []]);
+  assert.equal(sheet.answers.find((a) => a.id === 'main-paths').problem, 'It tests nothing');
+});
+
 test('score exits 2 and lists what to fix, and never saves a sheet like that over a good one', () => {
   const p = project();
   assert.equal(p.run('score', p.sheet, '--save').code, 0);
@@ -109,7 +122,7 @@ test("a shared rubric works from its link, from the sheet and from a file, and r
   assert.ok(out.startsWith('# Would we ship this?') && out.includes(`\nrubric: ${code}\n`));
   assert.ok(out.includes('**secrets**') && out.includes('**ours**') && !out.includes('**access**') && !out.includes('huge.py'));
   writeFileSync(p.sheet, `repo: me/app @ ${p.first}\nrubric: ${code}\nkind: none\n${answersFor({ custom: mine })}\n`);
-  assert.match(p.run('score', p.sheet).out, /^# Would we ship this\? Mostly\.[\s\S]*skips access; adds ours/);
+  assert.match(p.run('score', p.sheet).out, /^# Would we ship this\? Partly\.[\s\S]*skips access; adds ours/);
   p.write('mine.json', JSON.stringify(mine));
   assert.equal(p.run('scan', '--rubric', 'mine.json').out.split('\n')[0], out.split('\n')[0]);
   p.write('mine.json', '{"rubrik": "quick"}');
@@ -128,8 +141,8 @@ test('check is a gate: it fails below the grade, and when there is nothing to gr
   assert.deepEqual([p.run('check').code, p.run('check', '--min', 'D').code], [0, 1]);
   assert.match(p.run('check').out, /only the scanner's facts were checked[\s\S]*\*\*one-style\*\* \(fail\)/);
   p.run('score', p.sheet, '--save');
-  assert.equal(JSON.parse(p.run('score', p.sheet, '--json').out).letter, 'B');
-  const codes = ['C', 'B', 'A'].map((min) => p.run('check', '--min', min).code);
+  assert.equal(JSON.parse(p.run('score', p.sheet, '--json').out).letter, 'C');
+  const codes = ['D', 'C', 'B'].map((min) => p.run('check', '--min', min).code);
   assert.deepEqual(codes, [0, 0, 1], 'an equal grade is enough');
   assert.equal(p.run('check', '--min', 'Z').code, 2);
   writeFileSync(join(p.folder, 'code-grade.txt'), readFileSync(p.sheet, 'utf8').replace(/ @ \w+/, ''));
@@ -203,7 +216,7 @@ test('in GitHub Actions, the report also goes on the page of the run', () => {
     env: { ...process.env, GITHUB_STEP_SUMMARY: page },
   });
   assert.equal(r.status, 1);
-  assert.match(readFileSync(page, 'utf8'), /# Is this good code\? Mostly\.\n\n\*\*B\*\* .* me\/app[\s\S]*The grade is B, below A/);
+  assert.match(readFileSync(page, 'utf8'), /# Is this good code\? Partly\.\n\n\*\*C\*\* .* me\/app[\s\S]*The grade is C, below A/);
 });
 
 test('--since grades what this branch did, not what landed on the other one', () => {
@@ -391,7 +404,7 @@ test('mistakes get one plain sentence and exit 2', () => {
     [['score'], /Which file has the answers/],
     [['score', 'gone.txt'], /There is no file called gone\.txt/],
     [['score', '.'], /\. is a folder\. Which file has the answers/],
-    [['score', 'app.py', '--min', 'A'], /score has no option --min\. It has --json, --save, --rubric, --strict, --kind/],
+    [['score', 'app.py', '--min', 'A'], /score has no option --min\. It has --json, --save, --page, --rubric, --strict, --kind/],
     [['check', '--since', 'main'], /check has no option --since/],
     [['rubric', '--json'], /rubric has no option --json\. It takes none/],
     [['rubric', 'safety'], /There is no rubric called "safety"/i],

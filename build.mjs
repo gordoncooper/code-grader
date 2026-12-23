@@ -5,7 +5,27 @@ import { AREAS, CHECKS, KINDS } from './src/checks.mjs';
 import { RUBRICS, VERSION, picksOf } from './src/rubrics.mjs';
 import { handbook, pageOf } from './src/render.mjs';
 
-const MODULES = ['checks', 'rubrics', 'code', 'secrets', 'shape', 'drift', 'suggest', 'scan', 'score', 'render', 'cli'];
+const MODULES = [
+  'checks',
+  'rubrics',
+  'code',
+  'secrets',
+  'shape',
+  'drift',
+  'suggest',
+  'files',
+  'ci',
+  'facts',
+  'leads',
+  'scan',
+  'score',
+  'render',
+  'link',
+  'mistakes',
+  'swapper',
+  'trial',
+  'cli',
+];
 const API = [
   'VERSION',
   'AREAS',
@@ -13,9 +33,11 @@ const API = [
   'RUBRICS',
   'WORDS',
   'WEIGHTS',
+  'HELD_AT',
   'CHECKS',
   'checksFor',
   'customProblems',
+  'isGentle',
   'picksOf',
   'questionOf',
   'readRubric',
@@ -44,6 +66,8 @@ const API = [
   'hideSecrets',
   'handbook',
   'SITE',
+  'linkTo',
+  'through',
 ];
 
 const at = (p) => new URL(p, import.meta.url);

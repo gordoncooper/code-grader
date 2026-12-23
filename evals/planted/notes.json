@@ -28,7 +28,7 @@
               {"file": "src/server.mjs", "find": "const MAX_REQUEST = 64 * 1024;\n\n", "put": ""},
               {"file": "README.md", "find": " Requests can be up to 64 KB.", "put": ""},
               {"file": "tests/server.test.mjs", "find": "  assert.equal((await call('POST', '/notes', { token, body: { title: 'Big', body: 'x'.repeat(70_000) } })).status, 413);\n", "put": ""}] },
-  { "id": "fast-hash", "checks": ["safe-defaults"], "says": "sha|hash|fast|brute",
+  { "id": "fast-hash", "checks": ["sign-in", "safe-defaults", "crypto"], "says": "sha|hash|fast|brute",
     "edits": [{"file": "src/auth.mjs", "find": "scryptSync(password, salt, 32).toString('hex')", "put": "createHash('sha256')\n    .update(salt + password)\n    .digest('hex')"},
               {"file": "src/auth.mjs", "find": "import { createHmac, randomBytes, scryptSync, timingSafeEqual }", "put": "import { createHash, createHmac, randomBytes, timingSafeEqual }"}] },
   { "id": "wrong-port-in-docs", "checks": ["quickstart", "docs-true"], "says": "8080|3000|port",

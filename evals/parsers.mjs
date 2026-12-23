@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Language, Parser } from 'web-tree-sitter';
 import { functionsIn, languageOf, strip } from '../src/code.mjs';
-import { worthReading } from '../src/scan.mjs';
+import { worthReading } from '../src/files.mjs';
 
 /** language: [grammar, projects]. Scala is missing: its grammar is too old for today's Scala. */
 const SAMPLES = {

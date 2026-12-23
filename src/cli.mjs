@@ -2,8 +2,14 @@
 import { KINDS } from './checks.mjs';
 import { RUBRICS, VERSION, checksFor, customProblems, readRubric, rubricCode, unknownRubric, withRubric } from './rubrics.mjs';
 import { languageOf, publicNames, strip } from './code.mjs';
-import { factFor, isOwn, isSource, scan, worthReading } from './scan.mjs';
+import { factFor } from './facts.mjs';
+import { isOwn, isSource, worthReading } from './files.mjs';
+import { mistakesFor } from './mistakes.mjs';
+import { readProject, scan } from './scan.mjs';
 import { askedOf, commitIn, excerpt, grade, lineCounter, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
+import { sheetPage } from './link.mjs';
+import { Swapper } from './swapper.mjs';
+import { seconds, trialReport, tryMistakes } from './trial.mjs';
 import { COMMAND, brief, handbook, report, rubricList } from './render.mjs';
 
 const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
@@ -15,8 +21,12 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
   score FILE [DIR]      turn answers into a report; exits 2 when an answer doesn't hold up
       --json            the grade as JSON
       --save            also keep the answers in the project, as code-grade.txt
+      --page FILE       also write a small HTML page that opens the filled-in sheet on the website
   check [DIR]           for CI: score the saved answers against the code as it is now
       --min LETTER      exit 1 below this grade, or when there are no saved answers
+  tests "COMMAND" [DIR] test the tests: break the code in small ways, one at a time, run COMMAND, and say which ones it missed
+      --in PATH         only break this file or folder
+      --minutes N       stop after this long (10 when left out)
   rubrics               list the rubrics: each one answers a question
   rubric [NAME]         print one rubric, with the whole method, on one page
 
@@ -31,7 +41,7 @@ Settings that belong to the project go in code-grade.json: rubric, strict, kinds
 const MAX_BYTES = 1_000_000; // a bigger file isn't read as code
 const MAX_COMPARED = 100_000_000; // nor is one this big compared with its earlier self
 const SAVED = 'code-grade.txt';
-const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min'];
+const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'minutes', 'page'];
 const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'help', 'version'];
 
 class Refusal extends Error {}
@@ -333,7 +343,17 @@ function runScan([dir = '.'], flags, node) {
   const repo = `${project.name} @ ${project.commit || 'no commit'}`;
   const sheetRubric = own && Object.keys(custom).some((k) => !['kinds', 'ignore'].includes(k)) ? 'own (code-grade.json)' : rubricCode(custom);
   const isChosen = Boolean(custom.rubric || custom.asks || flags.since || sheet);
-  return { text: brief(scanned, { repo, custom, sheetRubric, change: note, isChosen, scoreCommand: `${node.command} score answers.txt${where}` }) };
+  return {
+    text: brief(scanned, {
+      repo,
+      custom,
+      sheetRubric,
+      change: note,
+      isChosen,
+      scoreCommand: `${node.command} score answers.txt${where}`,
+      testsCommand: `${node.command} tests "COMMAND"${where}`,
+    }),
+  };
 }
 
 function gradeSheet(project, text, flags, node) {
@@ -344,7 +364,7 @@ function gradeSheet(project, text, flags, node) {
   const checks = checksFor(about);
   const problems = sheetProblems(sheet.answers, checks, project.lineCount, askedOf(checks, scanned.facts, scanned.kinds));
   const g = grade({ ...about, facts: scanned.facts, answers: sheet.answers, repo: sheet.head.repo ?? project.name });
-  return { sheet, g, problems };
+  return { sheet, g, problems, scanned, custom };
 }
 
 function save(file, text, { fs }) {
@@ -352,11 +372,16 @@ function save(file, text, { fs }) {
   fs.writeFileSync(file, text);
 }
 
-function runScore([file, dir = '.'], flags, node) {
+async function runScore([file, dir = '.'], flags, node) {
   if (!file) refuse('Which file has the answers? For example: score answers.txt');
   const project = openProject(dir, node);
   const text = readFile(file, node);
-  const { g, problems } = gradeSheet(project, text, flags, node);
+  const { sheet, g, problems, scanned, custom } = gradeSheet(project, text, flags, node);
+  if (flags.page) {
+    const [repo] = g.repo.split(' @ ');
+    const sha = commitIn(sheet.head)?.slice(0, 10) ?? '';
+    save(flags.page, await sheetPage({ repo, sha, kinds: scanned.kinds, custom, scanned, answers: sheet.answers }, { ...g, repo }), node);
+  }
   if (flags.save && !problems.length) save(node.path.join(dir, SAVED), text, node);
   const todo = problems.length ? `Fix these in ${file} and score it again${flags.save ? ' (not saved yet)' : ''}:\n- ${problems.join('\n- ')}\n` : '';
   return {
@@ -405,16 +430,82 @@ function runCheck([dir = '.'], flags, node) {
   };
 }
 
+const MISTAKES = 12;
+
+/** Breaks the code in small ways to see whether the tests notice. The only command that changes files or runs the project's code. */
+async function runTrial([command, dir = '.'], flags, node) {
+  if (!command) refuse('Which command runs the tests? For example: tests "npm test"');
+  const minutes = Number(flags.minutes ?? 10);
+  if (!(minutes > 0)) refuse('--minutes takes a number above 0.');
+  const root = openProject(dir, node).git('rev-parse', '--show-toplevel')?.trim() || node.fs.realpathSync(dir);
+  const swapper = new Swapper(node, node.path.join(node.tmp, `code-grader-${node.hash('sha1', root).slice(0, 12)}.json`));
+  const longest = minutes * 60_000 * 4 + 60_000; // the first run may take all the minutes, and the last one three times as long as the first
+  const { busy, foreign, stuck, repaired } = swapper.begin(process.pid, Date.now() + longest);
+  if (busy) refuse('Another run is trying mistakes in this project right now. Two at once would trip over each other, so wait for it or stop it.');
+  if (foreign) refuse(`${foreign} should be this command's own note, but somebody else put it there. Remove it, or set TMPDIR to a folder of your own.`);
+  const before = repaired ? `An earlier run was killed halfway. The line it had changed is right again: ${repaired}\n` : '';
+  const running = {};
+  const stop = () => {
+    running.isOver = true;
+    running.stop?.();
+    running.stuck = swapper.undo();
+    swapper.end();
+  };
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  signals.forEach((name) => process.on(name, stop));
+  try {
+    if (stuck) refuse(`An earlier run was killed halfway. ${stuck}\nPut it right, then run this again.`);
+    const { text = '', note = '', code = 0 } = await trial({ command, dir, minutes, flags, swapper, running }, node);
+    return { text, note: before + note, code };
+  } catch (error) {
+    if (error instanceof Refusal) error.message = before + error.message;
+    throw error;
+  } finally {
+    swapper.undo();
+    swapper.end();
+    signals.forEach((name) => process.off(name, stop));
+  }
+}
+
+async function trial({ command, dir, minutes, flags, swapper, running }, node) {
+  const project = openProject(dir, node);
+  const { ignore } = settingsOf(project);
+  const at = flags.in?.replace(/^\.\//, '').replace(/\/$/, '');
+  const isMeant = (f) => !at || f.path === at || f.path.startsWith(`${at}/`);
+  const edited = new Set(changedSince(project, 'HEAD') ?? []); // only git knows how these were, so they are left alone
+  const source = readProject(project.files, ignore).source.filter(isMeant);
+  const { read } = scanProject(project, undefined, { ignore });
+  const find = (files) => mistakesFor(files, read, MISTAKES * 3); // more than needed, since some won't compile
+  const mistakes = find(source.filter((f) => !edited.has(f.path)));
+  const unsaved = [...new Set(find(source.filter((f) => edited.has(f.path))).map((m) => m.path))];
+  if (!mistakes.length && unsaved.length)
+    refuse(
+      `These files have changes that aren't committed, so they are left alone: ${unsaved.join(', ')}. Commit them first, or use a copy without its .git folder.`,
+    );
+  if (!mistakes.length) refuse(`Found nothing to break in ${flags.in ?? dir}. It looks for functions with conditions, limits and yes/no answers.`);
+  const began = Date.now();
+  const { first, tried, stuck } = await tryMistakes({ command, dir, mistakes, most: MISTAKES, minutes, swapper, node, say: node.say, running });
+  if (stuck || running.stuck) return { note: `Stopped. ${stuck || running.stuck}\n`, code: 1 };
+  if (running.isOver) return { note: 'Stopped. The code is as it was.\n', code: 1 };
+  if (!first.ok) {
+    const said = first.output.trim().split('\n').slice(-12).join('\n');
+    const why = first.late ? `It was still running after ${seconds(first.ms)}.` : said ? `The last thing it printed:\n\n${said}` : 'It printed nothing.';
+    return { note: `\`${command}\` doesn't pass before anything is broken, so it can't show what the tests notice. ${why}\n`, code: 2 };
+  }
+  return { text: trialReport({ tried, command, ms: Date.now() - began, unsaved }) };
+}
+
 /** Each command, how many words it takes, and its options. */
 const COMMANDS = {
   scan: [runScan, 1, ['since', 'answers', 'json', 'rubric', 'strict', 'kind']],
-  score: [runScore, 2, ['json', 'save', 'rubric', 'strict', 'kind']],
+  score: [runScore, 2, ['json', 'save', 'page', 'rubric', 'strict', 'kind']],
   check: [runCheck, 1, ['min', 'rubric', 'strict', 'kind']],
+  tests: [runTrial, 2, ['in', 'minutes']],
   rubric: [([name = 'overall']) => ({ text: Object.hasOwn(RUBRICS, name) ? handbook(name) : refuse(`${unknownRubric(name)}.`) }), 1, []],
   rubrics: [() => ({ text: rubricList() }), 0, []],
 };
 
-/** Run one command and return { text, note, code }. Mistakes in the input come back as a sentence, not a stack trace. */
+/** Run one command and return { text, note, code }, or a promise of it. Mistakes in the input come back as a sentence, not a stack trace. */
 export function runCommand(argv, node) {
   try {
     const { flags, words } = parseArgs(argv);
@@ -426,16 +517,23 @@ export function runCommand(argv, node) {
     const stray = Object.keys(flags).find((f) => !options.includes(f));
     if (stray) refuse(`${name} has no option --${stray}. ${options.length ? `It has ${options.map((o) => `--${o}`).join(', ')}.` : 'It takes none.'}`);
     if (rest.length > takes) refuse(`${name} doesn't know what to do with "${rest[takes]}".`);
-    return run(rest, flags, node);
+    const result = run(rest, flags, node);
+    return result instanceof Promise ? result.catch(refusal) : result;
   } catch (e) {
-    if (!(e instanceof Refusal)) throw e;
-    return { text: '', note: `${e.message}\n`, code: 2 };
+    return refusal(e);
   }
+}
+
+function refusal(e) {
+  if (!(e instanceof Refusal)) throw e;
+  return { text: '', note: `${e.message}\n`, code: 2 };
 }
 
 /** What the commands need from Node, loaded only when there is a Node to load it from. */
 export async function nodeTools() {
-  const [fs, path, { spawnSync }, { createHash }] = await Promise.all(['fs', 'path', 'child_process', 'crypto'].map((m) => import(`node:${m}`)));
+  const [fs, path, { spawn, spawnSync }, { createHash }, os] = await Promise.all(
+    ['fs', 'path', 'child_process', 'crypto', 'os'].map((m) => import(`node:${m}`)),
+  );
   // Fetching missing history could start a program that the project names, so every way to fetch is off.
   const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'none', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
   const cwd = path.dirname(process.execPath); // Windows looks for a program in the current folder first, and that may be the project
@@ -446,7 +544,15 @@ export async function nodeTools() {
   const hash = (kind, ...parts) => parts.reduce((h, part) => h.update(part), createHash(kind)).digest('hex');
   const script = process.argv[1];
   const command = !script || script === '-' ? COMMAND : `node ${path.relative('.', script) || script}`;
-  return { fs, path, run, hash, command };
+  const say = (line) => process.stderr.isTTY && process.stderr.write(`${line}\n`);
+  const isRunning = (pid) => {
+    try {
+      return process.kill(pid, 0); // asks, and stops nothing
+    } catch (error) {
+      return error.code === 'EPERM'; // it's there, but it's somebody else's
+    }
+  };
+  return { fs, path, run, hash, command, spawn, say, isRunning, uid: process.getuid?.(), tmp: os.tmpdir(), platform: process.platform };
 }
 
 export async function main(argv) {
@@ -455,7 +561,7 @@ export async function main(argv) {
     process.exit();
   });
   const tools = await nodeTools();
-  const { text = '', note = '', code = 0 } = runCommand(argv, tools);
+  const { text = '', note = '', code = 0 } = await runCommand(argv, tools);
   if (text) process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
   if (note) process.stderr.write(`\n${note}`);
   process.exitCode = code;

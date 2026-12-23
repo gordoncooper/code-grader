@@ -1,5 +1,20 @@
 # Changelog
 
+## 8.1.0
+Sharper judgment, and a command that tests the tests. Most of it comes from grading a project of 10,000 lines.
+
+**A grade can change without a change in the code.** Answers saved with 8.0 can now give a lower grade, or a higher one. If your workflow has a `min`, look at the new grade once.
+
+- **Trifles cost no points.** `note` is a new answer for what is true but too small to matter. The report lists it under "Small things". Before, a trifle cost as much as a real bug, and big projects had the most of them. A wrong result without a warning, lost data and a hole in security can't be a note.
+- **A failed check of 5 points holds the grade at a C.** A program whose main job gave a wrong result could still average a B. The `learning` rubric doesn't do this.
+- **Test your tests:** `tests "npm test"` puts up to 12 small mistakes into the code, one at a time, runs the tests, and lists the ones that got past. It works in any language whose functions the scanner can read. It leaves files alone that have changes you haven't committed, puts each line back when it's done or stopped, and after a hard kill the next run does that first.
+- **27 of the 91 checks are sharper.** 19 say how to find out where they said nothing before, and several have a number for where a fail starts.
+- **The rubrics ask for more where it matters.** Broken sign-in fails the whole grade in `overall`, `launch` and `ai-built`. `overall`, `adopt` and `ai-built` ask whether speed holds up as the work grows, and `launch` and `ai-built` whether things can overlap. The README's first steps count less in `overall` and `quick`: they don't decide whether the code is good. In `adopt` they still do.
+- **Graders get better instructions:** what to try for each kind of project, which files to read first from more parts of it, and a rule that an experiment only counts once its ordinary case has worked.
+- **The scanner follows what CI really runs:** scripts with or without an ending, only the tasks that are called, local actions, and matrices. Seven of 55 sample projects had a wrong answer about their tests or linter.
+- **Fewer false hints, and three new ones.** A function that is only called `fetch`, an example in a document, a timeout on the next line and a handler that deals with the error are no longer pointed at. New: helpers written again in another file, temporary files that two runs would share, and servers without a timeout.
+- **Easier to share.** Links to a sheet are about a quarter shorter, a repo that keeps its answers has a short one (`/#owner/repo`), and `score --page grade.html` writes a small page that opens the sheet.
+
 ## 8.0.0
 Rubrics that each answer one question, that count how code is built as much as whether it works, and that you can change and share with a link.
 

@@ -34,6 +34,7 @@ test('an answer survives Windows line endings, bars in code, and a sheet names i
     'kind: cli\r\nrubric: security+strict\r\nbad-input fail a.js:1 | `a || b` hides 0 | Use a ?? b | or test for null\r\n',
   );
   assert.deepEqual([answers[0].problem, answers[0].fix], ['`a || b` hides 0', 'Use a ?? b | or test for null']);
+  assert.equal(parseAnswers('pipes fail a.js | `a.js | head -1` gives a traceback | Stop').answers[0].problem, '`a.js | head -1` gives a traceback');
   assert.deepEqual(settingsIn(head), { kinds: ['cli'], rubric: { rubric: 'security', strict: true } });
   assert.deepEqual(settingsIn({ rubric: 'own (code-grade.json)' }), { kinds: undefined }, "the project's own");
   assert.match(settingsIn({ rubric: 'safety' }).problem, /no rubric called "safety"/);
@@ -55,8 +56,8 @@ test('the score is points earned out of points that apply', () => {
   const custom = { rubric: 'change' };
   const total = checksFor({ custom }).reduce((n, c) => n + c.weight, 0);
   const score = (changes) => graded(changes, { custom, answers: all('pass', changes, custom) }).score;
-  assert.equal(score({ 'as-described': 'fail', readable: 'part' }), Math.round((100 * (total - 5 - 1)) / total));
-  assert.equal(score({ 'as-described': 'fail', races: 'na' }), Math.round((100 * (total - 2 - 5)) / (total - 2)));
+  assert.equal(score({ 'as-described': 'part', readable: 'fail' }), Math.round((100 * (total - 2.5 - 2)) / total));
+  assert.equal(score({ readable: 'fail', races: 'na' }), Math.round((100 * (total - 2 - 2)) / (total - 2)));
   assert.deepEqual([90, 89, 80, 70, 60, 59].map(letterFor), ['A', 'B', 'B', 'C', 'D', 'F']);
 });
 
@@ -97,6 +98,16 @@ test('a failed blocker is an F that says what fixing it gives; a partial one is 
   assert.match(report(graded(worse)), /Fixing them alone still leaves an \*\*F\*\*/);
 });
 
+test('when a check that decides the answer fails, an average cannot hide it', () => {
+  const g = graded({ 'main-paths': 'fail' });
+  assert.deepEqual([g.letter, g.score, g.held], ['C', 79, ['main-paths']]);
+  assert.match(report(g), /\*\*C\*\* · 79\/100[^]*Held at a C by \*\*main-paths\*\*/);
+  assert.deepEqual(g.fixFirst[0], { id: 'main-paths', then: { score: 100, letter: 'A' } });
+  assert.equal(graded({ 'main-paths': 'part' }).letter, 'A');
+  const custom = { rubric: 'learning' };
+  assert.equal(grade({ custom, answers: all('pass', { names: 'fail' }, custom) }).letter, 'B', 'somebody who is learning gets the average');
+});
+
 test('a strict rubric gives nothing for "part", and wants every blocker answered', () => {
   assert.ok(graded({ 'main-paths': 'part' }, { custom: { strict: true } }).score < graded({ 'main-paths': 'part' }).score);
   assert.equal(graded({ access: 'skip' }, { custom: { strict: true } }).letter, null);
@@ -124,6 +135,27 @@ test('the worse of two answers counts, and both problems are kept', () => {
   ];
   const r = grade({ answers }).results.find((x) => x.id === 'bad-input');
   assert.deepEqual([r.verdict, r.problems.map((p) => p.problem)], ['fail', ['two', 'one']]);
+});
+
+test('a note is told, and costs nothing', () => {
+  const [sheet] = [
+    'readable note a.py:3 | `d` is short for days | Say days\nnames pass a.py | Read them\nedge-cases part a.py:1 | 0 is wrong | Fix it\nedge-cases note a.py:2 | A typo',
+  ].map((text) => parseAnswers(text).answers);
+  const answers = [...all('pass').filter((a) => !['readable', 'edge-cases'].includes(a.id)), ...sheet.filter((a) => a.id !== 'names')];
+  const g = grade({ answers });
+  const result = (id) => g.results.find((r) => r.id === id);
+  assert.deepEqual([result('readable').verdict, result('readable').problems.length, result('readable').small[0].problem], ['pass', 0, '`d` is short for days']);
+  assert.deepEqual([result('edge-cases').verdict, result('edge-cases').problems.length, result('edge-cases').small.length], ['part', 1, 1]);
+  assert.deepEqual(
+    g.fixFirst.map((f) => f.id),
+    ['edge-cases'],
+  );
+  assert.match(report(g), /## Small things\n[^]*\*\*readable:\*\* `d` is short for days \(`a.py:3`\)\. \*Fix:\* Say days\n- \*\*edge-cases|## Small things/);
+  assert.ok(!sheetProblems(answers, checksFor(), () => 9).some((p) => /readable|edge-cases/.test(p)), 'it is an answer');
+  assert.deepEqual(
+    sheetProblems([{ id: 'names', verdict: 'note', where: [], problem: '', fix: '' }], checksFor({ custom: { rubric: 'learning' } }), undefined, []),
+    ['names: say what is wrong'],
+  );
 });
 
 test("facts settle the scanner's checks unless a grader disagrees", () => {
@@ -173,7 +205,7 @@ test('the report leads with the grade, shows the cited code, and admits a change
   const custom = { skip: { races: 'One process' } };
   const answers = all('pass', { 'main-paths': 'fail' }).filter((a) => a.id !== 'races');
   const text = report(grade({ answers, custom, repo: 'me/app' }), { codeAt: () => 'x = 1' });
-  assert.match(text, /^# Is this good code\? Yes\.\n\n\*\*A\*\* · 9\d\/100 · me\/app/);
+  assert.match(text, /^# Is this good code\? Partly\.\n\n\*\*C\*\* · 79\/100 · me\/app\n\nHeld at a C by \*\*main-paths\*\*/);
   assert.match(text, /1\. ❌ \*\*main-paths\*\* → A \(100\)\n {3}p \(`a\.py:1`\)\n\n {3}```\n {3}x = 1\n {3}```\n {3}\*\*Fix:\*\* f/);
   assert.match(text, /Changed rubric: this project skips races/);
 });

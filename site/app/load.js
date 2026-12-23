@@ -104,6 +104,7 @@ export async function readGitHub({ name, ref, pull }, signal, tell) {
   return {
     files: [...files].map(([path, text]) => ({ path, text })),
     repo: name,
+    isDefault: !ref && !pull,
     sha: commit.sha.slice(0, 10),
     change,
     commits: commits

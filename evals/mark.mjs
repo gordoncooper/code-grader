@@ -14,17 +14,19 @@ import { keyOf } from './plant.mjs';
 const repoIn = (file, name) => JSON.parse(readFileSync(new URL(`./${file}.json`, import.meta.url), 'utf8')).repos[name];
 
 export function mark(defects, answers) {
-  const reports = answers.filter((a) => ['fail', 'part'].includes(a.verdict));
+  const reports = answers.filter((a) => ['fail', 'part', 'note'].includes(a.verdict));
   const finds = (d) => reports.filter((a) => (d.checks?.includes(a.id) ?? true) && new RegExp(d.says, 'i').test(`${a.problem} ${a.fix} ${a.where.join(' ')}`));
   const used = new Set();
   const found = [];
   const missed = [];
+  const onlyNoted = []; // found, but judged too small to cost points
   for (const d of defects) {
     const by = finds(d);
     by.forEach((a) => used.add(a));
     (by.length ? found : missed).push(d.id);
+    if (by.length && by.every((a) => a.verdict === 'note')) onlyNoted.push(d.id);
   }
-  return { found, missed, others: reports.filter((a) => !used.has(a)) };
+  return { found, missed, onlyNoted, others: reports.filter((a) => !used.has(a)) };
 }
 
 /** The findings of a reviewer who had no rubric: lines of `file:line | what's wrong | how to fix it`. */
@@ -51,8 +53,11 @@ function main([key, file, ...rest]) {
   const { answers } = parseAnswers(text);
   if (!answers.length) answers.push(...plainFindings(text));
   const facts = dir ? settled(dir).filter((f) => !answers.some((a) => a.id === f.id)) : [];
-  const { found, missed, others } = mark(defects, [...answers, ...facts]);
-  if (defects.length) console.log(`Found ${found.length} of ${defects.length} known defects${missed.length ? `; missed ${missed.join(', ')}` : ''}`);
+  const { found, missed, onlyNoted, others } = mark(defects, [...answers, ...facts]);
+  if (defects.length)
+    console.log(
+      `Found ${found.length} of ${defects.length} known defects${missed.length ? `; missed ${missed.join(', ')}` : ''}${onlyNoted.length ? `; only a note: ${onlyNoted.join(', ')}` : ''}`,
+    );
   console.log(`${others.length} other reports${others.length ? ':' : ''}`);
   for (const a of others) console.log(`  ${a.id} ${a.verdict} ${a.where[0] ?? '-'}: ${a.problem}`);
 }

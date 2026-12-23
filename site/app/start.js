@@ -148,8 +148,8 @@ function placesView(input, go, read, tell) {
   return { tabs, places, show };
 }
 
-/** `chosen` is { custom, byHand } and outlives the page; `load` reads a project and shows its sheet. */
-export function startView(chosen, load) {
+/** `chosen` is { custom, byHand } and outlives the page; `load` reads a project and shows its sheet, and does so for `repo` right away. */
+export function startView(chosen, load, repo) {
   const status = h('p', { class: 'progress', role: 'status' });
   const tell = (text, wrong = false) => {
     status.textContent = text;
@@ -180,6 +180,10 @@ export function startView(chosen, load) {
     show();
   };
   show();
+  if (repo) {
+    input.value = repo.pull ? `${repo.name}/pull/${repo.pull}` : repo.name;
+    read({ repo });
+  }
 
   return h(
     'div',

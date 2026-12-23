@@ -18,11 +18,15 @@ Where the picks come from:
 
 **Two halves, and the lower one counts.** Good code works and can be worked on. In one average, bugs and security had so many points that a program with every structural fault still got a B. Moving points around only moves that problem, so `overall` scores the two halves apart and takes the lower.
 
-**A shared rubric is a link, not an account.** The whole rubric is in the address, after the `#`, so it never reaches a server. The command reads the same link.
+**A shared rubric is a link, not an account.** The whole rubric is in the address, after the `#`, so it never reaches a server. The command reads the same link. A filled-in sheet works the same way, but its link has thousands of characters. So there are two ways around that: a repo that keeps its answers has a short link, and `score --page` writes a small file with a button.
 
 **Yes/no checks, not 1–10 scores.** Asked for a number from 1 to 10, graders disagree about what a 6 means, and the old kit spent most of its rules narrowing that. A check states what counts as failing, so graders argue about facts instead. Research on AI judges found the same: breaking a judgment into yes/no questions made different models agree much more often ([CheckEval](https://arxiv.org/abs/2403.18771)). `part` exists because "one harmless exception" and "broken everywhere" shouldn't count the same.
 
 **Arithmetic, not judgment, makes the grade.** Points earned over points that apply. Anyone can check it by hand, and the one-page version tells them how.
+
+**What is small costs nothing.** `part` had no lower limit, so a trifle cost as much as a real bug. That hit big projects hardest: sheets for about 200 lines of code had 0 to 6 `part`s, one for 10,000 lines had 17, and it wasn't worse code. A `note` is told and costs no points. To keep it from becoming a hiding place, a wrong result without a warning, lost data or a hole in security can't be one.
+
+**A failed check of 5 points holds the grade at a C.** Those checks decide the answer. In a plain average, a program whose main job gave a wrong result still got a B (89). So 5 points are only for what decides the question. The README's first steps have 5 in `adopt` and 2 in `overall`, where good code with a broken first step in its README is still good code. The `learning` rubric has no such limit.
 
 **Blockers fail the grade, and the report shows the grade without them.** An average hides a leaked key. "F; fix this one thing and it's a B" says both truths.
 
@@ -33,6 +37,10 @@ Where the picks come from:
 **Look first, then answer.** A checklist narrows what a grader looks at. Tested on bugs that maintainers fixed later, graders with the checklist found fewer than an agent that was just told to review the code. So the brief now sends them to break the code before they see the checks, and then to file what they found.
 
 **Structure is looked for with names, imports, indents and history,** because every language has those. Nothing depends on one framework's way of doing things. A find is always a place to look, never a verdict: files that change together may be right to, and code that nothing names may be what a library is for.
+
+**The tests are tested, not admired.** Whether tests would catch a break was the check that graders answered most by feel. Breaking the code to see is an old idea ([mutation testing](https://doi.org/10.1109/TSE.2010.62)), but its tools are each made for one language, and have to be installed and set up. The `tests` command makes a dozen changes with the same tokens the scanner reads, so it needs nothing but the command that runs the tests. It first makes sure they pass, leaves out changes that don't compile, and picks the files that matter most. It works in place, because many projects test an installed copy of themselves, and a copy of the folder would never be run. That makes it the one command that can do harm, so it is careful: it only touches files that git has as they are, one line at a time, and puts back that line and not the file, because somebody may have edited the rest. A note outside the project says who is at work and what is changed. So a second run waits its turn, and after a kill the next run repairs the line first, or says which one to look at.
+
+**An experiment has to work before it counts.** A refusal because of a mistyped option looks just like the refusal a grader hopes for. One nearly became a pass, and now the brief says so.
 
 **The tool quotes the code.** Graders cite `file:line`, and the report fetches the lines, hiding anything that looks like a secret. Nobody copies code out, so a quote can't be mistyped, and a line that doesn't exist is caught. For saved answers, it fetches the lines from the commit that was graded.
 

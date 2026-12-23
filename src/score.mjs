@@ -1,17 +1,17 @@
 // Turns answers into a grade. A grader writes one line per check, the scanner supplies the facts, and this does the rest.
 //
-//   check-id  pass|part|fail|na|skip  file:line, file:line  |  what's wrong  |  how to fix it
+//   check-id  pass|note|part|fail|na|skip  file:line, file:line  |  what's wrong  |  how to fix it
 //   check-id  pass  file  |  what was done to check it, and what came out
 //
-// The bars that split a line have a space on each side, so `a || b` can be quoted.
+// The bars that split a line have a space on each side and aren't inside backticks, so `a | b` can be quoted.
 //
-// Two lines for the same check mean two problems, and the worse answer counts.
+// Two lines for the same check mean two problems, and the worse answer counts. A note is true but small: the check still passes.
 import { AREAS, KINDS } from './checks.mjs';
-import { checksFor, partsOf, questionOf, readRubric, rubricName, wordFor } from './rubrics.mjs';
-import { factFor } from './scan.mjs';
+import { checksFor, isGentle, partsOf, questionOf, readRubric, rubricName, wordFor } from './rubrics.mjs';
+import { factFor } from './facts.mjs';
 
-const RANK = { fail: 4, part: 3, pass: 2, skip: 1, na: 0 };
-const LINE = /^[\s>*-]*[`*]*([a-z][a-z0-9-]*)[`*:]*\s+(pass|part|fail|na|n\/a|skip)\b[`*]*\s*(.*)$/i;
+const RANK = { fail: 5, part: 4, pass: 3, note: 2, skip: 1, na: 0 };
+const LINE = /^[\s>*-]*[`*]*([a-z][a-z0-9-]*)[`*:]*\s+(pass|note|part|fail|na|n\/a|skip)\b[`*]*\s*(.*)$/i;
 const PLACE = /^(.+?)(?::(\d+)(?:-(\d+))?)?$/; // a file, a folder (src/ or .), or file:12-20
 const LIKE_A_PATH = /^[^\s:|]*[./][^\s:|]*$|^\w+file$/;
 const NEEDED = 0.75; // the share of points that must be answered before a letter means anything
@@ -33,6 +33,12 @@ export function placesIn(text, isFile = () => false) {
     .map((place) => place.replace(/^\.\/(?=.)/, ''));
 }
 
+/** The parts of a line between its bars. A bar in code, as in `report | head -1`, is part of the code. */
+function partsIn(line) {
+  const hide = line.replace(/`[^`]*`/g, (code) => code.replace(/\|/g, '\0'));
+  return hide.split(/(?:^|\s)\|(?=\s|$)/).map((part) => part.replace(/\0/g, '|').trim());
+}
+
 /** Read an answer sheet. Lines that aren't answers are ignored, so prose around it does no harm. `isFile` says which names are files. */
 export function parseAnswers(text, isFile) {
   const head = {};
@@ -45,7 +51,7 @@ export function parseAnswers(text, isFile) {
     }
     const m = LINE.exec(raw);
     if (!m) continue;
-    const [where = '', problem = '', ...rest] = m[3].split(/(?:^|\s)\|(?=\s|$)/).map((s) => s.trim());
+    const [where = '', problem = '', ...rest] = partsIn(m[3]);
     const fix = rest.join(' | ');
     const cited = placesIn(where, isFile);
     const prose = cited.length === 0 && where && where !== '-' ? where : '';
@@ -91,7 +97,7 @@ export function answerProblems({ id, verdict, where, problem }, checks, lineCoun
   const wrong = {
     "say why it doesn't apply": verdict === 'na' && !check.na && !problem,
     'say what stopped you': verdict === 'skip' && !problem,
-    'say what is wrong': ['fail', 'part'].includes(verdict) && !problem,
+    'say what is wrong': ['fail', 'part', 'note'].includes(verdict) && !problem,
     'name a file you checked': verdict === 'pass' && !where.length,
     'a pass needs proof; after a |, say what you ran or traced and what came out': verdict === 'pass' && check.weight > 1 && problem.length < 15,
     'a blocker needs the exact place it happens': check.blocker && verdict === 'fail' && !where.length,
@@ -136,26 +142,39 @@ function resolve(check, answers, facts, kinds) {
   const mine = answers.filter((a) => a.id === check.id).sort((a, b) => RANK[b.verdict] - RANK[a.verdict]);
   const base = { id: check.id, area: check.area, weight: check.weight, ask: check.ask, blocker: Boolean(check.blocker) };
   if (mine.length) {
-    const problems = mine.filter((a) => a.verdict !== 'pass' && a.problem).map(({ where, problem, fix }) => ({ where, problem, fix }));
-    const note = mine[0].verdict === 'pass' ? mine[0].problem : '';
-    return { ...base, verdict: mine[0].verdict, by: 'grader', where: mine[0].where, note, problems };
+    const [first] = mine;
+    const told = (wanted) => mine.filter((a) => wanted(a.verdict) && a.problem).map(({ where, problem, fix }) => ({ where, problem, fix }));
+    return {
+      ...base,
+      verdict: first.verdict === 'note' ? 'pass' : first.verdict,
+      by: 'grader',
+      where: first.where,
+      note: first.verdict === 'pass' ? first.problem : '',
+      problems: told((v) => v !== 'pass' && v !== 'note'),
+      small: told((v) => v === 'note'),
+    };
   }
   const fact = check.by === 'scan' ? factFor(facts, check.id, kinds) : null;
-  if (!fact) return { ...base, verdict: 'open', by: 'grader', where: [], problems: [] };
+  if (!fact) return { ...base, verdict: 'open', by: 'grader', where: [], problems: [], small: [] };
   const problems = ['fail', 'part'].includes(fact.verdict) ? [{ where: fact.where, problem: fact.note, fix: '' }] : [];
-  return { ...base, verdict: fact.verdict, by: 'scan', where: fact.where, note: fact.note, problems };
+  return { ...base, verdict: fact.verdict, by: 'scan', where: fact.where, note: fact.note, problems, small: [] };
 }
 
 const isBroken = (r) => r.blocker && r.verdict === 'fail';
+const DECIDES = 5; // the points of a check that decides the answer
+export const HELD_AT = 79; // the most there is when one of those fails: a C. An average would hide it.
+const holds = (r) => r.weight >= DECIDES && r.verdict === 'fail';
 
 /**
- * How one part of a rubric stands with `fixed` counting as passed: { score, letter, blocked }. A failed blocker is an F. Without enough
- * answers there is no letter.
+ * How one part of a rubric stands with `fixed` counting as passed: { score, letter, blocked }. A failed blocker is an F, and with another
+ * failed check of 5 points it's a C at most, unless the rubric is a gentle one. Without enough answers there is no letter.
  */
-function standing(results, strict, fixed = []) {
+function standing(results, { strict, isGentle }, fixed = []) {
   const applicable = results.filter((r) => r.verdict !== 'na');
   const enough = points(applicable.filter(counts)) >= NEEDED * points(applicable) && !(strict && applicable.some((r) => r.blocker && !counts(r)));
-  const score = percent(results, strict, fixed);
+  const earned = percent(results, strict, fixed);
+  const isHeld = !isGentle && results.some((r) => holds(r) && !fixed.includes(r));
+  const score = isHeld && earned !== null ? Math.min(earned, HELD_AT) : earned;
   const blocked = results.some((r) => isBroken(r) && !fixed.includes(r));
   return { score, letter: !enough ? null : blocked ? 'F' : letterFor(score), blocked };
 }
@@ -170,9 +189,10 @@ function lowest(standings) {
 /** The grade. `facts` come from the scanner, `answers` from a grader, and `custom` says which rubric it is. */
 export function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo = '' }) {
   const strict = Boolean(custom.strict);
+  const rules = { strict, isGentle: isGentle(custom) };
   const results = checksFor({ kinds, custom }).map((c) => resolve(c, answers, facts, kinds));
   const parts = partsOf(custom).map(({ asks, areas }) => ({ asks, results: results.filter((r) => areas.includes(r.area)) }));
-  const whole = (fixed) => lowest(parts.map((p) => standing(p.results, strict, fixed)));
+  const whole = (fixed) => lowest(parts.map((p) => standing(p.results, rules, fixed)));
   const blockers = results.filter(isBroken);
   const pick = ({ score, letter }) => ({ score, letter });
   const { score, letter } = whole([]);
@@ -184,7 +204,7 @@ export function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo 
     asks: questionOf(custom),
     strict,
     score,
-    parts: parts.map((p) => ({ asks: p.asks, ...standing(p.results, strict) })),
+    parts: parts.map((p) => ({ asks: p.asks, ...standing(p.results, rules) })),
     areas: Object.entries(AREAS).map(([id, name]) => ({
       id,
       name,
@@ -198,6 +218,7 @@ export function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo 
     letter,
     word: letter && wordFor(letter, custom),
     blockers: blockers.map((r) => r.id),
+    held: rules.isGentle ? [] : results.filter((r) => holds(r) && !r.blocker).map((r) => r.id), // what keeps it from being more than a C
     withoutBlockers: blockers.length ? pick(whole(blockers)) : null,
     answered: Math.round((100 * points(applicable.filter(counts))) / (points(applicable) || 1)),
     fixFirst: fixFirst(parts, strict).map(({ id, fixed }) => ({ id, then: pick(whole(fixed)) })),

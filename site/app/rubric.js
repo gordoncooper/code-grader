@@ -5,7 +5,7 @@ import { meanings } from './scale.js';
 import { agentPrompt } from './start.js';
 import { AREA_ASKS, KIND, asButtons, count } from './words.js';
 
-const { AREAS, CHECKS, RUBRICS, WEIGHTS, checksFor, customProblems, picksOf, questionOf, rubricCode, rubricName } = codeGrader;
+const { AREAS, CHECKS, RUBRICS, WEIGHTS, checksFor, customProblems, isGentle, picksOf, questionOf, rubricCode, rubricName } = codeGrader;
 const ALL_KINDS = ['service', 'web', 'library', 'cli', 'ml'];
 const COUNTS = { 5: 'A lot (5 points)', 2: 'Normal (2)', 1: 'A little (1)' };
 const NO_REASON = 'Not needed here';
@@ -253,5 +253,6 @@ function shareView(custom, use) {
         : 'A pass earns all the points of a check, and "partly" earns half. The grade is the share you earn:',
     ),
     meanings(custom),
+    isGentle(custom) ? null : h('p', {}, 'When a check that counts a lot fails, the grade is a C at most. When a must-pass check fails, it is an F.'),
   );
 }
