@@ -262,7 +262,11 @@ test('what a project says is on purpose is left out of the score, and the grade 
     report(g),
     /^[^\n]*\n\n\*\*A\*\* · 100\/100 \(or \*\*B\*\* · \d\d\/100 with the 1 thing set aside on purpose\)[^]*## On purpose\n[^]*- \*\*boundaries:\*\* It does nine jobs \(`src\/cli\.py:45`\)\. \*Why:\* One file is the point/,
   );
-  assert.doesNotMatch(report(plain), /purpose/);
+  assert.match(
+    report(plain),
+    /Is one of these on purpose\?[^`]*`code-grade\.json`[^`]*`\{"accept":\[\{"check":"boundaries","where":"src\/cli\.py:45","why":"…"\}\]\}`/,
+  );
+  assert.doesNotMatch(report(graded({ 'data-safe': 'fail' })), /purpose/, 'not when nothing can be');
 });
 
 test('a choice is about one place, and lapses when the code there has moved away', () => {
@@ -329,7 +333,7 @@ test('a line with nothing on it is no place for a problem', () => {
     });
   assert.deepEqual(
     at('a.py:2', 'a.py:3', 'a.py:5'),
-    ['2', '3', '5'].map((n) => `names: a.py:${n} is an empty line; cite the one it's about`),
+    ['2', '3', '5'].map((n) => `names: a.py:${n} is an empty line; cite the one it's about, or only the file`),
   );
   assert.deepEqual(at('a.py:1', 'a.py:4', 'a.py:1-3', 'a.py', 'big.js:7', 'gone.py:3', 'a.py:9'), [], 'these have something, or are told about elsewhere');
   assert.deepEqual(

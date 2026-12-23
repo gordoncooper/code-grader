@@ -27,6 +27,18 @@ function mistakes(path, text, most = 20) {
   return Object.fromEntries(mistakesFor(readProject(files).source, scan(files).read, most).map((m) => [m.kind, m.now.trim()]));
 }
 
+test('helper scripts are tried last, after everything that the tests are for', () => {
+  const check = (name) => `def ${name}(n):\n    if n < 1:\n        return False\n    return n + 1\n\n`;
+  const files = [
+    { path: 'scripts/release.py', text: Array.from('abcdefghij', (c) => check(`release_${c}`)).join('') },
+    { path: 'shop/cart.py', text: check('total') + check('count') },
+  ];
+  const paths = (list, most) => mistakesFor(readProject(list).source, scan(list).read, most).map((m) => m.path);
+  assert.deepEqual([...new Set(paths(files, 8))], ['shop/cart.py']);
+  assert.ok(paths(files, 12).includes('scripts/release.py'), 'when there is nothing else left');
+  assert.equal(paths(files.slice(0, 1), 5).length, 5, 'and in a project of scripts');
+});
+
 test('each language gets mistakes that it can compile', () => {
   assert.deepEqual(
     mistakes(

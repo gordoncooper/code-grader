@@ -141,7 +141,7 @@ export function trialReport({ tried, command, ms, unsaved, after = 0 }) {
     unbuilt.length && `**Not counted,** since the code no longer compiled: ${unbuilt.length}`,
     unsaved.length && `**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}`,
     !alike &&
-      `For the answer sheet, once you've left out those that make no difference: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\``,
+      `For the answer sheet, once you've left out those that make no difference${after ? ' and added the runs before this one' : ''}: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\``,
     `For other mistakes than these, add \`--after ${after + tried.length}\`. Runs add up: 9 of 12 and 5 of 12 make 14 of 24.`,
   ];
   return `${parts.filter(Boolean).join('\n\n')}\n`;

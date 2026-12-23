@@ -50,9 +50,26 @@ December 2026. A grade fell with the time somebody spent on it: two graders gave
 | Code Grader 8.2 | thorough | C (74) | B (87) |
 | `ledger` and `notes`, bugs planted | three graders | F | F |
 
-One pair is thin evidence. What it can't show is whether two graders agree more often now; for that, somebody has to grade many projects twice. The last row matters as much: every failed check costs what it did.
+The last row matters as much: every failed check costs what it did.
 
 Three fresh agents used the new wording. Haiku found 8 of 8 in `ledger`, and Sonnet 8 of 8 in `notes`, but called a wrong second page a `part`, although every page after the first was wrong. The check now says that a `part` takes unusual input. With that, another Sonnet agent found 8 of 8 in `notes` and failed the page.
+
+### A quick and a thorough grader for the same project
+
+One pair is thin evidence, so three more projects, none of them graded before, got two fresh Sonnet agents each. One was told to be quick, the other to take all the time it needed. The thorough ones found 1.4 to 1.7 times as many problems.
+
+| Project | Quick, 8.2 | Thorough, 8.2 | Apart | Quick, 8.3 | Thorough, 8.3 | Apart |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| express-session (JavaScript library) | C (78) | C (73) | 5 | B (87) | B (87) | 0 |
+| sd (Rust command line) | C (78) | F (70 without its blocker) | 8 | C (79) | F (77 without its blocker) | 2 |
+| microblog (Python web app) | F (50 without its blockers) | F (32) | 18 | F (61) | F (42) | 19 |
+
+- **In a decent project, looking longer no longer costs a letter.** The thorough grader of express-session found 19 problems against 14, and gave the same 87.
+- **In a poor one it still costs points.** microblog has real holes, and the thorough grader found more that fail outright. Both gave it an F, for the same built-in key, there for all to read, that signs its password resets.
+- **`sd` got two letters for one problem.** Editing another user's file as root changes its owner. One grader called that partly right, the other lost data, and that alone is an F. The other also filed a wrong count of replacements under lost data. The check now says that a rare setup makes it a `part`, and that doing the asked-for change wrongly is a wrong result. A fresh agent put seven findings of this kind where they belong, these two among them. With both moved, the thorough grade would be a C (74).
+- **The line check earned its place.** The thorough grader of `sd` first cited five empty lines and one after the end of a file. It was sent back and corrected them.
+- **The test turned up four flaws of ours,** all fixed: tests that CI starts through a variable (`$CARGO test`) weren't seen, small mistakes were tried in helper scripts that no test is for, a package that lists its files wasn't taken for a library, and the wording above.
+- **What this doesn't show:** three pairs with one model. About 500,000 tokens in all.
 
 ## Version 8.2: a new question, shorter wording, and what a problem can do
 

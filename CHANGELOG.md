@@ -3,7 +3,7 @@
 ## 8.3.0
 Code Grader graded itself and got a C. This fixes what it found, in the tool and in its own instructions.
 
-**Grades go up a little.** `part` earns three quarters of a check's points instead of half. A more thorough grader finds more small things, and that alone could cost a project a letter. Two grades of one project by different graders were 7 points apart (83 and 76) and are 4 apart now (89 and 85). Failed checks cost as much as before. New: while a blocker is only partly right and can still cost somebody data, money or a secret, the grade is a B at most.
+**Grades go up a little.** `part` earns three quarters of a check's points instead of half. A more thorough grader finds more small things, and that alone could cost a project a letter. Two grades of one project by different graders were 7 points apart (83 and 76) and are 4 apart now (89 and 85). Failed checks cost as much as before. In a test with three more projects, a quick and a thorough grader gave one of them 87 both times, where the old counting made it 78 and 73. New: while a blocker is only partly right and can still cost somebody data, money or a secret, the grade is a B at most.
 
 **Findings can be on purpose.** Tick **This is on purpose** under a finding on the website, or put it under `accept` in `code-grade.json`, and say why. It then counts neither for nor against the code. The report lists it with the reason and always shows both grades. When the code there has moved, the finding counts again. What can cost others data, money or a secret can't be set aside, and neither can a failed blocker.
 
@@ -37,6 +37,9 @@ Code Grader graded itself and got a C. This fixes what it found, in the tool and
 - The report again says why something wasn't checked. 8.2 had lost that.
 - Copies are found however many there are. With more than 12, none was reported.
 - A package that says which files it publishes is graded as a library.
+- Tests that CI starts through a variable, such as `$CARGO test`, are seen.
+- `tests` tries helper scripts last.
+- `data-safe` says what isn't lost data: a wrong result in what it was asked to change.
 - `--rubric change` asks since when. A weight for a check that the rubric doesn't ask is an error now, and an `ignore` that matches nothing is pointed out.
 
 ## 8.2.0

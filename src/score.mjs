@@ -143,7 +143,7 @@ export const emptyPlaces = (answers, lineCount, codeAt) =>
     .filter((a) => hasProblem(a.verdict))
     .flatMap(({ id, where }) => where.map((place) => ({ id, place, ...parsePlace(place) })))
     .filter(({ place, path, start, end }) => start && Number.isFinite(lineCount(path)) && end <= lineCount(path) && NOTHING.test(codeAt(place)))
-    .map(({ id, place }) => `${id}: ${place} is an empty line; cite the one it's about`);
+    .map(({ id, place }) => `${id}: ${place} is an empty line; cite the one it's about, or only the file`);
 
 /** The checks a grader answers: all but those the scanner settled. */
 export const askedOf = (checks, facts, kinds) => checks.filter((c) => c.by !== 'scan' || !factFor(facts, c.id, kinds));

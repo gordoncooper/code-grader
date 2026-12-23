@@ -37,6 +37,13 @@ test('CI counts when tests run on every change, directly or through a script', (
   assert.equal(fact(ci('pytest', 'on:\n  push:\n  workflow_dispatch:'), 'ci'), 'pass');
   assert.equal(fact(ci('x\n        push: true\n      - run: pytest', 'on: workflow_dispatch'), 'ci'), 'part', 'a push that is not a trigger');
   assert.equal(fact(ci('echo hi\n      - name: Set up pytest'), 'ci'), 'part', 'a name runs nothing');
+  const named = ['$CARGO test --all', '${CARGO} test', '${{ env.NPM }} test', '$(MAKE) test'];
+  assert.deepEqual(
+    named.map((run) => fact(ci(run), 'ci')),
+    Array(4).fill('pass'),
+    'a variable named after its tool',
+  );
+  assert.equal(fact(ci('$CARGO build --release'), 'ci'), 'part');
   assert.equal(fact({ '.gitlab-ci.yml': 'test:\n  script: pytest\n' }, 'ci'), 'pass');
   assert.equal(fact({ '.travis.yml': 'language: ruby\nrvm: 3.3\n' }, 'ci'), 'pass', 'Travis knows how Ruby is tested');
   assert.equal(fact({ '.travis.yml': 'language: ruby\nscript: rubocop\n' }, 'ci'), 'part');

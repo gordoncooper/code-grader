@@ -61,13 +61,15 @@ function mistakesIn(f) {
   return [...found.values()];
 }
 
+const HELPERS = /(^|\/)(scripts?|tools?|hack|ci)\//i; // what people run while they work on it: seldom tested, and not what the tests are for
+
 /**
  * Up to `most` mistakes, in the files that matter most and of every kind there is, one to a function while there are functions left.
  * `source` are the files as the scanner read them, `read` its reading order. The same project always gets the same ones.
  */
 export function mistakesFor(source, read, most) {
   const byFile = new Map(source.map((f) => [f.path, mistakesIn(f)]).filter(([, list]) => list.length));
-  const turns = read.flatMap((f) => (byFile.get(f.path) ?? []).map(() => ({ path: f.path, score: f.score })));
+  const turns = read.flatMap((f) => (byFile.get(f.path) ?? []).map(() => ({ path: f.path, score: f.score * (HELPERS.test(f.path) ? 0.001 : 1) })));
   const [kinds, units] = [new Map([['limit', 1]]), new Map()]; // a limit off by one is the likeliest to do no harm, so it comes last
   const used = (map, key) => map.get(key) ?? 0;
   return spreadOver(turns, most, (turn) => turn.path).map(({ path }) => {

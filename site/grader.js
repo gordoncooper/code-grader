@@ -135,7 +135,7 @@ const works = [
     id: 'data-safe',
     name: 'Data kept safe',
     ask: 'Does it keep the data people trust it with?',
-    fail: 'A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word.',
+    fail: 'A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word. (Part: only in an unusual setup. Doing the change that was asked for wrongly is a wrong result, not lost data.)',
     look: 'Find every write and delete: what does it replace, and what happens on a second run? Try it with each option left out, and empty.',
     na: 'It keeps no data',
   },
@@ -2539,11 +2539,15 @@ const RUNS_TESTS =
   /\b(py\.?test|tox|nox|unittest|jest|vitest|mocha|ctest|rspec|phpunit)\b|\b(cargo|cross|go|dotnet|mix|flutter|dart|swift|bun|deno|zig|sbt|mill|gradlew?|mvnw?|make|just|poe|npm|pnpm|yarn|composer|command:)( run)?(\s+-\S+)* +(\S+ )?((\S*[.:])?test|verify|check)\b|\bgradlew? (.* )?build\b|\bmvnw? (.* )?(package|install)\b|\brake\b|node --test|playwright test/;
 const INSTALLS = /\b(pipx?|uv|npm|pnpm|yarn|bun|apt(-get)?|brew|gem|cargo|go) (\S+ )?(install|add|i|sync)\b/;
 
+/** `$CARGO test`, `${{ env.NPM }} test`, `$(MAKE) test`: a variable that is named after the tool it holds. */
+const TOOL_IN_VARIABLE =
+  /\$(?:\{\{\s*env\.|[({])?(CARGO|CROSS|GO|DOTNET|NPM|PNPM|YARN|BUN|DENO|MAKE|MVN|GRADLE|COMPOSER|MIX|FLUTTER|DART|SWIFT|SBT|ZIG)\b\s*[)}]{0,2}(?=\s)/g;
+
 /** The lines of a CI file that do something: no comments, and no names of steps. */
 const workLines = (text) =>
   text
     .split('\n')
-    .map((l) => l.replace(/(^|\s)#.*$/, ''))
+    .map((l) => l.replace(/(^|\s)#.*$/, '').replace(TOOL_IN_VARIABLE, (_, tool) => tool.toLowerCase()))
     .filter((l) => l.trim() && !/^\s*(- )?name:/.test(l));
 /** Without a script of its own, Travis runs the usual tests for these languages. */
 const isTravisDefault = (f) =>
@@ -3661,7 +3665,7 @@ const emptyPlaces = (answers, lineCount, codeAt) =>
     .filter((a) => hasProblem(a.verdict))
     .flatMap(({ id, where }) => where.map((place) => ({ id, place, ...parsePlace(place) })))
     .filter(({ place, path, start, end }) => start && Number.isFinite(lineCount(path)) && end <= lineCount(path) && NOTHING.test(codeAt(place)))
-    .map(({ id, place }) => `${id}: ${place} is an empty line; cite the one it's about`);
+    .map(({ id, place }) => `${id}: ${place} is an empty line; cite the one it's about, or only the file`);
 
 /** The checks a grader answers: all but those the scanner settled. */
 const askedOf = (checks, facts, kinds) => checks.filter((c) => c.by !== 'scan' || !factFor(facts, c.id, kinds));
@@ -4182,6 +4186,19 @@ function customNote({ ignored, skipped, reweighted, added }) {
   return parts.length ? `\n> Changed rubric: this project ${parts.join('; ')}. Don't compare the score with the standard one.\n` : '';
 }
 
+/** How to say that a finding is on purpose, with the first one that can be as the example. */
+function purposeHint({ fixFirst, results }) {
+  const found = fixFirst.flatMap(({ id }) =>
+    results
+      .find((r) => r.id === id)
+      .problems.filter((p) => p.mayBeChosen)
+      .map((p) => ({ check: id, where: p.where[0], why: '…' })),
+  );
+  return found.length
+    ? `\n\nIs one of these on purpose? Put it in \`code-grade.json\` with the reason, and it no longer counts: \`${JSON.stringify({ accept: [found[0]] })}\``
+    : '';
+}
+
 /** What the project set aside, with its reasons, and what it couldn't. */
 function chosenPart({ chosen, idleChoices }) {
   const lines = chosen.map(
@@ -4221,7 +4238,7 @@ function report(g, { codeAt = () => '' } = {}) {
     r.small.map((p) => `- **${r.id}:** ${p.problem}${p.where.length ? ` (${p.where.map(place).join(', ')})` : ''}${p.fix ? `. *Fix:* ${p.fix}` : ''}`),
   );
   const toFix = fixes.length
-    ? `## Fix first\nThe worst things come first. Each line shows the grade once it and everything above it are fixed.\n\n${fixes.join('\n')}`
+    ? `## Fix first\nThe worst things come first. Each line shows the grade once it and everything above it are fixed.\n\n${fixes.join('\n')}${purposeHint(g)}`
     : '## Nothing to fix';
   const heldUp = `## What held up\n${[...shown, bare.length && `- Also: ${bare.join(', ')}`].filter(Boolean).join('\n') || '- Nothing yet'}`;
   return `# ${g.asks} ${g.word ? `${g.word}.` : ''}
@@ -4417,13 +4434,15 @@ function mistakesIn(f) {
   return [...found.values()];
 }
 
+const HELPERS = /(^|\/)(scripts?|tools?|hack|ci)\//i; // what people run while they work on it: seldom tested, and not what the tests are for
+
 /**
  * Up to `most` mistakes, in the files that matter most and of every kind there is, one to a function while there are functions left.
  * `source` are the files as the scanner read them, `read` its reading order. The same project always gets the same ones.
  */
 function mistakesFor(source, read, most) {
   const byFile = new Map(source.map((f) => [f.path, mistakesIn(f)]).filter(([, list]) => list.length));
-  const turns = read.flatMap((f) => (byFile.get(f.path) ?? []).map(() => ({ path: f.path, score: f.score })));
+  const turns = read.flatMap((f) => (byFile.get(f.path) ?? []).map(() => ({ path: f.path, score: f.score * (HELPERS.test(f.path) ? 0.001 : 1) })));
   const [kinds, units] = [new Map([['limit', 1]]), new Map()]; // a limit off by one is the likeliest to do no harm, so it comes last
   const used = (map, key) => map.get(key) ?? 0;
   return spreadOver(turns, most, (turn) => turn.path).map(({ path }) => {
@@ -4741,7 +4760,7 @@ function trialReport({ tried, command, ms, unsaved, after = 0 }) {
     unbuilt.length && `**Not counted,** since the code no longer compiled: ${unbuilt.length}`,
     unsaved.length && `**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}`,
     !alike &&
-      `For the answer sheet, once you've left out those that make no difference: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\``,
+      `For the answer sheet, once you've left out those that make no difference${after ? ' and added the runs before this one' : ''}: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\``,
     `For other mistakes than these, add \`--after ${after + tried.length}\`. Runs add up: 9 of 12 and 5 of 12 make 14 of 24.`,
   ];
   return `${parts.filter(Boolean).join('\n\n')}\n`;

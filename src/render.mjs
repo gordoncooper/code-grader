@@ -322,6 +322,19 @@ function customNote({ ignored, skipped, reweighted, added }) {
   return parts.length ? `\n> Changed rubric: this project ${parts.join('; ')}. Don't compare the score with the standard one.\n` : '';
 }
 
+/** How to say that a finding is on purpose, with the first one that can be as the example. */
+function purposeHint({ fixFirst, results }) {
+  const found = fixFirst.flatMap(({ id }) =>
+    results
+      .find((r) => r.id === id)
+      .problems.filter((p) => p.mayBeChosen)
+      .map((p) => ({ check: id, where: p.where[0], why: '…' })),
+  );
+  return found.length
+    ? `\n\nIs one of these on purpose? Put it in \`code-grade.json\` with the reason, and it no longer counts: \`${JSON.stringify({ accept: [found[0]] })}\``
+    : '';
+}
+
 /** What the project set aside, with its reasons, and what it couldn't. */
 function chosenPart({ chosen, idleChoices }) {
   const lines = chosen.map(
@@ -361,7 +374,7 @@ export function report(g, { codeAt = () => '' } = {}) {
     r.small.map((p) => `- **${r.id}:** ${p.problem}${p.where.length ? ` (${p.where.map(place).join(', ')})` : ''}${p.fix ? `. *Fix:* ${p.fix}` : ''}`),
   );
   const toFix = fixes.length
-    ? `## Fix first\nThe worst things come first. Each line shows the grade once it and everything above it are fixed.\n\n${fixes.join('\n')}`
+    ? `## Fix first\nThe worst things come first. Each line shows the grade once it and everything above it are fixed.\n\n${fixes.join('\n')}${purposeHint(g)}`
     : '## Nothing to fix';
   const heldUp = `## What held up\n${[...shown, bare.length && `- Also: ${bare.join(', ')}`].filter(Boolean).join('\n') || '- Nothing yet'}`;
   return `# ${g.asks} ${g.word ? `${g.word}.` : ''}

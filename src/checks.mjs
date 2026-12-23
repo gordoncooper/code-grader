@@ -129,7 +129,7 @@ const works = [
     id: 'data-safe',
     name: 'Data kept safe',
     ask: 'Does it keep the data people trust it with?',
-    fail: 'A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word.',
+    fail: 'A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word. (Part: only in an unusual setup. Doing the change that was asked for wrongly is a wrong result, not lost data.)',
     look: 'Find every write and delete: what does it replace, and what happens on a second run? Try it with each option left out, and empty.',
     na: 'It keeps no data',
   },
