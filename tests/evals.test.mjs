@@ -48,7 +48,7 @@ test("every planted bug goes in cleanly, and the project's own tests don't give 
 test('answer keys only name real checks and working patterns', () => {
   const ids = new Set(CHECKS.map((c) => c.id));
   const planted = [...Object.keys(OWN_TESTS), HOMEWORK].flatMap((name) => keyOf(name).plants);
-  const defects = [...planted, ...['real', 'history'].flatMap((file) => reposIn(file).flatMap((r) => r.defects))];
+  const defects = [...planted, ...['real', 'history', 'cleanups'].flatMap((file) => reposIn(file).flatMap((r) => r.defects))];
   assert.ok(defects.length > 100);
   for (const d of defects) {
     assert.ok(

@@ -1,0 +1,127 @@
+{
+  "about": "What maintainers cleaned up later: three small projects just before a clean-up, and after it. The commits say what they found hard to work on. This list was written before any grader saw the projects, and nothing was tuned on them.",
+  "repos": {
+    "hyperfine": {
+      "url": "https://github.com/sharkdp/hyperfine",
+      "before": "v1.12.0",
+      "after": "v1.13.0",
+      "kinds": ["cli"],
+      "defects": [
+        {
+          "id": "main-does-it-all",
+          "fixed": "39a85b8",
+          "checks": ["boundaries", "readable", "small-units", "easy-to-change"],
+          "says": "main\\.rs|build_(hyperfine_options|commands|export_manager)",
+          "what": "main.rs built the options, the commands and the exporters itself. Each moved to the module it belongs to."
+        },
+        {
+          "id": "one-long-benchmark-function",
+          "fixed": "5c9c8c2",
+          "checks": ["boundaries", "readable", "small-units", "easy-to-change"],
+          "says": "run_benchmark|benchmark\\.rs",
+          "what": "One long function ran, timed, judged and printed a benchmark. It became a struct and a scheduler."
+        },
+        {
+          "id": "errors-in-several-ways",
+          "fixed": "2040810",
+          "checks": ["consistent", "errors-surface", "boundaries", "readable", "easy-to-change"],
+          "says": "process::exit|io::(Error|Result)|error (type|handling|enum)|(three|several|different|two) .{0,20}error",
+          "what": "Some failures were io errors, some types of their own, and some ended the program on the spot. They became one kind."
+        },
+        {
+          "id": "exporters-repeat-each-other",
+          "fixed": "3b1fc32",
+          "checks": ["one-home", "easy-to-change", "consistent", "boundaries"],
+          "says": "asciidoc|markdown|exporter",
+          "what": "The Markdown and AsciiDoc exporters built the same table twice. They now share it."
+        },
+        {
+          "id": "timer-ceremony",
+          "fixed": "defafdf",
+          "checks": ["one-home", "no-dead-weight", "boundaries", "readable", "easy-to-change"],
+          "says": "timer",
+          "what": "Traits and boxes around a simple start and stop, repeated for each system. Mostly removed."
+        },
+        {
+          "id": "parameters-all-over",
+          "fixed": "47091a5",
+          "checks": ["boundaries", "readable", "one-home", "easy-to-change"],
+          "says": "parameter|types\\.rs",
+          "what": "Reading parameters was spread over four files at the top. It got a module of its own."
+        }
+      ]
+    },
+    "rack-attack": {
+      "url": "https://github.com/rack/rack-attack",
+      "before": "6c6dfb0",
+      "after": "7118b7a",
+      "kinds": ["library"],
+      "defects": [
+        {
+          "id": "every-store-rescues-the-same",
+          "fixed": "04eeeb9",
+          "checks": ["one-home", "easy-to-change", "consistent", "readable"],
+          "says": "rescu|prox(y|ies)",
+          "what": "Each store's proxy repeated the same rescue around every call."
+        },
+        {
+          "id": "one-class-configures-and-serves",
+          "fixed": "7118b7a",
+          "checks": ["boundaries", "easy-to-change", "readable"],
+          "says": "attack\\.rb|config|global|class.level",
+          "what": "The middleware class also held all settings and rules. They moved to a Configuration class."
+        },
+        {
+          "id": "matching-does-too-much",
+          "fixed": "49131bb",
+          "checks": ["readable", "small-units", "boundaries", "easy-to-change", "one-home"],
+          "says": "matched_by|throttle\\.rb",
+          "what": "Throttle#matched_by? counted, decided and wrote notes on the request in one go."
+        },
+        {
+          "id": "blocks-passed-two-ways",
+          "fixed": "0e8dff4",
+          "checks": ["consistent", "readable", "honest-types", "small-surface", "easy-to-change"],
+          "says": "(positional|&block|proc|block) .{0,60}(argument|differ|inconsisten|other)|(differ|inconsisten).{0,60}block",
+          "what": "Some rules took their block as an argument and others as a block."
+        },
+        {
+          "id": "lists-set-up-in-five-places",
+          "fixed": "9a726bd",
+          "checks": ["one-home", "readable", "easy-to-change", "consistent"],
+          "says": "anonymous",
+          "what": "The lists of unnamed rules were created wherever they were used."
+        }
+      ]
+    },
+    "phpdotenv": {
+      "url": "https://github.com/vlucas/phpdotenv",
+      "before": "v2.5.1",
+      "after": "v3.0.0",
+      "kinds": ["library"],
+      "defects": [
+        {
+          "id": "loader-does-it-all",
+          "fixed": "0136b7a",
+          "checks": ["boundaries", "readable", "easy-to-change", "small-units"],
+          "says": "Loader",
+          "what": "One class read files, parsed lines and wrote the environment. Reading and parsing became classes of their own."
+        },
+        {
+          "id": "every-store-spelled-out",
+          "fixed": "54cec64",
+          "checks": ["easy-to-change", "one-home", "boundaries", "consistent"],
+          "says": "putenv|apache|\\$_(ENV|SERVER)|(get|set|clear)EnvironmentVariable",
+          "what": "Getting, setting and clearing each knew all four places a variable can live. Each place became an adapter."
+        },
+        {
+          "id": "steps-that-pass-everything-on",
+          "fixed": "0136b7a",
+          "checks": ["readable", "honest-types", "small-surface", "no-dead-weight", "boundaries"],
+          "says": "processFilters|sanitise|splitCompound|normalise|(name|value) .{0,40}(unused|unchanged|both|never)",
+          "what": "Each parsing step took and returned both name and value, though it used one."
+        }
+      ]
+    }
+  }
+}

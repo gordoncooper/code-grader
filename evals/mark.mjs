@@ -3,6 +3,7 @@
 //   node evals/mark.mjs planted/notes answers.txt --clean   the same project with nothing planted: every report is a false alarm
 //   node evals/mark.mjs history/tinydb answers.txt       bugs that the maintainers fixed later
 //                                                        (also takes a plain list: file:line | what's wrong | how to fix it)
+//   node evals/mark.mjs cleanups/hyperfine answers.txt    what the maintainers cleaned up later
 //   node evals/mark.mjs real/schedule answers.txt [DIR]  confirmed defects in a real repo; DIR, the project's folder, adds what the scanner settled
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

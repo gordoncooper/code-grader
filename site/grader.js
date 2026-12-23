@@ -2077,15 +2077,25 @@ const has = (files, re) => files.find((f) => re.test(f.path));
 const pct = (n, of) => (of ? Math.round((1000 * n) / of) / 10 : 0);
 const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
-/** Rust keeps tests at the end of the source file, so those lines are split off as a test file of their own. */
+const RUST_TESTS = /^#\[cfg\(test\)\]\s*\n\s*mod \w+ \{[^]*$|^#\[(?:\w+::)?test\]\n(?:#\[.*\]\n)*(?:async )?fn [^]*?\n\}$/gm;
+
+/** Rust keeps tests in the source files, so those lines are split off as a test file of their own. Both keep their line numbers. */
 function splitInlineTests(file) {
-  const at = file.lang?.name === 'Rust' ? file.text.search(/^#\[cfg\(test\)\]\s*\n\s*mod \w+ \{/m) : -1;
-  if (at < 0) return [file];
-  const before = file.text.slice(0, at);
-  return [
-    { ...file, text: before },
-    { ...file, text: before.replace(/[^\n]/g, '') + file.text.slice(at), role: 'test' },
-  ];
+  if (file.lang.name !== 'Rust' || file.role !== 'source') return [file];
+  const blank = (s) => s.replace(/[^\n]/g, '');
+  let test = '';
+  let from = 0;
+  const text = file.text.replace(RUST_TESTS, (found, at) => {
+    test += blank(file.text.slice(from, at)) + found;
+    from = at + found.length;
+    return blank(found);
+  });
+  return test
+    ? [
+        { ...file, text },
+        { ...file, text: test, role: 'test' },
+      ]
+    : [file];
 }
 
 /** Every file that holds code, with its role (source, test or aside), stripped text and line count. */
@@ -2168,6 +2178,9 @@ const workLines = (text) =>
     .split('\n')
     .map((l) => l.replace(/(^|\s)#.*$/, ''))
     .filter((l) => l.trim() && !/^\s*(- )?name:/.test(l));
+/** Without a script of its own, Travis runs the usual tests for these languages. */
+const isTravisDefault = (f) =>
+  /(^|\/)\.travis\.yml$/.test(f.path) && !/^script:/m.test(f.text) && /^language:\s*(ruby|node_js|go|rust|php|java)\b/m.test(f.text);
 const runsTests = (text) => workLines(text).some((l) => l.split(/&&|;/).some((part) => RUNS_TESTS.test(part) && !INSTALLS.test(part)));
 
 /** Whether a GitHub workflow runs on pull requests or on pushes to branches, not only on tags or a schedule. */
@@ -2226,7 +2239,7 @@ function ciFiles(files) {
 function continuousTests(files) {
   const ci = ciFiles(files);
   if (!ci.length) return verdict('fail', 'No CI configuration found');
-  const testing = ci.filter((f) => runsTests(f.runs));
+  const testing = ci.filter((f) => runsTests(f.runs) || isTravisDefault(f));
   if (!testing.length) return verdict('part', 'CI runs, but no test command was found in it', [ci[0].path]);
   const onChange = testing.find((f) => !f.path.startsWith('.github/') || onEveryChange(f.text));
   return onChange
@@ -2249,7 +2262,12 @@ const ECOSYSTEMS = [
     lock: /(^|\/)(uv\.lock|poetry\.lock|Pipfile\.lock|pdm\.lock|requirements[^/]*\.lock|pylock\.toml)$/,
     any: /dependencies\s*=\s*\[\s*["']|install_requires\s*=\s*[[\n]?\s*\[?\s*["'\w]|\[tool\.poetry\.dependencies\]|^[\w.-]+\s*([=<>~!]=|$)/m,
   },
-  { name: 'Bundler', manifest: /(^|\/)Gemfile$/, lock: /(^|\/)Gemfile\.lock$/, any: /^\s*gem /m },
+  {
+    name: 'Bundler',
+    manifest: /(^|\/)(Gemfile|[^/]+\.gemspec)$/,
+    lock: /(^|\/)Gemfile\.lock$/,
+    any: /^\s*gem |\.add_(runtime_|development_)?dependency/m,
+  },
   { name: 'Composer', manifest: /(^|\/)composer\.json$/, lock: /(^|\/)composer\.lock$/, any: /"require/ },
   { name: 'Maven or Gradle', manifest: /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/, lock: /(^|\/)(gradle\.lockfile|pom\.xml)$/, any: /dependenc/ },
   { name: 'SwiftPM', manifest: /(^|\/)Package\.swift$/, lock: /(^|\/)Package\.resolved$/, any: /\.package\(/ },
@@ -2405,7 +2423,7 @@ const LEADS = [
   ],
   [
     'server-fetch',
-    /\b(fetch|axios(\.\w+)?|requests\.\w+|urlopen|http\.Get|got)\(\s*(req|request|params|args|body|query|url|target|input)\b|\bredirect\(\s*(req|request|params|args|next|url)\b/,
+    /((?<![.\w])fetch|\baxios(\.\w+)?|\brequests\.\w+|urlopen|http\.Get|got)\(\s*(req|request|params|args|body|query|url|target|input)\b|\bredirect\(\s*(req|request|params|args|next|url)\b/,
     'opens or forwards to an address that may come from outside',
   ],
   [
@@ -2459,7 +2477,7 @@ const LEADS = [
   ],
   [
     'outside-calls',
-    /\brequests\.(get|post|put|delete|request)\((?!.*timeout)|\burlopen\((?!.*timeout)|\bhttp\.(Get|Post)\(|\bfetch\((?!.*signal)|\bsubprocess\.(run|check_output|call)\((?!.*timeout)|axios\.(get|post)\((?!.*timeout)/,
+    /\brequests\.(get|post|put|delete|request)\((?!.*timeout)|\burlopen\((?!.*timeout)|\bhttp\.(Get|Post)\(|(?:(?<![.\w])|\b(?:window|globalThis|self)\.)fetch\((?!.*signal)|\bsubprocess\.(run|check_output|call)\((?!.*timeout)|axios\.(get|post)\((?!.*timeout)/,
     'an outside call with no timeout in sight',
   ],
   [
