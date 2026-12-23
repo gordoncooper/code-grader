@@ -91,7 +91,9 @@ async function route() {
     work.keep(); // leaving may have cut off the last save
   } else {
     try {
-      work = await Work.fromLink(hash);
+      const opened = await Work.fromLink(hash);
+      if (location.hash !== hash) return; // the reader has moved on
+      work = opened;
     } catch {
       show('', startView());
       return say("That link is damaged or cut short, so the sheet couldn't be opened.");

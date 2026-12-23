@@ -13,10 +13,17 @@ test('every known kind of key is hidden, wherever it stands', () => {
 
 test('a value with a telling name is hidden, in code and in settings', () => {
   const lines = {
-    'a.py': [`password = "${SECRET}"`, `connect(db_password='${SECRET}')`, `h = {"Authorization": "Bearer ${SECRET}"}`, `os.getenv("API_KEY", "${SECRET}")`],
-    'a.ts': [`const apiKey: string = '${SECRET}';`, `fetch("https://me:${SECRET}@host/x")`],
+    'a.py': [
+      `password = "${SECRET}"`,
+      `connect(db_password='${SECRET}')`,
+      `h = {"Authorization": "Bearer ${SECRET}"}`,
+      `os.getenv("API_KEY", "${SECRET}")`,
+      `get("https://x.io/data?api_key=${SECRET}&n=1")`,
+      `open("Server=x;Password=${SECRET};")`,
+    ],
+    'a.ts': [`const apiKey: string = '${SECRET}';`, `fetch("https://me:${SECRET}@host/x")`, `const p = process.env.PASSWORD || '${SECRET}';`],
     'a.go': [`signingKey := \`${SECRET}\``],
-    '.env': [`DB_PASSWORD=${SECRET}`, `DATABASE_URL=postgres://me:${SECRET}@db/app`],
+    '.env': [`DB_PASSWORD=${SECRET}`, `DB_PASS=${SECRET}`, `STRIPE_KEY=${SECRET}`, `DATABASE_URL=postgres://me:${SECRET}@db/app`],
     'app.yml': [`  api-key: ${SECRET}`],
     'run.sh': [`export TOKEN=${SECRET}`],
     Dockerfile: [`ENV DB_PASSWORD ${SECRET}`],
@@ -30,6 +37,7 @@ test('ordinary code is quoted as it is', () => {
     'token = request.headers.get(name)',
     'uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8',
     'def reset_password(user, password: str) -> None:',
+    'login(user, password=password, retries=3)',
   ])
     assert.equal(hideSecrets(line, { path: 'a.py' }), line);
 });

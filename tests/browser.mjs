@@ -180,6 +180,12 @@ test('a pasted sheet has to hold up here too', async () => {
   ])
     await page.getByText(says).waitFor();
   assert.equal(await page.locator('#check-main-paths .tick.pass').count(), 0);
+  await page.getByLabel('Answers', { exact: true }).fill('kind: service\nstakes: critical\nmain-paths pass nothere.py');
+  await page.getByRole('button', { name: 'Mark it' }).click();
+  await page.getByText('Marked 0 checks.').waitFor();
+  await page.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await page.getByRole('combobox').inputValue(), 'normal', 'a refused sheet changes nothing');
+  await page.getByRole('button', { name: 'Paste answers' }).click();
   await page.getByLabel('Answers', { exact: true }).fill('main-paths pass ledger/book.py | Added three entries; the total was right');
   await page.getByRole('button', { name: 'Mark it' }).click();
   await page.locator('#check-main-paths .tick.pass').waitFor();
@@ -225,6 +231,12 @@ test("a repo's own saved answers are used, or it says why not", async () => {
   await bad.getByText('Its saved answers weren\'t used: "Critical" isn\'t one of the stakes').waitFor();
   const old = await withSaved(ANSWERS.replace('reports.py:22', 'reports.py:900'));
   await old.getByText('1 of its saved answers no longer fit the code').waitFor();
+  const earlier = await withSaved(`repo: someone/ledger @ ${'1'.repeat(10)}\n${ANSWERS}`);
+  await earlier.getByText('These answers are about commit 1111111111. The code here is from aaaaaaaaaa').waitFor();
+  assert.equal(await earlier.locator('#check-main-paths .found pre').count(), 0, 'lines from another commit are not quoted');
+  assert.match(await earlier.locator('#check-main-paths .found a').getAttribute('href'), /blob\/1111111111\//);
+  const same = await withSaved(`repo: someone/ledger @ ${'a'.repeat(7)}\n${ANSWERS}`);
+  await same.locator('#check-main-paths .found pre').waitFor();
 });
 
 test('a repo that never answers is given up on', async () => {

@@ -68,6 +68,9 @@ function aboutView(work, draw) {
     { class: 'about' },
     h('h1', {}, work.repo),
     h('p', {}, facts.filter(Boolean).join(' · ')),
+    work.answersFrom
+      ? h('p', { class: 'wrong' }, `These answers are about commit ${work.answersFrom}. The code here is from ${work.sha}, so some may be out of date.`)
+      : null,
     h(
       'div',
       { class: 'dials' },
@@ -77,8 +80,8 @@ function aboutView(work, draw) {
   );
 }
 
-function placeLink(work, place) {
-  const href = work.addressOf(place);
+function placeLink(work, place, commit) {
+  const href = work.addressOf(place, commit);
   const name = h('code', {}, place);
   return href ? h('a', { href, target: '_blank', rel: 'noopener' }, name) : name;
 }
@@ -89,7 +92,7 @@ function codeView(work, id, where) {
 }
 
 function problemView(work, id, p) {
-  const places = p.where.flatMap((w, i) => [i ? ', ' : ' (', placeLink(work, w)]);
+  const places = p.where.flatMap((w, i) => [i ? ', ' : ' (', placeLink(work, w, work.answersFrom || undefined)]);
   return h(
     'div',
     { class: 'found' },
@@ -248,6 +251,7 @@ function pasteAnswers(work) {
     else if (!marked) trouble.replaceChildren('No answers found in that text. A line looks like: races pass src/app.py | Traced both writers by hand');
     else {
       dialog.close();
+      document.querySelector('.grade button').focus(); // the button that opened this was replaced
       say(result);
     }
   };

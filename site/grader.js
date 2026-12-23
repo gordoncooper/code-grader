@@ -699,14 +699,15 @@ function functionName(header, lang) {
     .replace(/ ?\n[ \n]*/g, '\n')
     .trim();
   if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h.slice(-500))?.[1] ?? '(arrow)';
-  const keyword = [...h.matchAll(/\b(?:func|fn|fun|function|def)\b\s*\*?\s*(?:\([^)]*\)\s*)?([\w$]+)?/g)].at(-1);
+  const keyword = [...h.matchAll(/\b(?:func|fn|fun|function|def)\b\s*\*?\s*(?:\([^)]*\)\s*)?((?!use\b|map\b)[\w$]+(?=\s*[(<[]))?/g)].at(-1);
   if (keyword) return keyword[1] ?? '(anonymous)';
-  return lang.keyword ? null : methodName(h);
+  return lang.keyword ? null : methodName(h, lang);
 }
 
 /** The name in `type name(args) modifiers`, read backwards from the last bracket. Each step only moves left, so it can't stall. */
-function methodName(header) {
-  const tail = header.slice(header.lastIndexOf(')') + 1);
+function methodName(signature, lang) {
+  const header = signature.replace(/\)\s*where\s+\w+\s*:[^{]*$/, ')'); // C#: `where T : class`
+  const tail = header.slice(header.lastIndexOf(')') + 1).replace('->', ' ');
   if (HOLDS_FUNCTIONS.test(tail)) return null; // `@Annotation(x) class A` is a class
   if (!/^[\w\s<>[\]|.,:?&*]*$/.test(tail) || /[:,]\s*$|\n\s*\w+\??\s*:/.test(tail)) return null;
   for (let close = header.lastIndexOf(')'); close >= 0; ) {
@@ -715,8 +716,9 @@ function methodName(header) {
     const name = /([\w$~]+)\s*(?:<[^<>]*>)?\s*$/.exec(header.slice(Math.max(0, open - 120), open));
     if (!name || NOT_FUNCTIONS.has(name[1])) return null;
     const before = header.slice(0, open - name[0].length).trimEnd();
-    if (/\b(class|record)$/.test(before)) return null; // `record Point(int x)`
-    if (!/,$|(^|[^:]):$/.test(before)) return /[=.(]$/.test(before) ? null : name[1];
+    if (/\b(class|record|new)$/.test(before)) return null; // `record Point(int x)`, `new Runnable()`
+    const isField = /,$|(^|[^:]):$/.test(before) && !(lang.arrows && before.endsWith(','));
+    if (!isField) return /[=.(]$/.test(before) ? null : name[1];
     close = before.lastIndexOf(')'); // C++: `A::A(int x) : b(x)` sets up a field; the name is further left
   }
   return null;
@@ -731,30 +733,64 @@ function openingBracket(text, close) {
   return -1;
 }
 
+/** Whether a `{` belongs to the arguments or the return type around it, and so isn't a body: `f({ a }, b = {})`, `f(): { a: T }`. */
+function isPartOfHeader({ parens, last }, segment, lang) {
+  if (last.endsWith('<') || last === '):') return true;
+  const inside = parens.length > 0;
+  if (inside && /[,[(:=|&?]$/.test(last)) return true;
+  if (lang.name === 'Go' && /\bfunc\b[^]*\b(interface|struct)\s*$/.test(segment())) return true;
+  return inside && last !== '=>' && !last.endsWith(')') && !/\b(func|function|fn|fun)\b/.test(segment());
+}
+
+/**
+ * Functions in languages with braces. Each level of braces keeps the text that leads up to the next `{`: the header. Braces
+ * inside a header are replaced by a word, so `function f({ a }: { a: T }) {` reads as `function f( _ : _ ) {`.
+ */
 function braceFunctions(bare, lang) {
   const found = [];
-  const open = [];
+  const levels = [];
   const lineOf = lineFinder(bare);
-  let boundary = 0; // just after the last ; { or } outside parentheses
-  let depth = 0;
+  const newLevel = (at) => ({ header: at, text: '', from: at, parens: [], part: 0, last: '' });
+  let level = newLevel(0);
+  const textTo = (i) => level.text + bare.slice(level.from, i);
   for (let i = 0; i < bare.length; i++) {
     const ch = bare[i];
-    if (ch === '(') depth++;
-    else if (ch === ')') depth = Math.max(0, depth - 1);
-    else if (ch === ';' && depth === 0) boundary = i + 1;
-    else if (ch === '{') {
-      open.push({ at: i, name: functionName(bare.slice(boundary, i), lang), depth, header: boundary });
-      boundary = i + 1;
-      depth = 0;
+    if (ch === ' ' || ch === '\n' || ch === '\t' || ch === '\r') continue;
+    if (ch === '(') level.parens.push(level.text.length + i - level.from + 1);
+    else if (ch === ')') level.parens.pop();
+    else if (ch === ';' && !level.parens.length) {
+      level = newLevel(i + 1);
+      continue;
+    } else if (ch === '{') {
+      const start = Math.max(level.part, level.parens.at(-1) ?? 0);
+      const segment = () => textTo(i).slice(start).slice(-2000);
+      const partOfHeader = isPartOfHeader(level, segment, lang);
+      const name = partOfHeader ? null : functionName(level.parens.length ? segment() : textTo(i), lang);
+      levels.push({ level, at: i, name, partOfHeader });
+      level = newLevel(i + 1);
+      continue;
     } else if (ch === '}') {
-      const start = open.pop();
-      boundary = i + 1;
-      if (!start) continue;
-      depth = start.depth;
-      if (!start.name) continue;
-      const from = headerStart(bare, start);
-      found.push(unit(start.name, lineOf(from), lineOf(i), bare.slice(from, i + 1), 'braces'));
+      const start = levels.pop();
+      if (!start) {
+        level = newLevel(i + 1);
+        continue;
+      }
+      if (start.name) {
+        const from = headerStart(bare, { name: start.name, header: start.level.header, at: start.at });
+        found.push(unit(start.name, lineOf(from), lineOf(i), bare.slice(from, i + 1), 'braces'));
+      }
+      if (!start.partOfHeader && !start.level.parens.length) {
+        level = newLevel(i + 1);
+        continue;
+      }
+      level = start.level;
+      level.text += `${bare.slice(level.from, start.at)} _ `;
+      level.from = i + 1;
+      if (!start.partOfHeader) level.part = level.text.length;
+      level.last = '_';
+      continue;
     }
+    level.last = level.last.slice(-1) + ch;
   }
   return found.sort((a, b) => a.start - b.start);
 }
@@ -762,7 +798,9 @@ function braceFunctions(bare, lang) {
 /** Where a function begins: the line with its name, since code without semicolons can leave other statements before it. */
 function headerStart(bare, { name, header, at }) {
   const text = bare.slice(header, at);
-  const named = name.startsWith('(') ? text.length : text.lastIndexOf(name);
+  const named = name.startsWith('(')
+    ? text.length
+    : ([...text.matchAll(new RegExp(`${name.replace(/[$~]/g, '\\$&')}\\s*(?:<[^<>]*>)?\\s*[(=:]`, 'g'))].at(-1)?.index ?? 0);
   const from = header + text.lastIndexOf('\n', named) + 1;
   return from + bare.slice(from).search(/\S/);
 }
@@ -842,8 +880,10 @@ function copies(files) {
 const TOKEN = /\b(AKIA|ASIA|gh[pousr]_|github_pat_|glpat-|[sr]k_live_|sk-|xox[baprs]-|AIza|eyJ)[\w-]{8,}/g;
 const LONG_KEY = /[A-Za-z0-9+/]{40,}={0,2}/g; // the inside of a key file; a commit's 40 hex digits have no capitals
 const IN_ADDRESS = /(\w:\/\/)[^\s/@"'`]+@/g;
-const NAME = '[\\w-]*(?:secret|passw(?:or)?d|passphrase|pwd|credential|authorization|token|(?:api|private|signing|access|encryption)[_-]?key)[\\w-]*';
-const QUOTED = new RegExp(`(${NAME}["'\`)\\]]*(?:\\s*:\\s*[\\w&<>' ]{1,40})?\\s*(?:=>|:=|[=:,(])\\s*)(["'\`])(?:(?!\\2).)+\\2`, 'gi');
+const NAME =
+  '[\\w-]*(?:secret|passw(?:or)?d|passphrase|pwd|credential|authorization|token|(?:api|private|signing|access|encryption)[_-]?key|[_-]key(?![a-z])|[_-]?pass(?![a-z]))[\\w-]*';
+const QUOTED = new RegExp(`(${NAME}["'\`)\\]]*(?:\\s*:\\s*[\\w&<>' ]{1,40})?\\s*(?:=>|:=|[=:,(]|\\|\\||\\?\\?|\\bor\\b)\\s*)(["'\`])(?:(?!\\2).)+\\2`, 'gi');
+const IN_TEXT = new RegExp(`([?&;"'\`]\\s*${NAME}\\s*=\\s*)[^\\s&;"'\`]+`, 'gi'); // ?api_key=… in an address, Password=… in a connection string
 const SETTING = new RegExp(`(${NAME}["']?\\s*[:=]\\s*)\\S.*$`, 'gim');
 const DOCKER_SETTING = new RegExp(`(${NAME}\\s+)[^\\s=].*$`, 'gim');
 
@@ -853,7 +893,8 @@ function hideSecrets(text, { path = '', strict = false } = {}) {
     .replace(TOKEN, '$1…')
     .replace(LONG_KEY, (run) => (/[A-Z]/.test(run) && /[a-z]/.test(run) && /\d/.test(run) ? '…' : run))
     .replace(IN_ADDRESS, '$1…@')
-    .replace(QUOTED, '$1$2…$2');
+    .replace(QUOTED, '$1$2…$2')
+    .replace(IN_TEXT, '$1…');
   const lang = languageOf(path);
   if (!lang || lang.name === 'Shell') out = out.replace(SETTING, '$1…');
   if (/(^|\/)Dockerfile[^/]*$/.test(path)) out = out.replace(DOCKER_SETTING, '$1…');
@@ -1360,20 +1401,23 @@ function commandsFound(files) {
 }
 
 const COMMENT = /^\s*(\/\/|\/?\*+|#|--|;|<!--)+\s*/;
-const SAYS_GENERATED = /^(this (file|code) (is|was|has been) )?(an? )?(auto(matically)?[- ]?)?generated (by|from|file)\b/i;
+const SAYS_GENERATED =
+  /^((this |the following )?(file|code|module|class) )?((is|was|has been) )?(an? )?(auto(matically)?[- ]?)?generated( (by|from|file|code)\b|$)/i;
+const SAYS_BUILT = /^(generated|built|compiled) (by|from|with|using)\b/i;
+const LEAVE_ALONE = /\b(do not|don't) (edit|modify|change)\b/i;
 
-/** Whether the first lines say a tool wrote the file. A comment that only talks about generating something doesn't count. */
+/** Whether the first lines say that a tool wrote this file. A comment that only talks about generating something doesn't count. */
 function isGenerated(text) {
-  const notes = text
+  return text
     .split('\n', 5)
-    .filter((l) => COMMENT.test(l))
-    .map((l) => l.replace(COMMENT, ''));
-  const all = notes.join(' ');
-  return (
-    /@generated\b/.test(all) ||
-    notes.some((n) => SAYS_GENERATED.test(n)) ||
-    (/\b(generated|built)\b/i.test(all) && /\b(do not|don't) (edit|modify|change)\b/i.test(all))
-  );
+    .filter((line) => COMMENT.test(line))
+    .some((line) => {
+      const says = line
+        .replace(COMMENT, '')
+        .split(/[.,;:!-]+(?:\s+|$)/)
+        .map((s) => s.trim());
+      return /@generated\b/.test(line) || says.some((s) => SAYS_GENERATED.test(s)) || (LEAVE_ALONE.test(line) && says.some((s) => SAYS_BUILT.test(s)));
+    });
 }
 
 /** Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left out. */
@@ -1462,6 +1506,9 @@ function parseAnswers(text, isFile) {
   }
   return { head, answers };
 }
+
+/** The commit an answer sheet says it graded, if it does. */
+const commitIn = (head) => /@\s*([0-9a-f]{7,64})\b/.exec(head.repo ?? '')?.[1];
 
 /** Kinds and stakes as an answer sheet names them, or a sentence saying what's wrong with them. */
 function settingsIn(head) {
@@ -1914,6 +1961,7 @@ function openProject(dir, { fs, path, run, hash }) {
   const names = listed === null ? walk(root, fs, path) : listed.split('\0').filter(Boolean);
   const texts = new Map(); // only files the project lists, so an answer can't reach outside it
   for (const name of names) if (isPlainFile(root, name, { fs, path })) texts.set(name, readText(path.join(root, name), name, fs));
+  const usesLfs = [...texts].some(([name, text]) => /(^|\/)\.gitattributes$/.test(name) && text?.includes('filter=lfs'));
   return Object.assign(project, {
     files: [...texts].map(([name, text]) => ({ path: name, text })),
     name: repoName(project.git('config', '--get', 'remote.origin.url') ?? '') || path.basename(path.resolve(dir)),
@@ -1935,7 +1983,9 @@ function openProject(dir, { fs, path, run, hash }) {
       if (fs.statSync(full).size > MAX_COMPARED) return true;
       const bytes = fs.readFileSync(full);
       const idOf = (b) => hash(id.length === 64 ? 'sha256' : 'sha1', `blob ${b.length}\0`, b);
-      return idOf(bytes) === id || idOf(Buffer.from(bytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')) === id;
+      if (idOf(bytes) === id || idOf(Buffer.from(bytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')) === id) return true;
+      // Git LFS stores a note with the file's own hash in place of the file.
+      return usesLfs && (project.git('cat-file', 'blob', id) ?? '').includes(`oid sha256:${hash('sha256', bytes)}`);
     },
   });
 }
@@ -2039,7 +2089,13 @@ function changedSince(project, commit) {
       .filter((m) => m && isOwn(m[2]))
       .map(([, id, name]) => [name, id]),
   );
-  const changed = [...then].filter(([name, id]) => !project.isStill(name, id)).map(([name]) => name);
+  const leftOut = new Set(
+    (project.git('ls-files', '-t', '-z') ?? '')
+      .split('\0')
+      .filter((l) => l.startsWith('S '))
+      .map((l) => l.slice(2)),
+  ); // by a sparse checkout
+  const changed = [...then].filter(([name, id]) => !leftOut.has(name) && !project.isStill(name, id)).map(([name]) => name);
   const added = project.files.map((f) => f.path).filter((name) => isOwn(name) && !then.has(name));
   return [...changed, ...added].filter((name) => name !== SAVED).sort();
 }
@@ -2064,8 +2120,6 @@ function readFile(name, { fs }) {
   if (fs.statSync(name).isDirectory()) refuse(`${name} is a folder. Which file has the answers?`);
   return fs.readFileSync(name, 'utf8');
 }
-
-const commitIn = (head) => /@\s*([0-9a-f]{7,40})\b/.exec(head.repo ?? '')?.[1];
 
 /** Earlier answers that a change may have made stale, because they cite a changed file or a folder with one in it. */
 function staleAnswers(sheet, changed, always = []) {
@@ -2158,6 +2212,7 @@ function runCheck([dir = '.'], flags, node) {
   const stale = changed ? staleAnswers(sheet, changed) : [];
   const doubts = [
     ...problems,
+    ...(from ? [] : [`${SAVED} doesn't say which commit it graded, so nobody can tell which answers are out of date`]),
     ...(changed ? [] : [`can't tell what changed since ${from}. ${gitSays(project)} (In CI, check out with fetch-depth: 0.)`]),
     ...(stale.length ? [`the code behind these answers has changed since ${from}: ${stale.join(', ')}`] : []),
   ];
@@ -2227,6 +2282,6 @@ async function main(argv) {
   if (summary && text && argv[0] === 'check') tools.fs.appendFileSync(summary, `${text}\n${note}`);
 }
 
-globalThis.codeGrader = { VERSION, AREAS, KINDS, STAKES, WEIGHTS, CHECKS, checksFor, customProblems, scan, isOwn, worthReading, grade, parseAnswers, parsePlace, excerpt, answerProblems, lineCounter, placesIn, letterFor, brief, report, afterBlockers, settingsIn, hideSecrets, handbook, SITE };
+globalThis.codeGrader = { VERSION, AREAS, KINDS, STAKES, WEIGHTS, CHECKS, checksFor, customProblems, scan, isOwn, worthReading, grade, parseAnswers, parsePlace, excerpt, answerProblems, commitIn, lineCounter, placesIn, letterFor, brief, report, afterBlockers, settingsIn, hideSecrets, handbook, SITE };
 if (typeof document === 'undefined' && typeof process !== 'undefined' && !globalThis.codeGraderNoMain) main(process.argv.slice(2));
 })();

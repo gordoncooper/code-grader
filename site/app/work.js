@@ -1,7 +1,8 @@
 // The sheet being marked: what was scanned, the answers so far, and the link that holds both.
 import { LoadProblem } from './load.js';
 
-const { STAKES, answerProblems, checksFor, customProblems, excerpt, grade, lineCounter, parseAnswers, parsePlace, placesIn, scan, settingsIn } = codeGrader;
+const { STAKES, answerProblems, checksFor, commitIn, customProblems, excerpt, grade, lineCounter, parseAnswers, parsePlace, placesIn, scan, settingsIn } =
+  codeGrader;
 
 const SAVE_AFTER = 250; // milliseconds
 
@@ -22,12 +23,17 @@ export class Work {
     if (!scanned.size.lines) throw new LoadProblem('There is no source code in there that this can read.');
     scanned.read = scanned.read.slice(0, 25);
     const texts = new Map(files.map((f) => [f.path, f.text]));
-    const work = new Work({ repo, sha, kinds: scanned.kinds, stakes: custom.stakes ?? 'normal', custom, scanned, answers: [] }, texts);
+    const work = new Work({ repo, sha, kinds: scanned.kinds, stakes: custom.stakes ?? 'normal', custom, scanned, answers: [], answersFrom: '' }, texts);
     const saved = textOf('code-grade.txt');
     if (!saved) return { work, note: '' };
     const { problem, wrong } = work.mark(saved);
     if (problem) return { work, note: `Its saved answers weren't used: ${problem}` };
-    return { work, note: wrong.length ? `${wrong.length} of its saved answers no longer fit the code and were left out.` : '' };
+    const from = commitIn(parseAnswers(saved).head);
+    const notes = [
+      wrong.length && `${wrong.length} of its saved answers no longer fit the code and were left out.`,
+      !(from && sha) && `Its saved answers were made ${from ? `at ${from}` : "at a commit they don't name"}. This page can't tell what has changed since.`,
+    ];
+    return { work, note: notes.filter(Boolean).join(' ') };
   }
 
   static async fromLink(hash) {
@@ -45,8 +51,8 @@ export class Work {
   }
 
   async toLink() {
-    const { repo, sha, kinds, stakes, custom, scanned, answers } = this;
-    const text = JSON.stringify({ repo, sha, kinds, stakes, custom, scanned, answers });
+    const { repo, sha, kinds, stakes, custom, scanned, answers, answersFrom } = this;
+    const text = JSON.stringify({ repo, sha, kinds, stakes, custom, scanned, answers, answersFrom });
     const bytes = await through(new CompressionStream('deflate-raw'), new TextEncoder().encode(text));
     const binary = Array.from(bytes, (b) => String.fromCharCode(b)).join('');
     return `#g=${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
@@ -78,7 +84,8 @@ export class Work {
   }
 
   grade() {
-    return grade({ facts: this.scanned.facts, answers: this.answers, kinds: this.kinds, stakes: this.stakes, custom: this.custom, repo: this.title });
+    const repo = this.answersFrom ? `${this.title}, with answers from ${this.answersFrom}` : this.title;
+    return grade({ facts: this.scanned.facts, answers: this.answers, kinds: this.kinds, stakes: this.stakes, custom: this.custom, repo });
   }
 
   /** An answer given by hand. It replaces whatever was there, and a change of mind drops words that no longer fit. */
@@ -104,30 +111,34 @@ export class Work {
    */
   mark(text) {
     const { head, answers } = parseAnswers(text, this.#isFile);
-    const { problem, kinds, stakes } = settingsIn(head);
+    const { problem, kinds = this.kinds, stakes = this.stakes } = settingsIn(head);
     if (problem) return { problem, marked: 0, wrong: [] };
-    this.kinds = kinds ?? this.kinds;
-    this.stakes = stakes ?? this.stakes;
+    const checks = checksFor({ kinds, stakes, custom: this.custom });
     const lineCount = this.#texts.size ? lineCounter(this.#texts) : undefined; // a sheet from a link comes without the code
-    const checked = answers.map((a) => ({ answer: a, problems: answerProblems(a, this.checks, lineCount) }));
+    const checked = answers.map((a) => ({ answer: a, problems: answerProblems(a, checks, lineCount) }));
     const sound = checked.filter((c) => !c.problems.length).map((c) => c.answer);
+    const wrong = checked.flatMap((c) => c.problems);
+    if (!sound.length) return { marked: 0, wrong };
     const ids = new Set(sound.map((a) => a.id));
+    const from = commitIn(head)?.slice(0, 10) ?? '';
+    Object.assign(this, { kinds, stakes, answersFrom: this.sha && !this.sha.startsWith(from) ? from : '' });
     this.answers = [...this.answers.filter((a) => !ids.has(a.id)), ...sound];
-    return { marked: ids.size, wrong: checked.flatMap((c) => c.problems) };
+    return { marked: ids.size, wrong };
   }
 
+  /** The cited code, unless the answers are about another commit: then the lines here may not be the ones that were meant. */
   codeAt(place) {
     const p = parsePlace(place);
-    const text = p && this.#texts.get(p.path);
+    const text = p && !this.answersFrom && this.#texts.get(p.path);
     return text && p.start ? excerpt(text.split('\n'), p) : '';
   }
 
   /** Where a cited place can be read on GitHub, if the code came from there. */
-  addressOf(place) {
+  addressOf(place, commit = this.sha) {
     const p = parsePlace(place);
     if (!p || !this.sha || !/^[\w.-]+\/[\w.-]+$/.test(this.repo)) return null;
     const lines = p.start ? `#L${p.start}${p.end > p.start ? `-L${p.end}` : ''}` : '';
-    return `https://github.com/${this.repo}/blob/${this.sha}/${p.path.split('/').map(encodeURIComponent).join('/')}${lines}`;
+    return `https://github.com/${this.repo}/blob/${commit}/${p.path.split('/').map(encodeURIComponent).join('/')}${lines}`;
   }
 }
 
@@ -153,7 +164,7 @@ function isSheet(s) {
   const places = (leads) => Object.values(leads ?? {}).every((l) => each(l?.shown, (x) => texts([x.where, x.means, x.line])));
   const facts = (all) => all && Object.values(all).every((f) => f && texts([f.verdict, f.note]) && texts(f.where));
   return (
-    texts([s?.repo, s?.sha]) &&
+    texts([s?.repo, s?.sha, s?.answersFrom]) &&
     texts(s.kinds) &&
     Object.hasOwn(STAKES, s.stakes) &&
     customProblems(s.custom).length === 0 &&

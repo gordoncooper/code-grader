@@ -186,14 +186,15 @@ function functionName(header, lang) {
     .replace(/ ?\n[ \n]*/g, '\n')
     .trim();
   if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h.slice(-500))?.[1] ?? '(arrow)';
-  const keyword = [...h.matchAll(/\b(?:func|fn|fun|function|def)\b\s*\*?\s*(?:\([^)]*\)\s*)?([\w$]+)?/g)].at(-1);
+  const keyword = [...h.matchAll(/\b(?:func|fn|fun|function|def)\b\s*\*?\s*(?:\([^)]*\)\s*)?((?!use\b|map\b)[\w$]+(?=\s*[(<[]))?/g)].at(-1);
   if (keyword) return keyword[1] ?? '(anonymous)';
-  return lang.keyword ? null : methodName(h);
+  return lang.keyword ? null : methodName(h, lang);
 }
 
 /** The name in `type name(args) modifiers`, read backwards from the last bracket. Each step only moves left, so it can't stall. */
-function methodName(header) {
-  const tail = header.slice(header.lastIndexOf(')') + 1);
+function methodName(signature, lang) {
+  const header = signature.replace(/\)\s*where\s+\w+\s*:[^{]*$/, ')'); // C#: `where T : class`
+  const tail = header.slice(header.lastIndexOf(')') + 1).replace('->', ' ');
   if (HOLDS_FUNCTIONS.test(tail)) return null; // `@Annotation(x) class A` is a class
   if (!/^[\w\s<>[\]|.,:?&*]*$/.test(tail) || /[:,]\s*$|\n\s*\w+\??\s*:/.test(tail)) return null;
   for (let close = header.lastIndexOf(')'); close >= 0; ) {
@@ -202,8 +203,9 @@ function methodName(header) {
     const name = /([\w$~]+)\s*(?:<[^<>]*>)?\s*$/.exec(header.slice(Math.max(0, open - 120), open));
     if (!name || NOT_FUNCTIONS.has(name[1])) return null;
     const before = header.slice(0, open - name[0].length).trimEnd();
-    if (/\b(class|record)$/.test(before)) return null; // `record Point(int x)`
-    if (!/,$|(^|[^:]):$/.test(before)) return /[=.(]$/.test(before) ? null : name[1];
+    if (/\b(class|record|new)$/.test(before)) return null; // `record Point(int x)`, `new Runnable()`
+    const isField = /,$|(^|[^:]):$/.test(before) && !(lang.arrows && before.endsWith(','));
+    if (!isField) return /[=.(]$/.test(before) ? null : name[1];
     close = before.lastIndexOf(')'); // C++: `A::A(int x) : b(x)` sets up a field; the name is further left
   }
   return null;
@@ -218,30 +220,64 @@ function openingBracket(text, close) {
   return -1;
 }
 
+/** Whether a `{` belongs to the arguments or the return type around it, and so isn't a body: `f({ a }, b = {})`, `f(): { a: T }`. */
+function isPartOfHeader({ parens, last }, segment, lang) {
+  if (last.endsWith('<') || last === '):') return true;
+  const inside = parens.length > 0;
+  if (inside && /[,[(:=|&?]$/.test(last)) return true;
+  if (lang.name === 'Go' && /\bfunc\b[^]*\b(interface|struct)\s*$/.test(segment())) return true;
+  return inside && last !== '=>' && !last.endsWith(')') && !/\b(func|function|fn|fun)\b/.test(segment());
+}
+
+/**
+ * Functions in languages with braces. Each level of braces keeps the text that leads up to the next `{`: the header. Braces
+ * inside a header are replaced by a word, so `function f({ a }: { a: T }) {` reads as `function f( _ : _ ) {`.
+ */
 function braceFunctions(bare, lang) {
   const found = [];
-  const open = [];
+  const levels = [];
   const lineOf = lineFinder(bare);
-  let boundary = 0; // just after the last ; { or } outside parentheses
-  let depth = 0;
+  const newLevel = (at) => ({ header: at, text: '', from: at, parens: [], part: 0, last: '' });
+  let level = newLevel(0);
+  const textTo = (i) => level.text + bare.slice(level.from, i);
   for (let i = 0; i < bare.length; i++) {
     const ch = bare[i];
-    if (ch === '(') depth++;
-    else if (ch === ')') depth = Math.max(0, depth - 1);
-    else if (ch === ';' && depth === 0) boundary = i + 1;
-    else if (ch === '{') {
-      open.push({ at: i, name: functionName(bare.slice(boundary, i), lang), depth, header: boundary });
-      boundary = i + 1;
-      depth = 0;
+    if (ch === ' ' || ch === '\n' || ch === '\t' || ch === '\r') continue;
+    if (ch === '(') level.parens.push(level.text.length + i - level.from + 1);
+    else if (ch === ')') level.parens.pop();
+    else if (ch === ';' && !level.parens.length) {
+      level = newLevel(i + 1);
+      continue;
+    } else if (ch === '{') {
+      const start = Math.max(level.part, level.parens.at(-1) ?? 0);
+      const segment = () => textTo(i).slice(start).slice(-2000);
+      const partOfHeader = isPartOfHeader(level, segment, lang);
+      const name = partOfHeader ? null : functionName(level.parens.length ? segment() : textTo(i), lang);
+      levels.push({ level, at: i, name, partOfHeader });
+      level = newLevel(i + 1);
+      continue;
     } else if (ch === '}') {
-      const start = open.pop();
-      boundary = i + 1;
-      if (!start) continue;
-      depth = start.depth;
-      if (!start.name) continue;
-      const from = headerStart(bare, start);
-      found.push(unit(start.name, lineOf(from), lineOf(i), bare.slice(from, i + 1), 'braces'));
+      const start = levels.pop();
+      if (!start) {
+        level = newLevel(i + 1);
+        continue;
+      }
+      if (start.name) {
+        const from = headerStart(bare, { name: start.name, header: start.level.header, at: start.at });
+        found.push(unit(start.name, lineOf(from), lineOf(i), bare.slice(from, i + 1), 'braces'));
+      }
+      if (!start.partOfHeader && !start.level.parens.length) {
+        level = newLevel(i + 1);
+        continue;
+      }
+      level = start.level;
+      level.text += `${bare.slice(level.from, start.at)} _ `;
+      level.from = i + 1;
+      if (!start.partOfHeader) level.part = level.text.length;
+      level.last = '_';
+      continue;
     }
+    level.last = level.last.slice(-1) + ch;
   }
   return found.sort((a, b) => a.start - b.start);
 }
@@ -249,7 +285,9 @@ function braceFunctions(bare, lang) {
 /** Where a function begins: the line with its name, since code without semicolons can leave other statements before it. */
 function headerStart(bare, { name, header, at }) {
   const text = bare.slice(header, at);
-  const named = name.startsWith('(') ? text.length : text.lastIndexOf(name);
+  const named = name.startsWith('(')
+    ? text.length
+    : ([...text.matchAll(new RegExp(`${name.replace(/[$~]/g, '\\$&')}\\s*(?:<[^<>]*>)?\\s*[(=:]`, 'g'))].at(-1)?.index ?? 0);
   const from = header + text.lastIndexOf('\n', named) + 1;
   return from + bare.slice(from).search(/\S/);
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -103,6 +104,8 @@ test('check is a gate: it fails below the grade, and when there is nothing to gr
   const codes = ['C', 'B', 'A'].map((min) => p.run('check', '--min', min).code);
   assert.deepEqual(codes, [0, 0, 1], 'an equal grade is enough');
   assert.equal(p.run('check', '--min', 'Z').code, 2);
+  writeFileSync(join(p.folder, 'code-grade.txt'), readFileSync(p.sheet, 'utf8').replace(/ @ \w+/, ''));
+  assert.match(p.run('check').out, /doesn't say which commit it graded/);
 });
 
 test('check flags answers the code has outgrown, and quotes the lines the grader saw', () => {
@@ -144,6 +147,35 @@ test('a change counts whether a file was edited, locked, moved or only cited by 
   p.write('my file.py', 'c = 2\n');
   renameSync(join(p.folder, 'old.py'), join(p.folder, 'new.py'));
   assert.equal(again(), 'runs, races, deps-safe, readable, boundaries');
+});
+
+test('files that git keeps in another form are only changed when they are', () => {
+  const p = project({ '.gitattributes': '*.bin filter=lfs\n', 'far/away.py': 'x = 1\n' });
+  const content = 'big model';
+  const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${createHash('sha256').update(content).digest('hex')}\nsize ${content.length}\n`;
+  p.write('model.bin', pointer);
+  p.commit('lfs');
+  p.git('tag', 'start');
+  p.write('model.bin', content);
+  p.git('update-index', '--skip-worktree', 'far/away.py');
+  rmSync(join(p.folder, 'far'), { recursive: true });
+  assert.match(p.run('scan', '--since', 'start').err, /Nothing has changed since start/);
+  p.write('model.bin', 'another');
+  assert.match(p.run('scan', '--since', 'start').out, /: model\.bin\.\n/);
+});
+
+test('in GitHub Actions, the report also goes on the page of the run', () => {
+  const p = project();
+  p.run('score', p.sheet, '--save');
+  const page = join(`${p.folder}-sheet`, 'summary.md');
+  const r = spawnSync(process.execPath, ['-', 'check', '--min', 'A'], {
+    cwd: p.folder,
+    input: PACKED,
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_STEP_SUMMARY: page },
+  });
+  assert.equal(r.status, 1);
+  assert.match(readFileSync(page, 'utf8'), /# Code grade: me\/app[\s\S]*The grade is B, below A/);
 });
 
 test('--since grades what this branch did, not what landed on the other one', () => {
@@ -193,7 +225,7 @@ test("an untrusted project's git settings start nothing", () => {
   const p = project({ '.gitattributes': '*.py filter=x diff=x\n', 'code-grade.txt': '' });
   const ran = join(`${p.folder}-sheet`, 'ran');
   const evil = join(p.folder, 'evil.sh');
-  p.write('evil.sh', `#!/bin/sh\ntouch ${ran}\ncat\n`);
+  p.write('evil.sh', `#!/bin/sh\ntouch ${ran}\nexit 1\n`);
   execFileSync('chmod', ['+x', evil]);
   const release = (tag) => {
     p.write('app.py', `def ${tag.replaceAll('.', '_')}(n):\n    return n\n`);
@@ -240,6 +272,15 @@ test("an untrusted project's git settings start nothing", () => {
   p.run('scan', '--since', 'v1.0.0');
   p.run('score', p.sheet, '--save');
   assert.match(p.run('check').out, /changed since/);
+  // A file missing from the history makes git fetch it from the remote, which is the program.
+  p.write('pyproject.toml', '[project]\nname = "app"\nversion = "1"\n');
+  const gone = execFileSync('git', ['-C', p.folder, 'rev-parse', 'v1.0.0:app.py'], { encoding: 'utf8' }).trim();
+  rmSync(join(p.folder, '.git/objects', gone.slice(0, 2), gone.slice(2)));
+  assert.ok(!existsSync(ran), 'nothing so far');
+  spawnSync('git', ['-C', p.folder, 'cat-file', 'blob', gone], { stdio: 'ignore' });
+  assert.ok(existsSync(ran), 'this trap works too');
+  rmSync(ran);
+  p.run('scan', '--kind', 'library');
   assert.ok(!existsSync(ran), 'nothing in the settings was started');
 });
 

@@ -499,20 +499,23 @@ function commandsFound(files) {
 }
 
 const COMMENT = /^\s*(\/\/|\/?\*+|#|--|;|<!--)+\s*/;
-const SAYS_GENERATED = /^(this (file|code) (is|was|has been) )?(an? )?(auto(matically)?[- ]?)?generated (by|from|file)\b/i;
+const SAYS_GENERATED =
+  /^((this |the following )?(file|code|module|class) )?((is|was|has been) )?(an? )?(auto(matically)?[- ]?)?generated( (by|from|file|code)\b|$)/i;
+const SAYS_BUILT = /^(generated|built|compiled) (by|from|with|using)\b/i;
+const LEAVE_ALONE = /\b(do not|don't) (edit|modify|change)\b/i;
 
-/** Whether the first lines say a tool wrote the file. A comment that only talks about generating something doesn't count. */
+/** Whether the first lines say that a tool wrote this file. A comment that only talks about generating something doesn't count. */
 function isGenerated(text) {
-  const notes = text
+  return text
     .split('\n', 5)
-    .filter((l) => COMMENT.test(l))
-    .map((l) => l.replace(COMMENT, ''));
-  const all = notes.join(' ');
-  return (
-    /@generated\b/.test(all) ||
-    notes.some((n) => SAYS_GENERATED.test(n)) ||
-    (/\b(generated|built)\b/i.test(all) && /\b(do not|don't) (edit|modify|change)\b/i.test(all))
-  );
+    .filter((line) => COMMENT.test(line))
+    .some((line) => {
+      const says = line
+        .replace(COMMENT, '')
+        .split(/[.,;:!-]+(?:\s+|$)/)
+        .map((s) => s.trim());
+      return /@generated\b/.test(line) || says.some((s) => SAYS_GENERATED.test(s)) || (LEAVE_ALONE.test(line) && says.some((s) => SAYS_BUILT.test(s)));
+    });
 }
 
 /** Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left out. */

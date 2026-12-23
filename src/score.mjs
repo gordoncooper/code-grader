@@ -53,6 +53,9 @@ export function parseAnswers(text, isFile) {
   return { head, answers };
 }
 
+/** The commit an answer sheet says it graded, if it does. */
+export const commitIn = (head) => /@\s*([0-9a-f]{7,64})\b/.exec(head.repo ?? '')?.[1];
+
 /** Kinds and stakes as an answer sheet names them, or a sentence saying what's wrong with them. */
 export function settingsIn(head) {
   const kinds = head.kind?.split(/[,\s+]+/).filter((k) => k && k !== 'none');

@@ -22,6 +22,7 @@ const API = [
   'parsePlace',
   'excerpt',
   'answerProblems',
+  'commitIn',
   'lineCounter',
   'placesIn',
   'letterFor',

@@ -4,8 +4,10 @@ import { languageOf } from './code.mjs';
 const TOKEN = /\b(AKIA|ASIA|gh[pousr]_|github_pat_|glpat-|[sr]k_live_|sk-|xox[baprs]-|AIza|eyJ)[\w-]{8,}/g;
 const LONG_KEY = /[A-Za-z0-9+/]{40,}={0,2}/g; // the inside of a key file; a commit's 40 hex digits have no capitals
 const IN_ADDRESS = /(\w:\/\/)[^\s/@"'`]+@/g;
-const NAME = '[\\w-]*(?:secret|passw(?:or)?d|passphrase|pwd|credential|authorization|token|(?:api|private|signing|access|encryption)[_-]?key)[\\w-]*';
-const QUOTED = new RegExp(`(${NAME}["'\`)\\]]*(?:\\s*:\\s*[\\w&<>' ]{1,40})?\\s*(?:=>|:=|[=:,(])\\s*)(["'\`])(?:(?!\\2).)+\\2`, 'gi');
+const NAME =
+  '[\\w-]*(?:secret|passw(?:or)?d|passphrase|pwd|credential|authorization|token|(?:api|private|signing|access|encryption)[_-]?key|[_-]key(?![a-z])|[_-]?pass(?![a-z]))[\\w-]*';
+const QUOTED = new RegExp(`(${NAME}["'\`)\\]]*(?:\\s*:\\s*[\\w&<>' ]{1,40})?\\s*(?:=>|:=|[=:,(]|\\|\\||\\?\\?|\\bor\\b)\\s*)(["'\`])(?:(?!\\2).)+\\2`, 'gi');
+const IN_TEXT = new RegExp(`([?&;"'\`]\\s*${NAME}\\s*=\\s*)[^\\s&;"'\`]+`, 'gi'); // ?api_key=… in an address, Password=… in a connection string
 const SETTING = new RegExp(`(${NAME}["']?\\s*[:=]\\s*)\\S.*$`, 'gim');
 const DOCKER_SETTING = new RegExp(`(${NAME}\\s+)[^\\s=].*$`, 'gim');
 
@@ -15,7 +17,8 @@ export function hideSecrets(text, { path = '', strict = false } = {}) {
     .replace(TOKEN, '$1…')
     .replace(LONG_KEY, (run) => (/[A-Z]/.test(run) && /[a-z]/.test(run) && /\d/.test(run) ? '…' : run))
     .replace(IN_ADDRESS, '$1…@')
-    .replace(QUOTED, '$1$2…$2');
+    .replace(QUOTED, '$1$2…$2')
+    .replace(IN_TEXT, '$1…');
   const lang = languageOf(path);
   if (!lang || lang.name === 'Shell') out = out.replace(SETTING, '$1…');
   if (/(^|\/)Dockerfile[^/]*$/.test(path)) out = out.replace(DOCKER_SETTING, '$1…');

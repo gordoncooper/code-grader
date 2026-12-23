@@ -2,7 +2,7 @@
 import { VERSION, KINDS, STAKES, customProblems, checksFor } from './rubric.mjs';
 import { languageOf, publicNames, strip } from './code.mjs';
 import { factFor, isOwn, isSource, scan, worthReading } from './scan.mjs';
-import { excerpt, grade, lineCounter, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
+import { commitIn, excerpt, grade, lineCounter, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
 import { COMMAND, brief, handbook, report } from './render.mjs';
 
 const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
@@ -86,6 +86,7 @@ function openProject(dir, { fs, path, run, hash }) {
   const names = listed === null ? walk(root, fs, path) : listed.split('\0').filter(Boolean);
   const texts = new Map(); // only files the project lists, so an answer can't reach outside it
   for (const name of names) if (isPlainFile(root, name, { fs, path })) texts.set(name, readText(path.join(root, name), name, fs));
+  const usesLfs = [...texts].some(([name, text]) => /(^|\/)\.gitattributes$/.test(name) && text?.includes('filter=lfs'));
   return Object.assign(project, {
     files: [...texts].map(([name, text]) => ({ path: name, text })),
     name: repoName(project.git('config', '--get', 'remote.origin.url') ?? '') || path.basename(path.resolve(dir)),
@@ -107,7 +108,9 @@ function openProject(dir, { fs, path, run, hash }) {
       if (fs.statSync(full).size > MAX_COMPARED) return true;
       const bytes = fs.readFileSync(full);
       const idOf = (b) => hash(id.length === 64 ? 'sha256' : 'sha1', `blob ${b.length}\0`, b);
-      return idOf(bytes) === id || idOf(Buffer.from(bytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')) === id;
+      if (idOf(bytes) === id || idOf(Buffer.from(bytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')) === id) return true;
+      // Git LFS stores a note with the file's own hash in place of the file.
+      return usesLfs && (project.git('cat-file', 'blob', id) ?? '').includes(`oid sha256:${hash('sha256', bytes)}`);
     },
   });
 }
@@ -211,7 +214,13 @@ function changedSince(project, commit) {
       .filter((m) => m && isOwn(m[2]))
       .map(([, id, name]) => [name, id]),
   );
-  const changed = [...then].filter(([name, id]) => !project.isStill(name, id)).map(([name]) => name);
+  const leftOut = new Set(
+    (project.git('ls-files', '-t', '-z') ?? '')
+      .split('\0')
+      .filter((l) => l.startsWith('S '))
+      .map((l) => l.slice(2)),
+  ); // by a sparse checkout
+  const changed = [...then].filter(([name, id]) => !leftOut.has(name) && !project.isStill(name, id)).map(([name]) => name);
   const added = project.files.map((f) => f.path).filter((name) => isOwn(name) && !then.has(name));
   return [...changed, ...added].filter((name) => name !== SAVED).sort();
 }
@@ -236,8 +245,6 @@ function readFile(name, { fs }) {
   if (fs.statSync(name).isDirectory()) refuse(`${name} is a folder. Which file has the answers?`);
   return fs.readFileSync(name, 'utf8');
 }
-
-const commitIn = (head) => /@\s*([0-9a-f]{7,40})\b/.exec(head.repo ?? '')?.[1];
 
 /** Earlier answers that a change may have made stale, because they cite a changed file or a folder with one in it. */
 function staleAnswers(sheet, changed, always = []) {
@@ -330,6 +337,7 @@ function runCheck([dir = '.'], flags, node) {
   const stale = changed ? staleAnswers(sheet, changed) : [];
   const doubts = [
     ...problems,
+    ...(from ? [] : [`${SAVED} doesn't say which commit it graded, so nobody can tell which answers are out of date`]),
     ...(changed ? [] : [`can't tell what changed since ${from}. ${gitSays(project)} (In CI, check out with fetch-depth: 0.)`]),
     ...(stale.length ? [`the code behind these answers has changed since ${from}: ${stale.join(', ')}`] : []),
   ];

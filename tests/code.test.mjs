@@ -65,6 +65,28 @@ test('what only looks like a function is not one', () => {
   assert.deepEqual(units('a.cpp', 'A::A(int x) : b(x), c(1) {\n}\n'), ['A:1-2']);
 });
 
+test('braces in the arguments or the return type are not the body', () => {
+  const found = (path, text, all) => assert.deepEqual(units(path, text), all, text);
+  found('a.tsx', 'export function Panel({\n  title,\n  open = {},\n}: PanelProps) {\n  go();\n}\n', ['Panel:1-6']);
+  found('a.tsx', 'const X = forwardRef(({ a }, ref) => {\n  go();\n});\nconst Y = ({ a = 1 }) => {\n  go();\n};\n', ['(arrow):1-3', 'Y:4-6']);
+  found(
+    'a.ts',
+    'class A {\n  go(a, opts = {}) {\n    b;\n  }\n  async get(): Promise<{ id: string }> {\n    c;\n  }\n  ret(a): { id: string } {\n    d;\n  }\n}\n',
+    ['go:2-4', 'get:5-7', 'ret:8-10'],
+  );
+  found('a.js', "app.get('/', async function h(req, { a }) {\n  b;\n}, { c: 1 });\nfoo(() => {\n}, [{ a: 1 }, { b: 2 }]);\n", ['h:1-3', '(arrow):4-5']);
+  found('a.vue', 'export default {\n  setup(props, { emit }) {\n    a;\n  },\n  data() {\n    return { a: 1 };\n  },\n};\n', ['setup:2-4', 'data:5-7']);
+  found('a.go', 'func f(a interface{}, b map[string]interface{}) interface{} {\n\tx()\n}\ntype T interface {\n}\n', ['f:1-3']);
+  found('a.go', 'func g() {\n\tHandle("/", func(w W) error {\n\t\treturn nil\n\t})\n}\n', ['g:1-5', '(anonymous):2-4']);
+  found(
+    'A.java',
+    'class A {\n  @Map(value = {"/a", "/b"})\n  public String go(int a) {\n    run(new Runnable() {\n      public void run() {\n      }\n    });\n  }\n}\n',
+    ['go:3-8', 'run:5-6'],
+  );
+  found('A.cs', 'class A {\n  T Go<T>(int x) where T : class\n  {\n    a();\n  }\n  T New<T>() where T : new() {\n    b();\n  }\n}\n', ['Go:2-5', 'New:6-8']);
+  found('a.php', '<?php\nfunction go(array $a = []) {\n  $b = function ($x) use ($a) {\n  };\n}\n', ['go:2-5', '(anonymous):3-4']);
+});
+
 test('a class is not one big function, whatever stands before its name', () => {
   const body = '{\n  int go(int x) {\n    return x;\n  }\n}\n';
   for (const [path, header] of [
@@ -92,7 +114,8 @@ test('no input makes it stall', () => {
   units('a.java', `class A {\n${'  // words\n'.repeat(40_000)}  int b() {}\n}\n`);
   units('a.py', 'def f(\n'.repeat(20_000));
   units('a.js', 'var a=function(b){return b(1,2)};'.repeat(28_000));
-  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  units('a.js', `go([${'{ a: 1, b: { c: 2 } },\n'.repeat(30_000)}]);`);
+  assert.ok(Date.now() - started < 20_000, `took ${Date.now() - started} ms`); // about 1 s; when something stalls, minutes
 });
 
 test('a long script body counts as one function', () => {

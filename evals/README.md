@@ -49,3 +49,15 @@ And what they don't:
 - The change to passes came from a failure. Under the first wording, Haiku found 2 of 8 defects in `schedule` and gave it an A, because it passed checks it hadn't done.
 - The real defects came from version 6 reports, so a defect that both versions miss doesn't show up here.
 - One run per row is thin evidence. Treat a difference of a few points as noise.
+
+## Its own grade
+
+Fresh Opus graders that hadn't seen this project before graded three versions of it, the day it was written:
+
+| Version | Grade | What decided it |
+|---|---|---|
+| First draft | F (55) | About 40 defects, from a link that led out of the project to a website that lost typed text |
+| Second | F (78 with its blocker fixed) | A project sent as an archive could start a program through its git settings |
+| Third | B (86) | React components counted as one-line functions, and old saved answers shown as current |
+
+Every defect in those three reports was checked and fixed, and nearly all have a test now.
