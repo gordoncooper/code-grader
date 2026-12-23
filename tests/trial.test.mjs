@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { readProject, scan } from '../src/scan.mjs';
+import { mistakesFor } from '../src/mistakes.mjs';
+
+const GRADER = fileURLToPath(new URL('../bin.mjs', import.meta.url));
+const folders = [];
+after(() => folders.forEach((f) => rmSync(f, { recursive: true, force: true })));
+
+/** The changed lines for one file, by kind. */
+function mistakes(path, text, most = 20) {
+  const files = [{ path, text }];
+  return Object.fromEntries(mistakesFor(readProject(files).source, scan(files).read, most).map((m) => [m.kind, m.now.trim()]));
+}
+
+test('each language gets mistakes that it can compile', () => {
+  assert.deepEqual(
+    mistakes(
+      'src/a.py',
+      'def a(n, who):\n    if n < 1 and who:\n        raise ValueError("no < here")\n    return n - 1\n\ndef b(n):\n    if n == 2:\n        return True\n',
+    ),
+    {
+      check: 'if False and (n == 2):',
+      limit: 'if n <= 1 and who:',
+      logic: 'if n < 1 or who:',
+      equal: 'if n != 2:',
+      'by one': 'return n + 1',
+      answer: 'return False',
+    },
+  );
+  const one = (path, text) => mistakes(path, text).check;
+  assert.equal(one('src/a.js', 'function a(n) {\n  if (f(n) > 1) throw new Error("x");\n}\n'), 'if (false && (f(n) > 1)) throw new Error("x");');
+  assert.equal(one('src/A.java', 'class A {\n  int a(int n) {\n    if (n > 1) {\n      return 0;\n    }\n    return n;\n  }\n}\n'), 'if (false && (n > 1)) {');
+  assert.equal(one('src/a.go', 'package a\n\nfunc a(n int) error {\n\tif n > 1 {\n\t\treturn errNo\n\t}\n\treturn nil\n}\n'), 'if false && (n > 1) {');
+  assert.equal(
+    one('src/a.go', 'package a\n\nfunc a() error {\n\tif err := b(); err != nil {\n\t\treturn err\n\t}\n\treturn nil\n}\n'),
+    undefined,
+    'err is used later',
+  );
+  assert.equal(one('src/a.rb', 'def a(n)\n  raise "no" if n > 1\nend\n'), 'raise "no" if false && (n > 1)');
+  assert.equal(one('src/a.js', 'function a(n) {\n  if (n) {\n    go();\n  }\n}\n'), undefined, 'not a check that ends something');
+  assert.deepEqual(mistakes('src/a.ts', 'export const a = (n: Array<string>) => `${n} < 1 && x`;\n'), {}, 'neither types nor texts are touched');
+});
+
+const CART =
+  'function total(prices) {\n  if (!Array.isArray(prices)) throw new TypeError("no");\n  return prices.length === 0 ? 0 : prices.reduce((a, b) => a + b);\n}\nmodule.exports = { total };\n';
+
+function shop(check) {
+  const folder = mkdtempSync(join(tmpdir(), 'trial-'));
+  folders.push(folder);
+  mkdirSync(join(folder, 'src'));
+  writeFileSync(join(folder, 'src/cart.js'), CART);
+  writeFileSync(join(folder, 'check.js'), `const { total } = require('./src/cart.js');\n${check}\n`);
+  return folder;
+}
+const cartIn = (folder) => readFileSync(join(folder, 'src/cart.js'), 'utf8');
+
+/** Starts the command and waits for the end; `meanwhile` gets the running program. */
+function trial(folder, command, meanwhile = () => {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [GRADER, 'tests', command, folder], { env: { ...process.env, SHOP_TOKEN: 'x' } });
+    const said = { out: '', err: '' };
+    child.stdout.on('data', (d) => (said.out += d));
+    child.stderr.on('data', (d) => (said.err += d));
+    child.on('close', (code) => resolve({ ...said, code }));
+    meanwhile(child);
+  });
+}
+const NODE = JSON.stringify(process.execPath);
+
+test('it says which mistakes the tests notice, and leaves the code as it was', async () => {
+  const half = shop('if (total([1, 2]) !== 3 || total([]) !== 0) process.exit(1);\nif (process.env.SHOP_TOKEN) process.exit(1);');
+  const { out, code } = await trial(half, `${NODE} check.js`);
+  assert.equal(code, 0);
+  assert.match(out, /\*\*1 of 2\*\* small mistakes were noticed/);
+  assert.match(out, /`src\/cart.js:2` in total\n  - was: .*\n  - now: `if \(false && \(!Array/);
+  assert.equal(cartIn(half), CART);
+});
+
+test('tests that fail to begin with show nothing', async () => {
+  const { err, code } = await trial(shop('console.log("no such thing"); process.exit(1);'), `${NODE} check.js`);
+  assert.equal(code, 2);
+  assert.match(err, /doesn't pass before anything is broken[^]*no such thing/);
+});
+
+const until = async (isSo) => {
+  for (let i = 0; i < 200 && !isSo(); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(isSo());
+};
+
+test('a stop halfway puts the code back, now or on the next run', { skip: process.platform === 'win32' }, async () => {
+  const folder = shop("if (require('fs').readFileSync('src/cart.js', 'utf8').includes('false &&')) setTimeout(() => {}, 60000);");
+  const stopWith = (signal) => trial(folder, `${NODE} check.js`, (child) => until(() => cartIn(folder) !== CART).then(() => child.kill(signal)));
+  assert.match((await stopWith('SIGTERM')).err, /The code is as it was/);
+  assert.equal(cartIn(folder), CART);
+  await stopWith('SIGKILL');
+  assert.notEqual(cartIn(folder), CART, 'nobody can catch this one');
+  await trial(folder, 'false');
+  assert.equal(cartIn(folder), CART, 'so the next run repairs it first');
+  assert.ok(
+    !readdirSync(tmpdir()).some(
+      (f) => f.startsWith('code-grader-') && existsSync(join(tmpdir(), f)) && readFileSync(join(tmpdir(), f), 'utf8').includes(folder),
+    ),
+  );
+});

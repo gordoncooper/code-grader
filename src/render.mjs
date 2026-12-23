@@ -1,7 +1,7 @@
 // Everything people and agents read: the brief that starts a grade, the report that ends it, and the no-tools page.
 import { AREAS, CHECKS, KINDS } from './checks.mjs';
 import { RUBRICS, VERSION, WORDS, checksFor, picksOf, questionOf, rubricCode, rubricName } from './rubrics.mjs';
-import { factFor } from './scan.mjs';
+import { factFor } from './facts.mjs';
 import { askedOf, parsePlace } from './score.mjs';
 import { hideSecrets } from './secrets.mjs';
 
@@ -10,7 +10,8 @@ export const COMMAND = `curl -fsSL ${SITE}grader.js | node -`;
 export const pageOf = (rubric) => (rubric === 'overall' ? 'grade.md' : `rubrics/${rubric}.md`);
 
 const MARK = { pass: '✅', part: '🟡', fail: '❌', skip: '⏭️', na: '➖', open: '❔' };
-const BUDGET = 3000;
+const BUDGET = 3000; // lines of source to read in a big project
+const AT_MOST = 1000; // of which from one file
 
 const RULES = `**Answers**
 - \`pass\`: it holds up, and you can show it. Name the file, then after the \`|\` say what you ran or traced and what came out. "Looks fine" isn't an answer: if you didn't check, check, or answer \`skip\`.
@@ -84,15 +85,17 @@ function leadLines(leads, checks) {
 }
 
 function readingList(read) {
+  const total = read.reduce((n, f) => n + f.lines, 0);
   const list = [];
   let lines = 0;
   for (const f of read) {
     if (lines >= BUDGET || list.length >= 25) break;
     list.push(f);
-    lines += f.lines;
+    lines += Math.min(f.lines, AT_MOST);
   }
-  const total = read.reduce((n, f) => n + f.lines, 0);
-  const files = list.map((f) => `${f.path} (${f.lines}${f.fixes > 2 ? `, fixed ${f.fixes} times` : ''})`).join(', ');
+  const files = list
+    .map((f) => `${f.path} (${f.lines}${total > BUDGET && f.lines > AT_MOST ? ', the main parts' : ''}${f.fixes > 2 ? `, fixed ${f.fixes} times` : ''})`)
+    .join(', ');
   return total <= BUDGET
     ? `Read all the source, ${total} lines: ${files}`
     : `Read about ${BUDGET.toLocaleString('en-US')} lines, starting with the files that matter most: ${files}`;

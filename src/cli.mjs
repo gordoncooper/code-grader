@@ -2,8 +2,12 @@
 import { KINDS } from './checks.mjs';
 import { RUBRICS, VERSION, checksFor, customProblems, readRubric, rubricCode, unknownRubric, withRubric } from './rubrics.mjs';
 import { languageOf, publicNames, strip } from './code.mjs';
-import { factFor, isOwn, isSource, scan, worthReading } from './scan.mjs';
+import { factFor } from './facts.mjs';
+import { isOwn, isSource, worthReading } from './files.mjs';
+import { mistakesFor } from './mistakes.mjs';
+import { readProject, scan } from './scan.mjs';
 import { askedOf, commitIn, excerpt, grade, lineCounter, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
+import { Swapper, seconds, trialReport, tryMistakes } from './trial.mjs';
 import { COMMAND, brief, handbook, report, rubricList } from './render.mjs';
 
 const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
@@ -17,6 +21,9 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
       --save            also keep the answers in the project, as code-grade.txt
   check [DIR]           for CI: score the saved answers against the code as it is now
       --min LETTER      exit 1 below this grade, or when there are no saved answers
+  tests "COMMAND" [DIR] test the tests: break the code in small ways, one at a time, run COMMAND, and say which ones it missed
+      --in PATH         only break this file or folder
+      --minutes N       stop after this long (10 when left out)
   rubrics               list the rubrics: each one answers a question
   rubric [NAME]         print one rubric, with the whole method, on one page
 
@@ -31,7 +38,7 @@ Settings that belong to the project go in code-grade.json: rubric, strict, kinds
 const MAX_BYTES = 1_000_000; // a bigger file isn't read as code
 const MAX_COMPARED = 100_000_000; // nor is one this big compared with its earlier self
 const SAVED = 'code-grade.txt';
-const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min'];
+const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'minutes'];
 const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'help', 'version'];
 
 class Refusal extends Error {}
@@ -405,16 +412,63 @@ function runCheck([dir = '.'], flags, node) {
   };
 }
 
+const MISTAKES = 12;
+
+/** Breaks the code in small ways to see whether the tests notice. The only command that changes files or runs the project's code. */
+async function runTrial([command, dir = '.'], flags, node) {
+  if (!command) refuse('Which command runs the tests? For example: tests "npm test"');
+  const minutes = Number(flags.minutes ?? 10);
+  if (!(minutes > 0)) refuse('--minutes takes a number above 0.');
+  const project = openProject(dir, node);
+  const swapper = new Swapper(node.fs, node.path.join(node.tmp, `code-grader-${node.hash('sha1', node.fs.realpathSync(dir)).slice(0, 12)}.json`));
+  const left = swapper.recover();
+  if (left) return runTrial([command, dir], flags, node); // read it again as it should be
+  const at = flags.in?.replace(/^\.\//, '').replace(/\/$/, '');
+  const { ignore } = settingsOf(project);
+  const { source } = readProject(project.files, ignore);
+  const { read } = scanProject(project, undefined, { ignore });
+  const mistakes = mistakesFor(
+    source.filter((f) => !at || f.path === at || f.path.startsWith(`${at}/`)),
+    read,
+    MISTAKES * 2,
+  );
+  if (!mistakes.length) refuse(`Found nothing to break in ${flags.in ?? dir}. It looks for functions with conditions, limits and yes/no answers.`);
+  const running = {};
+  const stop = () => {
+    running.isOver = true;
+    running.stop?.();
+    swapper.undo();
+  };
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  signals.forEach((name) => process.on(name, stop));
+  const began = Date.now();
+  try {
+    const { first, tried } = await tryMistakes({ command, dir, mistakes, most: MISTAKES, minutes, swapper, node, say: node.say, running });
+    if (running.isOver) return { note: 'Stopped. The code is as it was.\n', code: 1 };
+    if (!first.ok) {
+      const why = first.late
+        ? `They were still running after ${seconds(first.ms)}.`
+        : `The last thing it printed:\n\n${first.output.trim().split('\n').slice(-12).join('\n')}`;
+      return { note: `\`${command}\` doesn't pass before anything is broken, so it can't show what the tests notice. ${why}\n`, code: 2 };
+    }
+    return { text: trialReport({ tried, command, ms: Date.now() - began }) };
+  } finally {
+    swapper.undo();
+    signals.forEach((name) => process.off(name, stop));
+  }
+}
+
 /** Each command, how many words it takes, and its options. */
 const COMMANDS = {
   scan: [runScan, 1, ['since', 'answers', 'json', 'rubric', 'strict', 'kind']],
   score: [runScore, 2, ['json', 'save', 'rubric', 'strict', 'kind']],
   check: [runCheck, 1, ['min', 'rubric', 'strict', 'kind']],
+  tests: [runTrial, 2, ['in', 'minutes']],
   rubric: [([name = 'overall']) => ({ text: Object.hasOwn(RUBRICS, name) ? handbook(name) : refuse(`${unknownRubric(name)}.`) }), 1, []],
   rubrics: [() => ({ text: rubricList() }), 0, []],
 };
 
-/** Run one command and return { text, note, code }. Mistakes in the input come back as a sentence, not a stack trace. */
+/** Run one command and return { text, note, code }, or a promise of it. Mistakes in the input come back as a sentence, not a stack trace. */
 export function runCommand(argv, node) {
   try {
     const { flags, words } = parseArgs(argv);
@@ -426,16 +480,23 @@ export function runCommand(argv, node) {
     const stray = Object.keys(flags).find((f) => !options.includes(f));
     if (stray) refuse(`${name} has no option --${stray}. ${options.length ? `It has ${options.map((o) => `--${o}`).join(', ')}.` : 'It takes none.'}`);
     if (rest.length > takes) refuse(`${name} doesn't know what to do with "${rest[takes]}".`);
-    return run(rest, flags, node);
+    const result = run(rest, flags, node);
+    return result instanceof Promise ? result.catch(refusal) : result;
   } catch (e) {
-    if (!(e instanceof Refusal)) throw e;
-    return { text: '', note: `${e.message}\n`, code: 2 };
+    return refusal(e);
   }
+}
+
+function refusal(e) {
+  if (!(e instanceof Refusal)) throw e;
+  return { text: '', note: `${e.message}\n`, code: 2 };
 }
 
 /** What the commands need from Node, loaded only when there is a Node to load it from. */
 export async function nodeTools() {
-  const [fs, path, { spawnSync }, { createHash }] = await Promise.all(['fs', 'path', 'child_process', 'crypto'].map((m) => import(`node:${m}`)));
+  const [fs, path, { spawn, spawnSync }, { createHash }, os] = await Promise.all(
+    ['fs', 'path', 'child_process', 'crypto', 'os'].map((m) => import(`node:${m}`)),
+  );
   // Fetching missing history could start a program that the project names, so every way to fetch is off.
   const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'none', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
   const cwd = path.dirname(process.execPath); // Windows looks for a program in the current folder first, and that may be the project
@@ -446,7 +507,8 @@ export async function nodeTools() {
   const hash = (kind, ...parts) => parts.reduce((h, part) => h.update(part), createHash(kind)).digest('hex');
   const script = process.argv[1];
   const command = !script || script === '-' ? COMMAND : `node ${path.relative('.', script) || script}`;
-  return { fs, path, run, hash, command };
+  const say = (line) => process.stderr.isTTY && process.stderr.write(`${line}\n`);
+  return { fs, path, run, hash, command, spawn, say, tmp: os.tmpdir(), platform: process.platform };
 }
 
 export async function main(argv) {
@@ -455,7 +517,7 @@ export async function main(argv) {
     process.exit();
   });
   const tools = await nodeTools();
-  const { text = '', note = '', code = 0 } = runCommand(argv, tools);
+  const { text = '', note = '', code = 0 } = await runCommand(argv, tools);
   if (text) process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
   if (note) process.stderr.write(`\n${note}`);
   process.exitCode = code;

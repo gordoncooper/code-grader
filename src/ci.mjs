@@ -1,0 +1,170 @@
+// What CI runs on its own: tests, and a formatter or linter.
+import { verdict } from './files.mjs';
+
+export const CI_FILE =
+  /^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^\.circleci\/config\.yml$|^azure-pipelines\.yml$|^Jenkinsfile$|^\.travis\.yml$|^bitbucket-pipelines\.yml$/;
+const RUNS_TESTS =
+  /\b(pytest|tox|nox|unittest|jest|vitest|mocha|ctest|rspec|phpunit)\b|\b(cargo|cross|go|dotnet|mix|flutter|dart|swift|bun|deno|zig|sbt|mill|gradlew?|mvnw?|make|just|poe|npm|pnpm|yarn|composer|command:)( run)?(\s+-\S+)* +(\S+ )?((\S*[.:])?test|verify|check)\b|\bgradlew? (.* )?build\b|\bmvnw? (.* )?(package|install)\b|\brake\b|node --test|playwright test/;
+const INSTALLS = /\b(pipx?|uv|npm|pnpm|yarn|bun|apt(-get)?|brew|gem|cargo|go) (\S+ )?(install|add|i|sync)\b/;
+
+/** The lines of a CI file that do something: no comments, and no names of steps. */
+const workLines = (text) =>
+  text
+    .split('\n')
+    .map((l) => l.replace(/(^|\s)#.*$/, ''))
+    .filter((l) => l.trim() && !/^\s*(- )?name:/.test(l));
+/** Without a script of its own, Travis runs the usual tests for these languages. */
+const isTravisDefault = (f) =>
+  /(^|\/)\.travis\.yml$/.test(f.path) && !/^script:/m.test(f.text) && /^language:\s*(ruby|node_js|go|rust|php|java)\b/m.test(f.text);
+const runsTests = (text) => workLines(text).some((l) => l.split(/&&|;/).some((part) => RUNS_TESTS.test(part) && !INSTALLS.test(part)));
+
+/** The part of a GitHub workflow that says when it runs. */
+const triggerOf = (text) => /^["']?on["']?:.*(\n([ -].*)?)*/m.exec(text)?.[0] ?? '';
+
+/** Whether a GitHub workflow runs on pull requests or on pushes to branches, not only on tags or a schedule. */
+function onEveryChange(text) {
+  const when = triggerOf(workLines(text).join('\n'));
+  if (/\bpull_request\b/.test(when)) return true;
+  const push = /^(.*)\bpush:(.*(?:\n[^\S\n]+.*)*)/m.exec(when);
+  if (!push) return /\bpush\b/.test(when);
+  const deeper = (l) => l.search(/\S/) > push[1].search(/\S|$/);
+  const [sameLine, ...below] = push[2].split('\n');
+  const end = below.findIndex((l) => !deeper(l));
+  const limits = [sameLine, ...below.slice(0, end < 0 ? below.length : end)].join('\n');
+  return !/\btags\b/.test(limits) || /\bbranches\b/.test(limits);
+}
+
+const SHELL_SCRIPT = /\.(sh|bash|zsh|ps1|bat|cmd)$/;
+const PROGRAM = /\.(py|[cm]?[jt]s|rb|pl|php)$/;
+const STARTS_ANOTHER = /\b(run|call|spawn\w*|exec\w*|check_(call|output)|system|popen|sh)\s*\(|\$`/i;
+
+/** Whether a file is something CI can start by its path. A script often has no ending, only a first line that says what runs it. */
+const isScript = ({ path, text }) => SHELL_SCRIPT.test(path) || PROGRAM.test(path) || text.startsWith('#!');
+
+/** The commands in a script. Of a program, only the lines that start another one: its other words can mean anything. */
+function commandsOf({ path, text }) {
+  if (!PROGRAM.test(path) && !/^#!.*\b(python|node|ruby|perl|php|deno|bun)/.test(text)) return text;
+  const lines = text.split('\n');
+  return lines.flatMap((line, i) => (STARTS_ANOTHER.test(line) ? [line, ...lines.slice(i + 1, i + 3)] : [])).join('\n');
+}
+
+/** Whether one of these words is the way to this file, from the top (`ci/lint`) or from a folder in between (`cd tools && ./lint.sh`). */
+const leadsTo = (words, path) =>
+  words.some((word) => word === path || word.endsWith(`/${path}`) || (path.endsWith(`/${word}`) && (word.includes('/') || SHELL_SCRIPT.test(word))));
+
+/** What `make lint` runs: the steps of that task and of the ones it needs. All of the file when the task isn't in it by name. */
+function stepsOfTask(text, called) {
+  const tasks = new Map();
+  for (const [, names, needs, steps] of text.matchAll(/^@?([\w./%-]+(?: [\w./%-]+)*)[^:=\n]*:(?!=)([^\n]*)\n((?:[ \t]+[^\n]*\n|\n)*)/gm))
+    for (const name of names.split(' ')) tasks.set(name, { needs: needs.match(/[\w./%-]+/g) ?? [], steps: `${tasks.get(name)?.steps ?? ''}${steps}` });
+  const first = [...tasks.keys()].find((name) => !name.startsWith('.'));
+  const wanted = new Set(called.length || !first ? called : [first]);
+  if (![...wanted].every((name) => tasks.has(name))) return text;
+  for (const name of wanted) for (const need of tasks.get(name)?.needs ?? []) if (tasks.has(need)) wanted.add(need);
+  return [...wanted].map((name) => tasks.get(name).steps).join('\n');
+}
+
+/** Tools that read their tasks from a file. With `byName`, only the tasks named after the tool run. */
+const TASK_FILES = [
+  { file: /(^|\/)(GNU)?[Mm]akefile$/, call: /\bmake((?:[^\S\n]+[^\s&|;<>()"'`]+)*)/g, byName: true },
+  { file: /(^|\/)\.?[Jj]ustfile$/, call: /\bjust((?:[^\S\n]+[^\s&|;<>()"'`]+)*)/g, byName: true },
+  { file: /(^|\/)tox\.ini$/, call: /\btox\b()/g },
+  { file: /(^|\/)noxfile\.py$/, call: /\bnox\b()/g },
+  { file: /(^|\/)[Tt]askfile\.ya?ml$/, call: /\btask\b()/g },
+];
+
+function taskSteps(text, files) {
+  return TASK_FILES.flatMap(({ file, call, byName }) =>
+    [...text.matchAll(call)].flatMap(([, words]) => {
+      const names = words.split(/\s+/).filter((w) => w && !w.includes('='));
+      const isPlain = names.every((name) => /^[\w./%-]+$/.test(name) && !name.startsWith('-'));
+      return files.filter((f) => file.test(f.path)).map((f) => (byName && isPlain ? stepsOfTask(f.text, names) : f.text));
+    }),
+  );
+}
+
+/** The commands behind the package scripts that `text` runs. */
+function packageScripts(text, files) {
+  let scripts = {};
+  try {
+    scripts = JSON.parse(files.find((f) => f.path === 'package.json')?.text ?? '{}').scripts ?? {};
+  } catch {
+    /* unreadable: nothing to follow */
+  }
+  return [...text.matchAll(/\b(?:npm|pnpm|yarn|bun)(?: run)? ([\w:.-]+)/g)].filter(([, name]) => Object.hasOwn(scripts, name)).map(([, name]) => scripts[name]);
+}
+
+/** `run: npm run ${{ matrix.task }}` once for every task in the matrix. */
+function withMatrix(text) {
+  const valuesOf = (key) =>
+    [...text.matchAll(new RegExp(`^[-\\s]*${key}:[^\\S\\n]*(.*(?:\\n\\s*- [^:\\n]+$)*)`, 'gm'))]
+      .flatMap(([, values]) => values.split(/[[\],\n]|\s- /))
+      .filter((v) => v.trim());
+  return text.replace(/^.*\$\{\{\s*matrix\.([\w-]+)\s*\}\}.*$/gm, (line, key) => {
+    const each = valuesOf(key).map((value) => line.replace(/\$\{\{\s*matrix\.[\w-]+\s*\}\}/, value.trim().replace(/^["']|["']$/g, '')));
+    return [line, ...each].join('\n');
+  });
+}
+
+/** Everything a CI file runs: its own commands and, step by step, those of the scripts, tasks and local actions they lead to. */
+function allRun(ci, files) {
+  const scripts = files.filter(isScript);
+  const reached = new Set([withMatrix(ci.text.replace(triggerOf(ci.text), ''))]); // `on: paths:` names files that it doesn't run
+  for (const text of reached) {
+    const work = workLines(text).join('\n');
+    const words = (work.match(/[\w.@+-]+(?:\/[\w.@+-]+)*/g) ?? []).map((word) => word.replace(/^(\.\/)+/, ''));
+    const actions = [...work.matchAll(/uses:\s*["']?\.\/([\w./-]+)/g)].map(([, at]) => at.replace(/\/$/, ''));
+    const next = [
+      ...scripts.filter((f) => leadsTo(words, f.path)).map(commandsOf),
+      ...files.filter((f) => actions.some((at) => f.path === at || f.path.replace(/\/action\.ya?ml$/, '') === at)).map((f) => f.text),
+      ...taskSteps(work, files),
+      ...packageScripts(work, files),
+    ];
+    next.forEach((found) => reached.add(found)); // the loop goes on to what is added here
+  }
+  return [...reached].join('\n');
+}
+
+/** The CI files, those that run on every change first, each with everything it runs. */
+function ciFiles(all) {
+  const files = all.filter((f) => f.text);
+  return files
+    .filter((f) => CI_FILE.test(f.path))
+    .map((ci) => ({ path: ci.path, text: ci.text, runs: allRun(ci, files), isOnChange: !ci.path.startsWith('.github/') || onEveryChange(ci.text) }))
+    .sort((a, b) => b.isOnChange - a.isOnChange);
+}
+
+export function continuousTests(files) {
+  const ci = ciFiles(files);
+  if (!ci.length) return verdict('fail', 'No CI configuration found');
+  const testing = ci.filter((f) => runsTests(f.runs) || isTravisDefault(f));
+  if (!testing.length) return verdict('part', 'CI runs, but no test command was found in it', [ci[0].path]);
+  const onChange = testing.find((f) => f.isOnChange);
+  return onChange
+    ? verdict('pass', 'CI runs tests on every change', [onChange.path])
+    : verdict('part', 'CI runs tests, but not on every change', [testing[0].path]);
+}
+
+const STYLE_FILE =
+  /(^|\/)(\.prettierrc[^/]*|prettier\.config\.\w+|\.?eslint(rc[^/]*|\.config\.\w+)|biome\.jsonc?|\.flake8|\.?ruff\.toml|\.pylintrc|\.golangci\.ya?ml|\.?rustfmt\.toml|\.rubocop\.yml|\.clang-format|\.editorconfig|\.swiftlint\.yml|phpcs\.xml)$/;
+const STYLE_COMMAND =
+  /\b(scalafmt|scalafix)\b|(?<![.\w-])(prettier|eslint|stylelint|biome|ruff|black|flake8|pylint|pycodestyle|isort|yapf|golangci-lint|gofmt|go vet|cargo (fmt|clippy)|rustfmt|rubocop|standardrb|clang-format|dotnet format|phpcs|php-cs-fixer|spotless|checkstyle|ktlint|ktfmt|detekt|swiftlint|swiftformat|swift-format|dart (format|analyze)|flutter analyze|mix (format|credo)|zig fmt|xo|standard|oxlint|lint|(run |make )(format(:check)?|fmt))\b|command: (fmt|clippy)/;
+
+export function styleKept(files) {
+  const config =
+    files.find((f) => STYLE_FILE.test(f.path)) ??
+    files.find(
+      (f) =>
+        /(^|\/)(pyproject\.toml|setup\.cfg|tox\.ini|package\.json)$/.test(f.path) &&
+        /\[tool\.(ruff|black)|flake8|"(prettier|eslint|@biomejs\/biome)"/.test(f.text ?? ''),
+    );
+  const hooks = files.filter((f) => /(^|\/)(\.pre-commit-config\.yaml|\.husky\/[^/]+)$/.test(f.path)).map((f) => ({ path: f.path, runs: f.text ?? '' }));
+  const auto = [...ciFiles(files), ...hooks].find((f) => workLines(f.runs).some((l) => STYLE_COMMAND.test(l) && !INSTALLS.test(l)));
+  if (auto) return verdict('pass', 'A formatter or linter runs automatically', [auto.path]);
+  const inBuild = files.find((f) => /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/.test(f.path) && /spotless|checkstyle|ktlint|detekt/.test(f.text ?? ''));
+  if (inBuild && ciFiles(files).some((f) => /\b(mvnw?|gradlew?)\b/.test(f.runs)))
+    return verdict('pass', 'The build runs a formatter or linter', [inBuild.path]);
+  return (config ?? inBuild)
+    ? verdict('part', "A formatter or linter is set up, but CI doesn't seem to run it", [(config ?? inBuild).path])
+    : verdict('fail', 'No formatter or linter is set up');
+}

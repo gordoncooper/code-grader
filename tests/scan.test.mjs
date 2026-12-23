@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { factFor, scan, worthReading } from '../src/scan.mjs';
+import { factFor } from '../src/facts.mjs';
+import { worthReading } from '../src/files.mjs';
+import { scan } from '../src/scan.mjs';
 
 const project = (files) => scan(Object.entries(files).map(([path, text]) => ({ path, text })));
 const fact = (files, id) => project({ 'src/app.py': 'x = 1\n', ...files }).facts[id].verdict;
@@ -37,6 +39,26 @@ test('CI counts when tests run on every change, directly or through a script', (
   assert.equal(fact({ '.travis.yml': 'language: ruby\nrvm: 3.3\n' }, 'ci'), 'pass', 'Travis knows how Ruby is tested');
   assert.equal(fact({ '.travis.yml': 'language: ruby\nscript: rubocop\n' }, 'ci'), 'part');
   assert.equal(fact({ ...ci('./scripts/check.sh'), 'scripts/check.sh': 'go test ./...\n' }, 'ci'), 'pass');
+  assert.equal(
+    fact({ ...ci('make all'), Makefile: 'test: deps\n\tgo test ./...\nall: lint\n\techo\nlint:\n\tgolangci-lint run\n' }, 'ci'),
+    'part',
+    'a task that is not called',
+  );
+  assert.equal(fact({ ...ci('make all'), Makefile: 'all: test\ntest:\n\tgo test ./...\n' }, 'ci'), 'pass', 'a task that another one needs');
+  assert.equal(
+    fact({ ...ci('bash ci/all'), 'ci/all': '#!/bin/sh\n"$ROOT/ci/unit" -q\n', 'ci/unit': '#!/bin/sh\npytest\n' }, 'ci'),
+    'pass',
+    'scripts with no ending',
+  );
+  assert.equal(fact({ ...ci('python ci/all.py'), 'ci/all.py': 'subprocess.run(["pytest"], check=True)\n' }, 'ci'), 'pass');
+  assert.equal(fact({ ...ci('python ci/all.py'), 'ci/all.py': 'x = "pytest is nice"\n' }, 'ci'), 'part', 'a word in a program runs nothing');
+  assert.equal(fact({ ...ci('echo hi', 'on:\n  pull_request:\n    paths: [run.sh]'), 'run.sh': 'pytest\n' }, 'ci'), 'part', 'nor does a path to watch');
+  assert.equal(
+    fact({ ...ci('x\n      - uses: ./.github/actions/try'), '.github/actions/try/action.yml': 'runs:\n  steps:\n    - run: pytest\n' }, 'ci'),
+    'pass',
+  );
+  const matrix = 'on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        task: [unit, "types"]\n    steps:\n      - run: npm run ${{ matrix.task }}\n';
+  assert.equal(fact({ '.github/workflows/ci.yml': matrix, 'package.json': '{"scripts": {"unit": "vitest run"}}' }, 'ci'), 'pass', 'a task out of a matrix');
   assert.equal(fact({ ...ci('npm run all'), 'package.json': '{"scripts": {"all": "npm run unit", "unit": "vitest run"}}' }, 'ci'), 'pass');
 });
 
@@ -58,6 +80,9 @@ test('locked versions are expected of programs, not of libraries', () => {
 test('style, size, copies and license are settled from the files', () => {
   assert.equal(fact({}, 'one-style'), 'fail');
   assert.equal(fact({ '.prettierrc': '{}' }, 'one-style'), 'part');
+  const run = (command) => ({ '.github/workflows/ci.yml': `on: push\njobs:\n  a:\n    steps:\n      - run: ${command}\n` });
+  assert.equal(fact({ ...run('ci/lint'), 'ci/lint': '#!/usr/bin/env bash\n"${VENV}/bin/ruff" check .\n' }, 'one-style'), 'pass', 'a linter behind a script');
+  assert.equal(fact({ '.swift-format': '{}', '.editorconfig': '', ...run('diff .swift-format other') }, 'one-style'), 'part', 'a file named after a formatter');
   assert.equal(fact({ '.pre-commit-config.yaml': 'repos:\n - id: ruff\n' }, 'one-style'), 'pass');
   const units = (big, small, body) =>
     fact({ 'src/app.py': `${lines(big, (i) => `def big${i}():\n${body}`)}\n${lines(small, (i) => `def f${i}():\n    pass`)}\n` }, 'small-units');
@@ -113,6 +138,42 @@ test('leads point at lines, and leave placeholders, comments and tests alone', (
   );
 });
 
+/** The checks that one file is a lead for, with the lines. */
+const leadsIn = (path, text) =>
+  Object.fromEntries(Object.entries(project({ [path]: text }).leads).map(([check, { shown }]) => [check, shown.map((l) => Number(l.where.split(':')[1]))]));
+
+test('what only has the name of a risky call is not a lead', () => {
+  assert.equal(leadsIn('src/a.py', 'def urlopen(url):\n    return 1\n')['outside-calls'], undefined, 'a function called that');
+  assert.equal(leadsIn('src/a.ts', 'class A {\n  async fetch(\n    url: string,\n  ): Promise<void> {}\n}\n')['outside-calls'], undefined);
+  assert.equal(leadsIn('src/A.kt', 'interface A {\n  fun md5(): String\n}\n').crypto, undefined);
+  assert.equal(leadsIn('src/a.js', 'throw new Error("fetch() gave nothing");\n')['outside-calls'], undefined, 'words in a text');
+  assert.equal(leadsIn('src/a.py', 'def a():\n    """\n    >>> eval(x)\n    """\n').injection, undefined, 'an example in the documents');
+  assert.equal(leadsIn('src/a.py', 'kind = app.get("kind")\n').access, undefined, 'looking something up is not a route');
+  assert.deepEqual(leadsIn('src/a.js', "app.get('/orders', list);\n").access, [1]);
+  assert.equal(leadsIn('src/a.py', 'SECRETS_PATH = "../../secrets/"\nsecrets = "app.backups:keys"\n').secrets, undefined, 'where secrets are is no secret');
+  assert.equal(leadsIn('src/a.py', 'url = f"https://{host}/api"\n').settings, undefined);
+});
+
+test('a lead is cleared by what is further on: the rest of the call, the block or the file', () => {
+  assert.equal(leadsIn('src/a.py', 'subprocess.run(\n    ["git", "fetch"],\n    timeout=60,\n)\n')['outside-calls'], undefined);
+  assert.deepEqual(leadsIn('src/a.py', 'subprocess.run(\n    ["git", "fetch"],\n)\nwait(timeout=60)\n')['outside-calls'], [1]);
+  assert.equal(leadsIn('src/a.py', 'try:\n    go()\nexcept Exception as e:\n    tell(e)\n')['errors-surface'], undefined);
+  assert.equal(leadsIn('src/a.py', 'try:\n    go()\nexcept Exception:\n    undo()\n    raise\n')['errors-surface'], undefined);
+  assert.deepEqual(leadsIn('src/a.py', 'try:\n    go()\nexcept Exception:\n    ok = False\nraise_it()\n')['errors-surface'], [3]);
+  assert.deepEqual(
+    leadsIn('src/A.java', 'class A {\n  void a() {\n    try {\n      go();\n    } catch (IOException e) {\n      // fine\n    }\n  }\n}\n')['errors-surface'],
+    [5],
+  );
+  const server = 'from http.server import HTTPServer\nHTTPServer(("", 80), Handler).serve_forever()\n';
+  assert.deepEqual(leadsIn('src/a.py', server).limits, [2], 'a caller that sends nothing may stay forever');
+  assert.equal(leadsIn('src/a.py', `class Handler:\n    timeout = 10\n${server}`).limits, undefined);
+  assert.deepEqual(
+    leadsIn('src/a.py', 'part = folder / f".{name}.partial"\nother = f"{name}.{os.getpid()}.tmp"\n').races,
+    [1],
+    'two runs would share the first',
+  );
+});
+
 test('no lead repeats a secret, whichever check it is for', () => {
   const { leads } = project({ 'src/app.py': 'requests.get(url, headers={"X-Api-Key": "8fJ2kd93jfKq"})\n' });
   assert.equal(leads['outside-calls'].shown[0].line, 'requests.get(url, headers={"X-Api-Key": "…"})');
@@ -128,6 +189,15 @@ test('the kind of project is guessed from what it is, not from what it is called
   assert.deepEqual(kinds({ 'package.json': '{"exports": "./i.js", "devDependencies": {"hono": "4"}}', 'i.js': 'go();' }), ['library']);
   assert.deepEqual(kinds({ 'notes.py': 'print(1)\n' }), []);
   assert.deepEqual(scan([{ path: 'train.py', text: 'import torch\n' }], { kinds: [] }).kinds, [], 'none means none');
+});
+
+test('the first files to read come from all parts of a project', () => {
+  const file = (n) => lines(n, (i) => `const c${i} = ${i};`);
+  const { read } = project({ 'src/a/one.js': file(100), 'src/a/two.js': file(90), 'src/a/three.js': file(80), 'src/b/four.js': file(60) });
+  assert.deepEqual(
+    read.map((f) => f.path),
+    ['src/a/one.js', 'src/b/four.js', 'src/a/two.js', 'src/a/three.js'],
+  );
 });
 
 test('a grader is sent to the big, shared files first, and never to generated ones', () => {

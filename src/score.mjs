@@ -8,7 +8,7 @@
 // Two lines for the same check mean two problems, and the worse answer counts.
 import { AREAS, KINDS } from './checks.mjs';
 import { checksFor, partsOf, questionOf, readRubric, rubricName, wordFor } from './rubrics.mjs';
-import { factFor } from './scan.mjs';
+import { factFor } from './facts.mjs';
 
 const RANK = { fail: 4, part: 3, pass: 2, skip: 1, na: 0 };
 const LINE = /^[\s>*-]*[`*]*([a-z][a-z0-9-]*)[`*:]*\s+(pass|part|fail|na|n\/a|skip)\b[`*]*\s*(.*)$/i;

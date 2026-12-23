@@ -30,6 +30,9 @@ const LANGUAGES = {
 
 const BY_EXT = Object.fromEntries(Object.entries(LANGUAGES).flatMap(([name, lang]) => lang.ext.map((e) => [e, { name, ...lang }])));
 
+/** The languages that are JavaScript underneath. */
+export const JS_FAMILY = ['JavaScript', 'TypeScript', 'Vue', 'Svelte'];
+
 export const languageOf = (path) => BY_EXT[path.split('.').pop().toLowerCase()] ?? null;
 
 const blank = (s) => s.replace(/[^\n]/g, ' ');

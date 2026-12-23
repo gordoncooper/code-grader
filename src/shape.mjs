@@ -1,12 +1,28 @@
 // How the code is put together: what uses what, what nothing uses, what is nearly the same twice, what is never tested, and
 // what always changes together. Every rule here rests on names, imports, indents or history, not on one language's or one
 // framework's way of doing things. Nothing here is a verdict: each find is a place for a grader to look.
-import { functionsIn, languageOf } from './code.mjs';
+import { JS_FAMILY, functionsIn, languageOf } from './code.mjs';
 
 /** A place to look at: for which check, where, what it might mean, and what stands there. A line of 0 means the whole file. */
 export const lead = (check, path, n, means, line = '') => ({ check, path, n, means, line });
 const baseName = (path) => path.split('/').pop();
-const folderOf = (path) => path.split('/').slice(0, -1).join('/');
+export const folderOf = (path) => path.split('/').slice(0, -1).join('/');
+const AGAIN = 0.6;
+
+/** Takes `n` items out of `left`, the highest `score` first. Each one taken makes the others of its group worth less, so other groups come forward. */
+export function spreadOver(left, n, groupOf) {
+  const taken = new Map();
+  const worth = (item) => item.score * AGAIN ** (taken.get(groupOf(item)) ?? 0);
+  const picked = [];
+  while (left.length && picked.length < n) {
+    const next = left.reduce((best, item) => (worth(item) > worth(best) ? item : best));
+    left.splice(left.indexOf(next), 1);
+    picked.push(next);
+    taken.set(groupOf(next), (taken.get(groupOf(next)) ?? 0) + 1);
+  }
+  return picked;
+}
+
 /** A file's name without its ending. */
 export const stemOf = (path) => baseName(path).replace(/(\.(blade|html|module|d))?\.\w+$/, ''); // `print.blade.php` is a view called print
 /** So that account_service, AccountService and account.service are one name. */
@@ -38,7 +54,6 @@ function wordCounts(files, code) {
 
 // ---- what imports what ---------------------------------------------------------------------------------------------
 
-const JS = ['JavaScript', 'TypeScript', 'Vue', 'Svelte'];
 const BY_FOLDER = ['Java', 'Kotlin', 'Scala', 'PHP', 'C#']; // files in a folder see each other without imports, so only folders can be compared
 const JS_IMPORT =
   /^[^\S\n]*(?:import|export)\b(?!\s+type\b)(?:[^'"`;]*?\bfrom\s*|\s*)['"]([^'"\n]+)['"]|^(?:const|let|var)\b[^;\n]*\brequire\(\s*['"]([^'"\n]+)['"]\s*\)/gm;
@@ -119,7 +134,7 @@ function importsOf(f, finder) {
         .map((to) => ({ to, index: m.index + m[0].search(/\S/) })),
     );
   const name = f.lang.name;
-  if (JS.includes(name)) return all(JS_IMPORT, (m) => finder.js(f.path, m[1] ?? m[2]));
+  if (JS_FAMILY.includes(name)) return all(JS_IMPORT, (m) => finder.js(f.path, m[1] ?? m[2]));
   if (name === 'Python')
     return all(PYTHON_IMPORT, ([, dots, module, names, whole]) =>
       whole ? finder.python(f.path, '', whole, []) : finder.python(f.path, dots, module, (names.match(/\b\w+\b(?!\s*(,|$|\))\s*as)/g) ?? []).slice(0, 30)),
@@ -258,7 +273,7 @@ const IS_PRIVATE = {
   ...Object.fromEntries(
     ['Java', 'Kotlin', 'C#', 'Swift', 'PHP', 'Scala'].map((name) => [name, (u, head) => /^\s*private\b/.test(head) && !/\binit$|^__/.test(u.name)]),
   ),
-  ...Object.fromEntries(JS.map((name) => [name, (u, head) => /^((async )?function\b|const \w+ = )|^\s+(private |#)/.test(head)])),
+  ...Object.fromEntries(JS_FAMILY.map((name) => [name, (u, head) => /^((async )?function\b|const \w+ = )|^\s+(private |#)/.test(head)])),
 };
 const TOLD_FROM_OUTSIDE = /^\s*(@|\[\w|#\[)|^\s*\*\s*@/; // a decorator, an attribute, an annotation in a comment
 
@@ -362,14 +377,20 @@ const ALIKE = 0.85;
 const COMMON = 12; // a run of tokens that this many functions share says nothing about any two of them
 
 /** The function as a list of short runs of tokens, with every name and number replaced, so only its steps are left. */
-function stepsOf(text) {
+function stepsOf(text, least = LEAST_TOKENS) {
   const tokens = text.match(/[A-Za-z_$][\w$]*|\d+|[^\s\w]/g) ?? [];
-  if (tokens.length < LEAST_TOKENS) return null;
+  if (tokens.length < least) return null;
   const shape = tokens.map((t) => (/^\d/.test(t) ? '0' : /^[A-Za-z_$]/.test(t) && !KEYWORD.test(t) ? 'x' : t));
   return new Set(shape.slice(0, -GRAM + 1).map((_, i) => shape.slice(i, i + GRAM).join(' ')));
 }
 const KEYWORD =
   /^(if|else|elif|elsif|for|foreach|while|until|unless|switch|case|match|when|try|catch|except|finally|rescue|return|yield|await|async|throw|raise|new|in|of|and|or|not|break|continue|do|end|defer|go|select|null|nil|None|true|false|True|False)$/;
+
+/** How much two lists of steps have in common, from 0 to 1. */
+function likeness(a, b) {
+  const both = [...a].filter((step) => b.has(step)).length;
+  return both / (a.size + b.size - both);
+}
 
 /** Pairs of functions with the same steps under other names. */
 function nearCopies(source, about) {
@@ -397,8 +418,7 @@ function nearCopies(source, about) {
       .find((j) => {
         const other = all[j];
         if (other.f === f && other.u.start <= u.end && u.start <= other.u.end) return false; // one inside the other
-        const both = [...steps].filter((s) => other.steps.has(s)).length;
-        return both / (steps.size + other.steps.size - both) >= ALIKE;
+        return likeness(steps, other.steps) >= ALIKE;
       });
     if (twin !== undefined) groups.set(twin, [...(groups.get(twin) ?? []), i]);
   });
@@ -409,6 +429,38 @@ function nearCopies(source, about) {
     .map(({ f, u, others }) => {
       const more = others.length > 1 ? ` and ${others.length - 1} more` : '';
       return lead('one-home', f.path, u.start, `the same steps under other names as ${others[0].u.name} (${where(others[0])})${more}`, lineOf(f.text, u.start));
+    });
+}
+
+const NAMESAKE_TOKENS = 20;
+const NAMESAKE_ALIKE = 0.5;
+const USUAL_NAMES =
+  /^(main|init|run|setup|teardown|start|stop|get|set|create|make|build|render|register|handler?|index|default|new|test|parse|load|save|usage)$/i;
+
+/** Helpers that were written again in another file under the same name, more or less the same. Methods don't count: classes share names on purpose. */
+function namesakes(source, about) {
+  const byName = new Map();
+  for (const f of source.filter(({ lang }) => !BY_FOLDER.includes(lang.name)))
+    for (const u of about.get(f).units) {
+      const name = `${f.lang.name} ${plain(u.name)}`;
+      const body = about.get(f).bareLines.slice(u.start - 1, u.end);
+      if (u.lines < 3 || !/^\S/.test(body[0]) || /^func\s*\(/.test(body[0]) || USUAL_NAMES.test(plain(u.name)) || !/^\w+$/.test(u.name)) continue;
+      const steps = stepsOf(body.join('\n'), NAMESAKE_TOKENS);
+      if (steps) byName.set(name, [...(byName.get(name) ?? []), { f, u, steps }]);
+    }
+  return [...byName.values()]
+    .map(([first, ...others]) => ({ ...first, others: others.filter((o) => o.f !== first.f && likeness(first.steps, o.steps) >= NAMESAKE_ALIKE) }))
+    .filter(({ others }) => others.length)
+    .sort((a, b) => b.u.lines * b.others.length - a.u.lines * a.others.length)
+    .map(({ f, u, others }) => {
+      const more = others.length > 1 ? ` and ${others.length - 1} more` : '';
+      return lead(
+        'one-home',
+        f.path,
+        u.start,
+        `much the same helper is written again in ${others[0].f.path}:${others[0].u.start}${more}`,
+        lineOf(f.text, u.start),
+      );
     });
 }
 
@@ -505,6 +557,7 @@ export function shapeLeads(all, code, commits = []) {
     ),
     ...deepNesting(source, about),
     ...nearCopies(source, about),
+    ...namesakes(source, about),
     ...mixedNames(source, about),
     ...changeTogether(source, commits),
   ];

@@ -108,6 +108,17 @@ test('history shows what changes together and what keeps being fixed', () => {
   );
 });
 
+test('helpers that were written again in another file', () => {
+  const ok = (error) => `def _ok(proc, what):\n    if proc.returncode != 0:\n        raise ${error}(f"{what}: {reason(proc)}")\n    return proc.stdout\n`;
+  const find = (files) => places(files, 'one-home', /written again/);
+  assert.deepEqual(find({ 'src/drill.py': ok('DrillError'), 'src/restore.py': `x = 1\n${ok('Fail')}` }), ['src/drill.py:1']);
+  assert.deepEqual(find({ 'src/a.py': ok('A').replace('_ok', 'main'), 'src/b.py': ok('B').replace('_ok', 'main') }), [], 'every script has a main');
+  const other = 'def _ok(proc, what):\n    names = [p.name for p in what if p.is_file() and p.name in proc]\n    return sorted(names)[0:10]\n';
+  assert.deepEqual(find({ 'src/a.py': ok('A'), 'src/b.py': other }), [], 'only the name is the same');
+  const method = (name) => `class ${name}:\n${ok(name).replace(/^/gm, '    ')}\n`;
+  assert.deepEqual(find({ 'src/a.py': method('A'), 'src/b.py': method('B') }), [], 'classes share names on purpose');
+});
+
 test('documents that name what is not there, and settings that no document names', () => {
   const base = {
     'src/main.py': 'import os\nPORT = os.getenv("SHOP_PORT")\nKEY = os.environ["SHOP_KEY"]\nHOME = os.getenv("HOME")\n',
