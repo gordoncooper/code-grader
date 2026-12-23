@@ -1203,7 +1203,7 @@ function braceFunctions(bare, lang) {
 /** Where a function begins: the line with its name, since code without semicolons can leave other statements before it. */
 function headerStart(bare, name, start, open) {
   const text = bare.slice(start, open);
-  const named = new RegExp(`${name.replace(/[$~]/g, '\\$&')}\\s*(?:<[^<>]*>)?\\s*[(=:]`, 'g');
+  const named = new RegExp(`${name.replace(/[^\w\s]/g, '\\$&')}\\s*(?:<[^<>]*>)?\\s*[(=:]`, 'g');
   const at = name.startsWith('(') ? text.trimEnd().length : ([...text.matchAll(named)].at(-1)?.index ?? 0);
   const from = start + text.lastIndexOf('\n', at) + 1;
   return from + bare.slice(from).search(/\S/);
@@ -1317,6 +1317,7 @@ function hideSecrets(text, { path = '', strict = false } = {}) {
 const lead = (check, path, n, means, line = '') => ({ check, path, n, means, line });
 const baseName = (path) => path.split('/').pop();
 const folderOf = (path) => path.split('/').slice(0, -1).join('/');
+/** A file's name without its ending. */
 const stemOf = (path) => baseName(path).replace(/(\.(blade|html|module|d))?\.\w+$/, ''); // `print.blade.php` is a view called print
 /** So that account_service, AccountService and account.service are one name. */
 const plain = (word) => word.toLowerCase().replace(/[_.$-]/g, '');
@@ -1328,6 +1329,13 @@ function plainWords(text) {
   const raw = new Set(text.match(/[\w$][\w$.-]*/g));
   for (const word of [...raw]) if (word.includes('.')) word.split('.').forEach((part) => raw.add(part));
   return new Set([...raw].map(plain));
+}
+
+/** In how many of these texts each word is, made plain. */
+function countWords(texts) {
+  const counts = new Map();
+  for (const text of texts) for (const word of plainWords(text)) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return counts;
 }
 
 /** How often each word occurs in the project, comments left out. */
@@ -1490,6 +1498,7 @@ function importCircles(source, paths) {
   const unitOf = (path) => (/^(C|C\+\+)$/.test(languageOf(path).name) ? path.replace(/\.\w+$/, '') : path); // a header and its code are one
   const links = source.flatMap((f) =>
     importsOf(f, finder)
+      .filter(({ to }) => byPath.has(to))
       .map(({ to, index }) => ({ from: unitOf(f.path), to: unitOf(to), path: f.path, index }))
       .filter((l) => l.from !== l.to),
   );
@@ -1517,7 +1526,7 @@ function importCircles(source, paths) {
 // ---- what nothing uses, and what no test touches -------------------------------------------------------------------
 
 const STARTS_BY_ITSELF =
-  /(^|\/)(index|main|app|application|server|cli|__init__|__main__|program|startup|manage|wsgi|asgi|gulpfile|mod|lib|package|doc|version|types?)\.\w+$|(^|\/)(bin|cmd|scripts?|tools?|pages?|app|routes?|commands?|plugins?|tasks|jobs|hooks|public|static|assets|templates?|views|config|initializers|management|middleware|generators?|stories)\/|\.d\.ts$|[[+(@]|\.(stories|config)\.\w+$/i;
+  /(^|\/)(index|main|app|application|server|cli|__init__|__main__|program|startup|manage|wsgi|asgi|gulpfile|mod|lib|package|doc|version|types?|AssemblyInfo|GlobalUsings)\.\w+$|(^|\/)\.[^/]+$|(^|\/)(bin|cmd|scripts?|tools?|pages?|app|routes?|commands?|plugins?|tasks|jobs|hooks|public|static|assets|templates?|views|config|initializers|management|middleware|generators?|stories)\/|\.d\.ts$|[[+(@]|\.(stories|config)\.\w+$/i;
 const RUNS_ALONE =
   /^#!|__name__\s*==|\bstatic\s+(async\s+)?\w+\s+Main\s*\(|\bvoid main\s*\(|\bfunc main\(\)|\bfn main\(\)|\bint main\s*\(|\bfun main\(|^@main\b/m;
 const FOUND_BY_NAME = ['Go', 'Shell', 'SQL', 'Rust']; // files that other files don't name: a folder is the unit, or a tool runs them
@@ -1531,16 +1540,15 @@ const namesIn = (f, units) => [...new Set([...[...f.bare.matchAll(DEFINES)].map(
 const startsByItself = (f) => STARTS_BY_ITSELF.test(f.path) || RUNS_ALONE.test(f.text);
 
 function unusedFiles(source, files, about) {
-  const writtenIn = new Map(); // a name, and how many files have it
-  const own = new Map();
-  for (const f of files) {
-    own.set(f.path, plainWords(f.text));
-    for (const word of own.get(f.path)) writtenIn.set(word, (writtenIn.get(word) ?? 0) + 1);
-  }
-  const usedElsewhere = (f, name) => (writtenIn.get(plain(name)) ?? 0) > (own.get(f.path)?.has(plain(name)) ? 1 : 0);
+  const writtenIn = countWords(files.map((f) => f.text));
+  const isUsed = (own, name) => (writtenIn.get(plain(name)) ?? 0) > (own.has(plain(name)) ? 1 : 0); // in more files than its own
+  const isUnused = (f) => {
+    const own = plainWords(f.text);
+    return ![stemOf(f.path), ...about.get(f).names].some((name) => isUsed(own, name));
+  };
   return source
     .filter((f) => f.lines > 5 && !FOUND_BY_NAME.includes(f.lang.name) && !startsByItself(f))
-    .filter((f) => ![stemOf(f.path), ...about.get(f).names].some((name) => usedElsewhere(f, name)))
+    .filter(isUnused)
     .map((f) =>
       lead('no-dead-weight', f.path, 1, 'nothing else in the project names this file or anything in it: unused, unless its users name it', `${f.lines} lines`),
     );
@@ -1837,7 +1845,10 @@ function missingFiles(docs, all) {
     .map((f) => f.text ?? '')
     .join('\n'); // what git ignores is made by a build
   const isThere = (path) =>
-    paths.has(path) || folders.has(path.replace(/\/$/, '')) || made.includes(path.split('/').pop()) || /(^|\/)(X|your|my|foo|bar|example)\b/i.test(path);
+    paths.has(path) ||
+    folders.has(path.replace(/\/$/, '')) ||
+    made.includes(path.split('/').pop()) ||
+    /(^|\/)((X|your|my|foo|bar|example)\b|\.env)/i.test(path);
   const links = (f, line) =>
     [...line.matchAll(/\]\((?!\w+:|#|\/|<|\{)([^)\s#?]+\.\w{1,5})(?:[#?][^)\s]*)?\)/g)]
       .map((m) => linkedFrom(f.path, decode(m[1])))
@@ -1848,7 +1859,7 @@ function missingFiles(docs, all) {
     let inCode = false;
     return linesOf(f).flatMap(({ line, n }) => {
       if (/^\s*(```|~~~)/.test(line)) inCode = !inCode;
-      if (inCode) return [];
+      if (inCode || /\b(creat\w+|generat\w+|writes?|add) /i.test(line)) return []; // what it names may be yours to make
       const gone = [...links(f, line), ...named(line).filter((p) => !isThere(linkedFrom(f.path, p) ?? p))].find((p) => !isThere(p));
       return gone ? [lead('docs-true', f.path, n, `names a file that isn't there: ${gone}`, line)] : [];
     });
@@ -1881,23 +1892,27 @@ const NPM_ITSELF = /^(install|i|ci|add|test|start|run|init|create|publish|link|a
 function missingScripts(docs, files) {
   const { scripts, targets } = runnables(files);
   const has = (names, name) => names.has(name) || [...names].some((t) => t.includes('%') || t.includes('$'));
-  return docs.flatMap((f) =>
-    linesOf(f).flatMap(({ line, n }) => {
+  const main = docs.filter((f) => FIRST_DOC.test(f.path)); // other documents are often about the reader's own project
+  return main.flatMap((f) => {
+    let elsewhere = -20; // the last line that went into another folder or made a new project
+    return linesOf(f).flatMap(({ line, n }) => {
+      if (/\bcd [\w.]|\b(npm|pnpm|yarn|bun) (init|create)\b|\bnpx (create|degit)/.test(line)) elsewhere = n;
+      if (n - elsewhere < 20) return [];
       if (/\b(no|not|never|don.t|isn.t|instead of)\b/i.test(line)) return []; // `there is no "npm run build"`
-      const script = scripts.size && /\b(?:npm|pnpm|yarn|bun) run ([a-z][\w:.-]*\w)/.exec(line)?.[1];
+      const script = scripts.size && /\b(?:npm|pnpm|yarn|bun) run ([a-z][\w:-]*\w)(?![\w.])/.exec(line)?.[1];
       if (script && !NPM_ITSELF.test(script) && !has(scripts, script))
         return [lead('dev-setup', f.path, n, `runs a script that isn't in package.json: ${script}`, line)];
       const target = targets.size && /(?:^\s*(?:\$ )?|`)make ([a-z][\w-]*)\s*(?:`|$|#|&&)/.exec(line)?.[1];
       return target && !has(targets, target) ? [lead('dev-setup', f.path, n, `runs a target that isn't in the Makefile: ${target}`, line)] : [];
-    }),
-  );
+    });
+  });
 }
 
 const READS_SETTING =
   /process\.env(?:\.|\[["'])([A-Z][A-Z0-9_]+)(?![A-Z0-9_]|["'\]]*\s*=[^=])|import\.meta\.env\.([A-Z][A-Z0-9_]+)|os\.environ(?:\.get\(|\[)\s*["']([A-Z][A-Z0-9_]+)|\b(?:getenv|Getenv|LookupEnv|GetEnvironmentVariable|env::var(?:_os)?)\(\s*["']([A-Z][A-Z0-9_]+)|\bENV(?:\.fetch\(|\[)\s*["']([A-Z][A-Z0-9_]+)(?![A-Z0-9_]|["'\]]*\s*(?:\|\|)?=[^=])|\$_ENV\[["']([A-Z][A-Z0-9_]+)|Platform\.environment\[["']([A-Z][A-Z0-9_]+)|environment\["([A-Z][A-Z0-9_]+)"\]/g;
 /** Set by the system, the shell, CI or a common tool, so a project needn't explain them. */
 const WELL_KNOWN =
-  /^(HOME|PATH|USER|USERNAME|USERPROFILE|SHELL|TERM\w*|TMP|TEMP|TMPDIR|PWD|LANG|LANGUAGE|LC_\w+|EDITOR|VISUAL|PAGER|LESS|NO_COLOR|FORCE_COLOR|CLICOLOR\w*|COLORTERM|COLUMNS|LINES|CI|(GITHUB|GITLAB|CIRCLE|TRAVIS|RUNNER|XDG|WT|VSCODE|CARGO|npm|NPM|VERCEL|HEROKU|KUBERNETES|MSYS|CYGWIN|ANDROID|JAVA|PYTHON|VIRTUAL)_\w+|APPDATA|LOCALAPPDATA|PROGRAM\w+|SYSTEM\w+|WINDIR|COMSPEC|PATHEXT|HOMEDRIVE|HOMEPATH|(LOCAL_)?RANK|WORLD_SIZE|MASTER_(ADDR|PORT)|OS|HOSTNAME|DISPLAY|DESKTOP_SESSION|WAYLAND_DISPLAY|NODE_ENV|DEBUG|(HTTP|HTTPS|NO|ALL)_PROXY|PORT|HOST|OUT_DIR|PROD|DEV|MODE|SSR|BASE_URL|RUST_\w+|GOPATH|GOROOT|GEM_HOME|BUNDLE_\w+|PIDFILE|TZ|RAILS_ENV|RACK_ENV|APP_ENV)$/;
+  /^(HOME|PATH|USER|USERNAME|USERPROFILE|SHELL|TERM\w*|TMP|TEMP|TMPDIR|PWD|LANG|LANGUAGE|LC_\w+|EDITOR|VISUAL|PAGER|LESS|NO_COLOR|FORCE_COLOR|CLICOLOR\w*|COLORTERM|COLUMNS|LINES|CI|(GITHUB|GITLAB|CIRCLE|TRAVIS|RUNNER|XDG|WT|VSCODE|CARGO|npm|NPM|VERCEL|HEROKU|KUBERNETES|MSYS|CYGWIN|ANDROID|JAVA|PYTHON|VIRTUAL)_\w+|APPDATA|LOCALAPPDATA|PROGRAM\w+|SYSTEM\w+|WINDIR|COMSPEC|PATHEXT|HOMEDRIVE|HOMEPATH|(LOCAL_)?RANK|WORLD_SIZE|MASTER_(ADDR|PORT)|OS|HOSTNAME|DISPLAY|DESKTOP_SESSION|WAYLAND_DISPLAY|NODE_ENV|DEBUG|(HTTP|HTTPS|NO|ALL)_PROXY|PORT|HOST|OUT_DIR|PROD|DEV|MODE|SSR|BASE_URL|RUST_\w+|GO[A-Z]+|MSYSTEM|VUE_ENV|GEM_HOME|BUNDLE_\w+|PIDFILE|TZ|RAILS_ENV|RACK_ENV|APP_ENV)$/;
 
 /** Settings read from the environment that no document or set-up file mentions. */
 function unexplainedSettings(files, source) {
@@ -2011,12 +2026,12 @@ function suggest({ files, kinds = [], facts = {}, commits = [], branch = null, n
     task && { rubric: 'learning', why: `there is a task to compare it with (${task})` },
     !task && TASK_WORDS.test(readme.slice(0, 3000)) && { rubric: 'learning', why: 'the README talks about a course or a challenge' },
     share >= 0.3 && { rubric: 'ai-built', why: `an AI had a hand in ${Math.round(100 * share)}% of the latest changes` },
-    share < 0.3 && notes && { rubric: 'ai-built', why: `it has instructions for AI tools (${notes})` },
     isRun && live && { rubric: 'launch', why: `it is set up to go live (${live})` },
     kinds.includes('service') && { rubric: 'security', why: 'others can reach it over a network' },
     kinds.includes('library') && { rubric: 'adopt', why: 'it is made for others to build on' },
     age > 2 * YEARS && { rubric: 'takeover', why: 'nobody has changed it in two years' },
     age <= 2 * YEARS && alone && { rubric: 'takeover', why: 'one person makes nearly all the changes' },
+    share < 0.3 && notes && { rubric: 'ai-built', why: `it has instructions for AI tools (${notes})` },
   ].filter(Boolean);
 }
 
@@ -2224,6 +2239,8 @@ const ECOSYSTEMS = [
   { name: 'Bundler', manifest: /(^|\/)Gemfile$/, lock: /(^|\/)Gemfile\.lock$/, any: /^\s*gem /m },
   { name: 'Composer', manifest: /(^|\/)composer\.json$/, lock: /(^|\/)composer\.lock$/, any: /"require/ },
   { name: 'Maven or Gradle', manifest: /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/, lock: /(^|\/)(gradle\.lockfile|pom\.xml)$/, any: /dependenc/ },
+  { name: 'SwiftPM', manifest: /(^|\/)Package\.swift$/, lock: /(^|\/)Package\.resolved$/, any: /\.package\(/ },
+  { name: 'Pub', manifest: /(^|\/)pubspec\.yaml$/, lock: /(^|\/)pubspec\.lock$/, any: /^(dev_)?dependencies:[^\S\n]*\n\s+(?!flutter:|sdk:)\w/m },
   { name: '.NET', manifest: /\.csproj$/, lock: /(^|\/)packages\.lock\.json$|\.csproj$/, any: /PackageReference/ },
 ];
 const PY_THIRD_PARTY =
@@ -2542,7 +2559,7 @@ const KIND_SIGNS = {
   },
   service: {
     manifest:
-      /\b(fastapi|flask|django|uvicorn|gin-gonic|labstack\/echo|gofiber|go-chi|actix-web|axum|rocket|spring-boot|rails|sinatra|laravel)\b|"(express|fastify|koa|hono|@nestjs\/core)"\s*:/i,
+      /\b(fastapi|flask|django|uvicorn|gin-gonic|labstack\/echo|gofiber|go-chi|actix-web|axum|rocket|spring-boot|rails|sinatra|laravel|Microsoft\.NET\.Sdk\.Web)\b|"(express|fastify|koa|hono|@nestjs\/core)"\s*:/i,
     code: /\bcreateServer\(|\bhttp\.ListenAndServe\(|\bBaseHTTPRequestHandler\b|\bDeno\.serve\(/,
   },
   cli: {
@@ -2553,7 +2570,14 @@ const KIND_SIGNS = {
   ml: { code: /^\s*(import|from)\s+(torch|tensorflow|jax|sklearn|xgboost|lightgbm)\b/m, file: /(^|\/)train\w*\.py$/ },
 };
 const PUBLISHES =
-  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<PackageId>|<IsPackable>true|maven-publish|maven-release-plugin|<distributionManagement>/m;
+  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<PackageId>|<IsPackable>true|maven[-.]?publish|maven-release-plugin|<distributionManagement>|\.library\(\s*name:/im;
+/** Files that say a library is made here, for languages whose packages aren't described in one of the manifests above. */
+const PACKAGED = [
+  [/(^|\/)[^/]+\.(gemspec|podspec|nuspec)$/, /./],
+  [/(^|\/)(build\.sbt|build\.sc|build\.mill|project\/[^/]+\.s(bt|cala))$/, /publishTo|PublishModule|sonatype|publishSettings/i],
+  [/^(CMakeLists\.txt|meson\.build)$/, /\badd_library\s*\([^]*\binstall\s*\(|\blibrary\(/],
+  [/(^|\/)pubspec\.yaml$/, /^(?![^]*^publish_to:\s*['"]?none)[^]*^version:/m],
+];
 const OWN_NAME = /^\s*"name"\s*:.*$|^\s*<artifactId>.*$|^module .*$/gm; // a package that is express doesn't use express
 
 function guessKinds(files, code) {
@@ -2574,7 +2598,7 @@ function guessKinds(files, code) {
   const meantForImport = files.some((f) => /(^|\/)src\/lib\.rs$/.test(f.path)) || /"exports"\s*:/.test(manifests);
   const importable =
     PUBLISHES.test(manifests) ||
-    files.some((f) => /^[^/]+\.gemspec$/.test(f.path)) ||
+    PACKAGED.some(([path, says]) => files.some((f) => path.test(f.path) && !isAside(f.path) && says.test(f.text ?? 'x'))) ||
     (/^module /m.test(manifests) && !source.some((f) => /^package main\b/m.test(f.code)));
   const runsOnItsOwn = kinds.some((k) => ['web', 'service', 'ml'].includes(k));
   if (!runsOnItsOwn && (meantForImport || (importable && !(kinds.includes('cli') && KIND_SIGNS.cli.manifest.test(named))))) kinds.push('library');
@@ -2583,19 +2607,18 @@ function guessKinds(files, code) {
 
 /** Source files, most worth reading first: big, used by others, often changed. */
 function readingOrder(source, busy) {
-  const imports = source.map((f) =>
-    f.text
-      .split('\n')
-      .filter((l) => /\b(import|from|require|use|include|mod)\b/.test(l))
-      .join('\n'),
+  const importers = countWords(
+    source.map((f) =>
+      f.text
+        .split('\n')
+        .filter((l) => /\b(import|from|require|use|include|mod)\b/.test(l))
+        .join('\n'),
+    ),
   );
   return source
     .map((f) => {
-      const stem = f.path
-        .split('/')
-        .pop()
-        .replace(/\.\w+$/, '');
-      const usedBy = stem.length > 2 ? imports.filter((text, i) => source[i] !== f && text.includes(stem)).length : 0;
+      const stem = stemOf(f.path);
+      const usedBy = stem.length > 2 ? (importers.get(plain(stem)) ?? 0) : 0;
       return {
         path: f.path,
         lines: f.text.split('\n').length,
@@ -2632,8 +2655,9 @@ const SAYS_GENERATED =
 const SAYS_BUILT = /^(generated (by|from|with|using|on)|(built|compiled) (by|from|with|using))\b/i;
 const LEAVE_ALONE = /\b(do not|don't) (edit|modify|change)\b/i;
 
-/** Whether the first lines say that a tool wrote this file. A comment that only talks about generating something doesn't count. */
-function isGenerated(text) {
+/** Whether a tool wrote this file: its code has very long lines throughout, or its first lines say so. A comment that only talks about generating doesn't count. */
+function isGenerated({ path, text }) {
+  if (languageOf(path) && text.length > 5000 && text.length / text.split('\n').length > 250) return true;
   return text
     .split('\n', 5)
     .filter((line) => COMMENT.test(line))
@@ -2655,7 +2679,7 @@ function isGenerated(text) {
 function scan(all, { kinds, ignore = [], changed = null, commits = [], isCut = false, branch = null, now = Date.now() } = {}) {
   const files = all
     .filter((f) => !ignore.some((folder) => f.path === folder || f.path.startsWith(`${folder.replace(/\/$/, '')}/`)))
-    .map((f) => (f.text && isGenerated(f.text) ? { ...f, text: null, generated: true } : f));
+    .map((f) => (f.text && isGenerated(f) ? { ...f, text: null, generated: true } : f));
   const code = readCode(files);
   const source = code.filter((f) => f.role === 'source');
   const sum = (list) => list.reduce((n, f) => n + f.lines, 0);

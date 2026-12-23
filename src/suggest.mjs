@@ -39,11 +39,11 @@ export function suggest({ files, kinds = [], facts = {}, commits = [], branch = 
     task && { rubric: 'learning', why: `there is a task to compare it with (${task})` },
     !task && TASK_WORDS.test(readme.slice(0, 3000)) && { rubric: 'learning', why: 'the README talks about a course or a challenge' },
     share >= 0.3 && { rubric: 'ai-built', why: `an AI had a hand in ${Math.round(100 * share)}% of the latest changes` },
-    share < 0.3 && notes && { rubric: 'ai-built', why: `it has instructions for AI tools (${notes})` },
     isRun && live && { rubric: 'launch', why: `it is set up to go live (${live})` },
     kinds.includes('service') && { rubric: 'security', why: 'others can reach it over a network' },
     kinds.includes('library') && { rubric: 'adopt', why: 'it is made for others to build on' },
     age > 2 * YEARS && { rubric: 'takeover', why: 'nobody has changed it in two years' },
     age <= 2 * YEARS && alone && { rubric: 'takeover', why: 'one person makes nearly all the changes' },
+    share < 0.3 && notes && { rubric: 'ai-built', why: `it has instructions for AI tools (${notes})` },
   ].filter(Boolean);
 }

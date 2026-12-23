@@ -3,7 +3,7 @@
 import { copies, functionsIn, languageOf, strip } from './code.mjs';
 import { driftLeads } from './drift.mjs';
 import { hideSecrets } from './secrets.mjs';
-import { busyFiles, shapeLeads } from './shape.mjs';
+import { busyFiles, countWords, plain, shapeLeads, stemOf } from './shape.mjs';
 import { suggest } from './suggest.mjs';
 
 const IGNORED =
@@ -206,6 +206,8 @@ const ECOSYSTEMS = [
   { name: 'Bundler', manifest: /(^|\/)Gemfile$/, lock: /(^|\/)Gemfile\.lock$/, any: /^\s*gem /m },
   { name: 'Composer', manifest: /(^|\/)composer\.json$/, lock: /(^|\/)composer\.lock$/, any: /"require/ },
   { name: 'Maven or Gradle', manifest: /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/, lock: /(^|\/)(gradle\.lockfile|pom\.xml)$/, any: /dependenc/ },
+  { name: 'SwiftPM', manifest: /(^|\/)Package\.swift$/, lock: /(^|\/)Package\.resolved$/, any: /\.package\(/ },
+  { name: 'Pub', manifest: /(^|\/)pubspec\.yaml$/, lock: /(^|\/)pubspec\.lock$/, any: /^(dev_)?dependencies:[^\S\n]*\n\s+(?!flutter:|sdk:)\w/m },
   { name: '.NET', manifest: /\.csproj$/, lock: /(^|\/)packages\.lock\.json$|\.csproj$/, any: /PackageReference/ },
 ];
 const PY_THIRD_PARTY =
@@ -524,7 +526,7 @@ const KIND_SIGNS = {
   },
   service: {
     manifest:
-      /\b(fastapi|flask|django|uvicorn|gin-gonic|labstack\/echo|gofiber|go-chi|actix-web|axum|rocket|spring-boot|rails|sinatra|laravel)\b|"(express|fastify|koa|hono|@nestjs\/core)"\s*:/i,
+      /\b(fastapi|flask|django|uvicorn|gin-gonic|labstack\/echo|gofiber|go-chi|actix-web|axum|rocket|spring-boot|rails|sinatra|laravel|Microsoft\.NET\.Sdk\.Web)\b|"(express|fastify|koa|hono|@nestjs\/core)"\s*:/i,
     code: /\bcreateServer\(|\bhttp\.ListenAndServe\(|\bBaseHTTPRequestHandler\b|\bDeno\.serve\(/,
   },
   cli: {
@@ -535,7 +537,14 @@ const KIND_SIGNS = {
   ml: { code: /^\s*(import|from)\s+(torch|tensorflow|jax|sklearn|xgboost|lightgbm)\b/m, file: /(^|\/)train\w*\.py$/ },
 };
 const PUBLISHES =
-  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<PackageId>|<IsPackable>true|maven-publish|maven-release-plugin|<distributionManagement>/m;
+  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<PackageId>|<IsPackable>true|maven[-.]?publish|maven-release-plugin|<distributionManagement>|\.library\(\s*name:/im;
+/** Files that say a library is made here, for languages whose packages aren't described in one of the manifests above. */
+const PACKAGED = [
+  [/(^|\/)[^/]+\.(gemspec|podspec|nuspec)$/, /./],
+  [/(^|\/)(build\.sbt|build\.sc|build\.mill|project\/[^/]+\.s(bt|cala))$/, /publishTo|PublishModule|sonatype|publishSettings/i],
+  [/^(CMakeLists\.txt|meson\.build)$/, /\badd_library\s*\([^]*\binstall\s*\(|\blibrary\(/],
+  [/(^|\/)pubspec\.yaml$/, /^(?![^]*^publish_to:\s*['"]?none)[^]*^version:/m],
+];
 const OWN_NAME = /^\s*"name"\s*:.*$|^\s*<artifactId>.*$|^module .*$/gm; // a package that is express doesn't use express
 
 export function guessKinds(files, code) {
@@ -556,7 +565,7 @@ export function guessKinds(files, code) {
   const meantForImport = files.some((f) => /(^|\/)src\/lib\.rs$/.test(f.path)) || /"exports"\s*:/.test(manifests);
   const importable =
     PUBLISHES.test(manifests) ||
-    files.some((f) => /^[^/]+\.gemspec$/.test(f.path)) ||
+    PACKAGED.some(([path, says]) => files.some((f) => path.test(f.path) && !isAside(f.path) && says.test(f.text ?? 'x'))) ||
     (/^module /m.test(manifests) && !source.some((f) => /^package main\b/m.test(f.code)));
   const runsOnItsOwn = kinds.some((k) => ['web', 'service', 'ml'].includes(k));
   if (!runsOnItsOwn && (meantForImport || (importable && !(kinds.includes('cli') && KIND_SIGNS.cli.manifest.test(named))))) kinds.push('library');
@@ -565,19 +574,18 @@ export function guessKinds(files, code) {
 
 /** Source files, most worth reading first: big, used by others, often changed. */
 function readingOrder(source, busy) {
-  const imports = source.map((f) =>
-    f.text
-      .split('\n')
-      .filter((l) => /\b(import|from|require|use|include|mod)\b/.test(l))
-      .join('\n'),
+  const importers = countWords(
+    source.map((f) =>
+      f.text
+        .split('\n')
+        .filter((l) => /\b(import|from|require|use|include|mod)\b/.test(l))
+        .join('\n'),
+    ),
   );
   return source
     .map((f) => {
-      const stem = f.path
-        .split('/')
-        .pop()
-        .replace(/\.\w+$/, '');
-      const usedBy = stem.length > 2 ? imports.filter((text, i) => source[i] !== f && text.includes(stem)).length : 0;
+      const stem = stemOf(f.path);
+      const usedBy = stem.length > 2 ? (importers.get(plain(stem)) ?? 0) : 0;
       return {
         path: f.path,
         lines: f.text.split('\n').length,
@@ -614,8 +622,9 @@ const SAYS_GENERATED =
 const SAYS_BUILT = /^(generated (by|from|with|using|on)|(built|compiled) (by|from|with|using))\b/i;
 const LEAVE_ALONE = /\b(do not|don't) (edit|modify|change)\b/i;
 
-/** Whether the first lines say that a tool wrote this file. A comment that only talks about generating something doesn't count. */
-function isGenerated(text) {
+/** Whether a tool wrote this file: its code has very long lines throughout, or its first lines say so. A comment that only talks about generating doesn't count. */
+function isGenerated({ path, text }) {
+  if (languageOf(path) && text.length > 5000 && text.length / text.split('\n').length > 250) return true;
   return text
     .split('\n', 5)
     .filter((line) => COMMENT.test(line))
@@ -637,7 +646,7 @@ function isGenerated(text) {
 export function scan(all, { kinds, ignore = [], changed = null, commits = [], isCut = false, branch = null, now = Date.now() } = {}) {
   const files = all
     .filter((f) => !ignore.some((folder) => f.path === folder || f.path.startsWith(`${folder.replace(/\/$/, '')}/`)))
-    .map((f) => (f.text && isGenerated(f.text) ? { ...f, text: null, generated: true } : f));
+    .map((f) => (f.text && isGenerated(f) ? { ...f, text: null, generated: true } : f));
   const code = readCode(files);
   const source = code.filter((f) => f.role === 'source');
   const sum = (list) => list.reduce((n, f) => n + f.lines, 0);

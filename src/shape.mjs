@@ -7,7 +7,8 @@ import { functionsIn, languageOf } from './code.mjs';
 export const lead = (check, path, n, means, line = '') => ({ check, path, n, means, line });
 const baseName = (path) => path.split('/').pop();
 const folderOf = (path) => path.split('/').slice(0, -1).join('/');
-const stemOf = (path) => baseName(path).replace(/(\.(blade|html|module|d))?\.\w+$/, ''); // `print.blade.php` is a view called print
+/** A file's name without its ending. */
+export const stemOf = (path) => baseName(path).replace(/(\.(blade|html|module|d))?\.\w+$/, ''); // `print.blade.php` is a view called print
 /** So that account_service, AccountService and account.service are one name. */
 export const plain = (word) => word.toLowerCase().replace(/[_.$-]/g, '');
 const lineAt = (text, index) => text.slice(0, index).split('\n').length;
@@ -18,6 +19,13 @@ function plainWords(text) {
   const raw = new Set(text.match(/[\w$][\w$.-]*/g));
   for (const word of [...raw]) if (word.includes('.')) word.split('.').forEach((part) => raw.add(part));
   return new Set([...raw].map(plain));
+}
+
+/** In how many of these texts each word is, made plain. */
+export function countWords(texts) {
+  const counts = new Map();
+  for (const text of texts) for (const word of plainWords(text)) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return counts;
 }
 
 /** How often each word occurs in the project, comments left out. */
@@ -180,6 +188,7 @@ function importCircles(source, paths) {
   const unitOf = (path) => (/^(C|C\+\+)$/.test(languageOf(path).name) ? path.replace(/\.\w+$/, '') : path); // a header and its code are one
   const links = source.flatMap((f) =>
     importsOf(f, finder)
+      .filter(({ to }) => byPath.has(to))
       .map(({ to, index }) => ({ from: unitOf(f.path), to: unitOf(to), path: f.path, index }))
       .filter((l) => l.from !== l.to),
   );
@@ -207,7 +216,7 @@ function importCircles(source, paths) {
 // ---- what nothing uses, and what no test touches -------------------------------------------------------------------
 
 const STARTS_BY_ITSELF =
-  /(^|\/)(index|main|app|application|server|cli|__init__|__main__|program|startup|manage|wsgi|asgi|gulpfile|mod|lib|package|doc|version|types?)\.\w+$|(^|\/)(bin|cmd|scripts?|tools?|pages?|app|routes?|commands?|plugins?|tasks|jobs|hooks|public|static|assets|templates?|views|config|initializers|management|middleware|generators?|stories)\/|\.d\.ts$|[[+(@]|\.(stories|config)\.\w+$/i;
+  /(^|\/)(index|main|app|application|server|cli|__init__|__main__|program|startup|manage|wsgi|asgi|gulpfile|mod|lib|package|doc|version|types?|AssemblyInfo|GlobalUsings)\.\w+$|(^|\/)\.[^/]+$|(^|\/)(bin|cmd|scripts?|tools?|pages?|app|routes?|commands?|plugins?|tasks|jobs|hooks|public|static|assets|templates?|views|config|initializers|management|middleware|generators?|stories)\/|\.d\.ts$|[[+(@]|\.(stories|config)\.\w+$/i;
 const RUNS_ALONE =
   /^#!|__name__\s*==|\bstatic\s+(async\s+)?\w+\s+Main\s*\(|\bvoid main\s*\(|\bfunc main\(\)|\bfn main\(\)|\bint main\s*\(|\bfun main\(|^@main\b/m;
 const FOUND_BY_NAME = ['Go', 'Shell', 'SQL', 'Rust']; // files that other files don't name: a folder is the unit, or a tool runs them
@@ -221,16 +230,15 @@ const namesIn = (f, units) => [...new Set([...[...f.bare.matchAll(DEFINES)].map(
 const startsByItself = (f) => STARTS_BY_ITSELF.test(f.path) || RUNS_ALONE.test(f.text);
 
 function unusedFiles(source, files, about) {
-  const writtenIn = new Map(); // a name, and how many files have it
-  const own = new Map();
-  for (const f of files) {
-    own.set(f.path, plainWords(f.text));
-    for (const word of own.get(f.path)) writtenIn.set(word, (writtenIn.get(word) ?? 0) + 1);
-  }
-  const usedElsewhere = (f, name) => (writtenIn.get(plain(name)) ?? 0) > (own.get(f.path)?.has(plain(name)) ? 1 : 0);
+  const writtenIn = countWords(files.map((f) => f.text));
+  const isUsed = (own, name) => (writtenIn.get(plain(name)) ?? 0) > (own.has(plain(name)) ? 1 : 0); // in more files than its own
+  const isUnused = (f) => {
+    const own = plainWords(f.text);
+    return ![stemOf(f.path), ...about.get(f).names].some((name) => isUsed(own, name));
+  };
   return source
     .filter((f) => f.lines > 5 && !FOUND_BY_NAME.includes(f.lang.name) && !startsByItself(f))
-    .filter((f) => ![stemOf(f.path), ...about.get(f).names].some((name) => usedElsewhere(f, name)))
+    .filter(isUnused)
     .map((f) =>
       lead('no-dead-weight', f.path, 1, 'nothing else in the project names this file or anything in it: unused, unless its users name it', `${f.lines} lines`),
     );

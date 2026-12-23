@@ -29,7 +29,10 @@ function missingFiles(docs, all) {
     .map((f) => f.text ?? '')
     .join('\n'); // what git ignores is made by a build
   const isThere = (path) =>
-    paths.has(path) || folders.has(path.replace(/\/$/, '')) || made.includes(path.split('/').pop()) || /(^|\/)(X|your|my|foo|bar|example)\b/i.test(path);
+    paths.has(path) ||
+    folders.has(path.replace(/\/$/, '')) ||
+    made.includes(path.split('/').pop()) ||
+    /(^|\/)((X|your|my|foo|bar|example)\b|\.env)/i.test(path);
   const links = (f, line) =>
     [...line.matchAll(/\]\((?!\w+:|#|\/|<|\{)([^)\s#?]+\.\w{1,5})(?:[#?][^)\s]*)?\)/g)]
       .map((m) => linkedFrom(f.path, decode(m[1])))
@@ -40,7 +43,7 @@ function missingFiles(docs, all) {
     let inCode = false;
     return linesOf(f).flatMap(({ line, n }) => {
       if (/^\s*(```|~~~)/.test(line)) inCode = !inCode;
-      if (inCode) return [];
+      if (inCode || /\b(creat\w+|generat\w+|writes?|add) /i.test(line)) return []; // what it names may be yours to make
       const gone = [...links(f, line), ...named(line).filter((p) => !isThere(linkedFrom(f.path, p) ?? p))].find((p) => !isThere(p));
       return gone ? [lead('docs-true', f.path, n, `names a file that isn't there: ${gone}`, line)] : [];
     });
@@ -73,23 +76,27 @@ const NPM_ITSELF = /^(install|i|ci|add|test|start|run|init|create|publish|link|a
 function missingScripts(docs, files) {
   const { scripts, targets } = runnables(files);
   const has = (names, name) => names.has(name) || [...names].some((t) => t.includes('%') || t.includes('$'));
-  return docs.flatMap((f) =>
-    linesOf(f).flatMap(({ line, n }) => {
+  const main = docs.filter((f) => FIRST_DOC.test(f.path)); // other documents are often about the reader's own project
+  return main.flatMap((f) => {
+    let elsewhere = -20; // the last line that went into another folder or made a new project
+    return linesOf(f).flatMap(({ line, n }) => {
+      if (/\bcd [\w.]|\b(npm|pnpm|yarn|bun) (init|create)\b|\bnpx (create|degit)/.test(line)) elsewhere = n;
+      if (n - elsewhere < 20) return [];
       if (/\b(no|not|never|don.t|isn.t|instead of)\b/i.test(line)) return []; // `there is no "npm run build"`
-      const script = scripts.size && /\b(?:npm|pnpm|yarn|bun) run ([a-z][\w:.-]*\w)/.exec(line)?.[1];
+      const script = scripts.size && /\b(?:npm|pnpm|yarn|bun) run ([a-z][\w:-]*\w)(?![\w.])/.exec(line)?.[1];
       if (script && !NPM_ITSELF.test(script) && !has(scripts, script))
         return [lead('dev-setup', f.path, n, `runs a script that isn't in package.json: ${script}`, line)];
       const target = targets.size && /(?:^\s*(?:\$ )?|`)make ([a-z][\w-]*)\s*(?:`|$|#|&&)/.exec(line)?.[1];
       return target && !has(targets, target) ? [lead('dev-setup', f.path, n, `runs a target that isn't in the Makefile: ${target}`, line)] : [];
-    }),
-  );
+    });
+  });
 }
 
 const READS_SETTING =
   /process\.env(?:\.|\[["'])([A-Z][A-Z0-9_]+)(?![A-Z0-9_]|["'\]]*\s*=[^=])|import\.meta\.env\.([A-Z][A-Z0-9_]+)|os\.environ(?:\.get\(|\[)\s*["']([A-Z][A-Z0-9_]+)|\b(?:getenv|Getenv|LookupEnv|GetEnvironmentVariable|env::var(?:_os)?)\(\s*["']([A-Z][A-Z0-9_]+)|\bENV(?:\.fetch\(|\[)\s*["']([A-Z][A-Z0-9_]+)(?![A-Z0-9_]|["'\]]*\s*(?:\|\|)?=[^=])|\$_ENV\[["']([A-Z][A-Z0-9_]+)|Platform\.environment\[["']([A-Z][A-Z0-9_]+)|environment\["([A-Z][A-Z0-9_]+)"\]/g;
 /** Set by the system, the shell, CI or a common tool, so a project needn't explain them. */
 const WELL_KNOWN =
-  /^(HOME|PATH|USER|USERNAME|USERPROFILE|SHELL|TERM\w*|TMP|TEMP|TMPDIR|PWD|LANG|LANGUAGE|LC_\w+|EDITOR|VISUAL|PAGER|LESS|NO_COLOR|FORCE_COLOR|CLICOLOR\w*|COLORTERM|COLUMNS|LINES|CI|(GITHUB|GITLAB|CIRCLE|TRAVIS|RUNNER|XDG|WT|VSCODE|CARGO|npm|NPM|VERCEL|HEROKU|KUBERNETES|MSYS|CYGWIN|ANDROID|JAVA|PYTHON|VIRTUAL)_\w+|APPDATA|LOCALAPPDATA|PROGRAM\w+|SYSTEM\w+|WINDIR|COMSPEC|PATHEXT|HOMEDRIVE|HOMEPATH|(LOCAL_)?RANK|WORLD_SIZE|MASTER_(ADDR|PORT)|OS|HOSTNAME|DISPLAY|DESKTOP_SESSION|WAYLAND_DISPLAY|NODE_ENV|DEBUG|(HTTP|HTTPS|NO|ALL)_PROXY|PORT|HOST|OUT_DIR|PROD|DEV|MODE|SSR|BASE_URL|RUST_\w+|GOPATH|GOROOT|GEM_HOME|BUNDLE_\w+|PIDFILE|TZ|RAILS_ENV|RACK_ENV|APP_ENV)$/;
+  /^(HOME|PATH|USER|USERNAME|USERPROFILE|SHELL|TERM\w*|TMP|TEMP|TMPDIR|PWD|LANG|LANGUAGE|LC_\w+|EDITOR|VISUAL|PAGER|LESS|NO_COLOR|FORCE_COLOR|CLICOLOR\w*|COLORTERM|COLUMNS|LINES|CI|(GITHUB|GITLAB|CIRCLE|TRAVIS|RUNNER|XDG|WT|VSCODE|CARGO|npm|NPM|VERCEL|HEROKU|KUBERNETES|MSYS|CYGWIN|ANDROID|JAVA|PYTHON|VIRTUAL)_\w+|APPDATA|LOCALAPPDATA|PROGRAM\w+|SYSTEM\w+|WINDIR|COMSPEC|PATHEXT|HOMEDRIVE|HOMEPATH|(LOCAL_)?RANK|WORLD_SIZE|MASTER_(ADDR|PORT)|OS|HOSTNAME|DISPLAY|DESKTOP_SESSION|WAYLAND_DISPLAY|NODE_ENV|DEBUG|(HTTP|HTTPS|NO|ALL)_PROXY|PORT|HOST|OUT_DIR|PROD|DEV|MODE|SSR|BASE_URL|RUST_\w+|GO[A-Z]+|MSYSTEM|VUE_ENV|GEM_HOME|BUNDLE_\w+|PIDFILE|TZ|RAILS_ENV|RACK_ENV|APP_ENV)$/;
 
 /** Settings read from the environment that no document or set-up file mentions. */
 function unexplainedSettings(files, source) {
