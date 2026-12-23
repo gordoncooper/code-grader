@@ -512,6 +512,10 @@ test('a grade comes with its reasons, the fixes in order, and a list for the age
     .first()
     .waitFor();
   await page.getByRole('heading', { name: 'What to fix, in this order' }).waitFor();
+  await page
+    .getByRole('heading', { name: /^(Could fail or mislead|Makes it harder)/ })
+    .first()
+    .waitFor(); // why it stands there
   await page.getByRole('button', { name: 'Copy the list for your agent' }).click();
   const list = await page.evaluate(() => navigator.clipboard.readText());
   assert.match(list, /someone\/ledger @ a{10}[\s\S]*1\. [\s\S]*A wrong total still passes \(ledger\/book\.py:20\)\n {5}Suggested: Change it/);
@@ -522,6 +526,19 @@ test('a grade comes with its reasons, the fixes in order, and a list for the age
   assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^# Is this good code\?[\s\S]*someone\/ledger @ a{10}/);
   await page.getByRole('radio', { name: /^To fix/ }).check({ force: true });
   assert.equal(await page.locator('.check.pass').count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test('an answer by hand says what its problem can do, and the list follows', async () => {
+  const { page, problems } = await open();
+  await scanSample(page);
+  await paste(page, await FULL(page));
+  await answer(page, 'main-paths', 'Fail');
+  const harm = page.locator('#check-main-paths').getByLabel('What can it do?');
+  assert.equal(await harm.inputValue(), 'users', 'what a problem with this check usually does');
+  assert.equal(await page.getByRole('heading', { name: 'Could cost somebody data' }).count(), 0);
+  await harm.selectOption({ label: 'Could cost somebody data, money or a secret' });
+  await page.locator('.fix li', { has: page.getByRole('heading', { name: 'Could cost somebody data' }), hasText: 'Main features' }).waitFor();
   assert.deepEqual(problems, []);
 });
 

@@ -6,7 +6,7 @@ Ask a question about some code, and get a grade from A to F with what to fix fir
 
 ## Pick a question
 
-Each rubric answers one question, with 9 to about 35 checks picked for it from a shared set of 91.
+Each rubric answers one question, with 9 to about 35 checks picked for it from a shared set of 92.
 
 | Rubric | The question | For |
 |---|---|---|
@@ -32,6 +32,8 @@ Not sure which? The scan points out questions that fit the project: a branch, ho
 
 For another question, put its rubric after `scan .`, such as `--rubric security`. The one-page versions are at `rubrics/security.md` and so on.
 
+A small project takes an agent a minute or two. A big one takes far longer: a thorough grade of 10,000 lines took 50 minutes and nearly 480,000 tokens. For a first look, use `--rubric quick`; for a branch, `--since main`.
+
 **On the website.** Open [Code Grader](https://gordoncooper.github.io/code-grader/), pick a question, and point it to a GitHub repo, a pull request or a folder. Then paste your agent's answers, or give your own. Nothing is uploaded: the page reads the code in your browser.
 
 **On every change.** Save an agent's answers in the repo as `code-grade.txt`, and let GitHub keep score:
@@ -54,12 +56,13 @@ It scores them with the rubric they were written for, and points out answers who
    - **documents** that name files, options or settings that aren't there, and settings that no document names
 2. **A grader answers the rest,** one line each: `pass`, `part` or `fail`, with the file and line. A pass has to say how it was checked. What is true but too small to matter is a `note`: it's in the report and costs nothing, so a big project isn't marked down for having more places to slip.
 3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns half. 90 is an A, 80 a B, 70 a C, 60 a D. `overall` scores its two halves apart and takes the lower one, so code that works but can't be changed doesn't get a B. When a check of 5 points fails, the grade is a C at most: an average would hide it.
-4. **A failed blocker is an F,** whatever the score: a working secret in the repo, lost data, a hole an outsider can use, or a broken build. The report says what the grade would be without it.
+4. **A failed blocker is an F,** whatever the score: a working secret in the repo, a user's password in a log, lost data, a hole an outsider can use, or a broken build. The report says what the grade would be without it.
+5. **The fixes come with the worst first,** not the ones that earn the most points: blockers, then what could cost somebody data, money or a secret, then what fails or misleads its users, then what makes it harder to work on. The grader says for each problem which of these it is, so a trifle about data doesn't come before a bug that everybody meets. Each line says what the grade would be by then.
 
-A line in the answers looks like this, and the report shows the code it cites:
+A line in the answers looks like this, and the report shows the code it cites. `loss` is what the problem can do; the others are `users` and `upkeep`.
 
 ```
-errors-surface fail src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
+errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
 ```
 
 ### Do the tests notice a mistake?
@@ -104,6 +107,7 @@ With `strict`, a `part` earns nothing and every blocker needs an answer. The che
 | `$G scan . --rubric security` | The same for another question. It also takes a shared link or a `.json` file. |
 | `$G score answers.txt` | Turns answers into a report. `--save` keeps them as `code-grade.txt`, and `--page grade.html` writes a page that opens the filled-in sheet on the site. |
 | `$G tests "npm test"` | Tests the tests with small mistakes; `--in src/cart.js` picks the place, `--minutes 5` sets the time |
+| `$G scan . --leads outside-calls` | Lists every place the scanner would look at for one check; the brief shows only the first few |
 | `$G scan . --answers code-grade.txt` | Re-grade: lists only the answers the changes may have made stale |
 | `$G scan . --since main` | Grades just what this branch changed, with the `change` rubric |
 | `$G rubrics`, `$G rubric launch` | Lists the rubrics; prints one on a page |
@@ -114,7 +118,7 @@ With `strict`, a `part` earns nothing and every blocker needs an answer. The che
 That's tested. Fresh AI graders grade code with known bugs, and a script marks what they found:
 
 - **Bugs that maintainers fixed later.** Three libraries as they were a year ago: one grader each found 21 of the 30 bugs fixed since. A plain "review this code" found 19, for the same cost and with no grade.
-- **Bugs planted on purpose:** 33 of 33 with the rubric made for them.
+- **Bugs planted on purpose:** 34 of 34 with the rubric made for them.
 
 So a good grade isn't proof that there are no bugs. The details, and what they don't show, are in [`evals/README.md`](evals/README.md).
 

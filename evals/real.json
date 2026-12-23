@@ -30,7 +30,11 @@
         { "id": "everyone-sees-favorited", "checks": ["main-paths", "edge-cases", "access"], "says": "favorit|follow|anonym" },
         { "id": "database-errors-ignored", "checks": ["errors-surface", "api-errors"], "says": "ignor|error|swallow|200" },
         { "id": "double-favorite-race", "checks": ["races", "data-safe"], "says": "favorit|follow|unique|concurren|firstorcreate|check" },
-        { "id": "token-in-url-or-no-throttle", "checks": ["safe-defaults", "limits"], "says": "query|url|access_token|rate|throttl|login|limit" },
+        {
+          "id": "token-in-url-or-no-throttle",
+          "checks": ["keeps-secrets", "safe-defaults", "limits"],
+          "says": "query|url|access_token|rate|throttl|login|limit"
+        },
         { "id": "logic-mixed-with-database", "checks": ["boundaries", "data-access"], "says": "serializ|validat|database|query|n\\+1|db" },
         { "id": "no-way-to-deploy", "checks": ["deployable"], "says": "deploy|health|docker|roll" }
       ]

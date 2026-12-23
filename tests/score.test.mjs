@@ -6,6 +6,7 @@ import { report } from '../src/render.mjs';
 
 const all = (verdict, changes = {}, custom = {}) =>
   checksFor({ custom }).map(({ id }) => ({ id, verdict: changes[id] ?? verdict, where: ['a.py:1'], problem: 'p', fix: 'f' }));
+const ORDER = ['blocker', 'loss', 'users', 'upkeep'];
 const graded = (changes, more = {}) => grade({ answers: all('pass', changes), ...more });
 
 test('answers are read out of whatever a grader wraps them in', () => {
@@ -75,13 +76,86 @@ test('good code has to work and be easy to work on: the grade is the lower of th
   assert.equal(grade({ answers: all('pass', {}, { rubric: 'security' }), custom: { rubric: 'security' } }).parts.length, 1);
 });
 
-test('what to fix first is what raises the lower half', () => {
-  const g = graded({ 'main-paths': 'fail', readable: 'fail', 'easy-to-change': 'fail', 'tests-bite': 'fail' });
-  assert.notEqual(g.fixFirst[0].id, 'main-paths', 'it scores as much, but the other half is lower');
+test('what to fix first is what can do the most harm, whatever it scores', () => {
+  const g = graded({ readable: 'fail', 'tests-bite': 'fail', 'outside-calls': 'fail', recovers: 'part', 'safe-defaults': 'part', access: 'fail' });
+  assert.deepEqual(
+    [],
+    g.fixFirst.filter((f, i) => i && ORDER.indexOf(f.why) < ORDER.indexOf(g.fixFirst[i - 1].why)),
+  );
+  const groups = Object.fromEntries(ORDER.map((why) => [why, g.fixFirst.filter((f) => f.why === why).map((f) => f.id)]));
+  assert.deepEqual(groups, { blocker: ['access'], loss: ['safe-defaults', 'recovers'], users: ['outside-calls'], upkeep: ['tests-bite', 'readable'] });
+  const text = report(g);
+  const headings = [...text.matchAll(/^\*\*(Makes the whole|Could cost|Could fail|Makes it harder)/gm)].map((m) => m[1]);
+  assert.deepEqual(headings, ['Makes the whole', 'Could cost', 'Could fail', 'Makes it harder']);
   const scores = g.fixFirst.map((f) => f.then.score);
   assert.deepEqual(
     scores,
     [...scores].sort((a, b) => a - b),
+  );
+});
+
+test('an answer can say what its one problem does, and that decides its place', () => {
+  const sheet = (lines) => parseAnswers(lines).answers;
+  const read = sheet(`errors-surface fail loss src/pay.py:41 | A failed charge is reported as paid | Return it
+edge-cases part \`users\` src/cart.py:8 | x | y
+readable part (upkeep) a.py:3 | x | y
+data-safe part UPKEEP: a.py:3 | x | y
+bad-input part users/views.py:3 | x | y
+races part a.py:3 | x | y
+recovers note loss a.py:3 | x | y
+main-paths pass loss.py | Traced the loss by hand and it matches`);
+  assert.deepEqual(
+    read.map((a) => [a.harm, a.where[0]]),
+    [
+      ['loss', 'src/pay.py:41'],
+      ['users', 'src/cart.py:8'],
+      ['upkeep', 'a.py:3'],
+      ['upkeep', 'a.py:3'],
+      [undefined, 'users/views.py:3'],
+      [undefined, 'a.py:3'],
+      ['loss', 'a.py:3'],
+      [undefined, 'loss.py'],
+    ],
+  );
+  const others = all('pass').filter((a) => !['data-safe', 'bad-input', 'main-paths'].includes(a.id));
+  const told = sheet(`data-safe part upkeep a.py:1 | A leftover temp file | Remove it
+bad-input fail users a.py:2 | A typo in a setting is ignored | Refuse it
+bad-input part loss a.py:3 | An empty name deletes every record | Refuse it
+main-paths part a.py:4 | A rounded total | Round once`);
+  const g = grade({ answers: [...others, ...told] });
+  assert.deepEqual(
+    g.fixFirst.map((f) => [f.id, f.why]),
+    [
+      ['bad-input', 'loss'],
+      ['main-paths', 'users'],
+      ['data-safe', 'upkeep'],
+    ],
+    'a small thing about data comes after what misleads people',
+  );
+  const bad = g.results.find((r) => r.id === 'bad-input');
+  assert.deepEqual(
+    [bad.verdict, bad.problems.map((p) => p.problem)],
+    ['fail', ['An empty name deletes every record', 'A typo in a setting is ignored']],
+    'the worst is told first',
+  );
+});
+
+test('among fixes of a kind, the lower half comes first', () => {
+  const g = graded({ 'main-paths': 'fail', 'edge-cases': 'fail', readable: 'fail', 'easy-to-change': 'fail', 'has-tests': 'fail' });
+  const custom = { rubric: 'learning' };
+  assert.deepEqual(
+    g.fixFirst.map((f) => f.id),
+    ['main-paths', 'edge-cases', 'has-tests', 'readable', 'easy-to-change'],
+  );
+  const gentle = grade({ custom, answers: all('pass', { tidy: 'fail', names: 'part', runs: 'fail' }, custom) });
+  assert.deepEqual(
+    gentle.fixFirst.map((f) => [f.id, f.why]),
+    [
+      ['runs', ''],
+      ['names', ''],
+      ['tidy', ''],
+    ],
+    'somebody who is learning gets them by points',
   );
 });
 
@@ -92,7 +166,7 @@ test('a failed blocker is an F that says what fixing it gives; a partial one is 
   assert.match(report(g), /\*\*F\*\* · blocked by \*\*secrets\*\*\. Fix it and this is an \*\*A\*\* \(100\/100\)/);
   const worse = Object.fromEntries(
     checksFor()
-      .slice(0, 20)
+      .slice(0, 28)
       .map((c) => [c.id, 'fail']),
   );
   assert.match(report(graded(worse)), /Fixing them alone still leaves an \*\*F\*\*/);
@@ -102,7 +176,7 @@ test('when a check that decides the answer fails, an average cannot hide it', ()
   const g = graded({ 'main-paths': 'fail' });
   assert.deepEqual([g.letter, g.score, g.held], ['C', 79, ['main-paths']]);
   assert.match(report(g), /\*\*C\*\* · 79\/100[^]*Held at a C by \*\*main-paths\*\*/);
-  assert.deepEqual(g.fixFirst[0], { id: 'main-paths', then: { score: 100, letter: 'A' } });
+  assert.deepEqual(g.fixFirst[0], { id: 'main-paths', why: 'users', then: { score: 100, letter: 'A' } });
   assert.equal(graded({ 'main-paths': 'part' }).letter, 'A');
   const custom = { rubric: 'learning' };
   assert.equal(grade({ custom, answers: all('pass', { names: 'fail' }, custom) }).letter, 'B', 'somebody who is learning gets the average');
@@ -165,7 +239,7 @@ test("facts settle the scanner's checks unless a grader disagrees", () => {
   assert.equal(grade({ facts, answers: all('pass') }).results.find((r) => r.id === 'ci').verdict, 'pass');
 });
 
-test('fixes come blockers first, then by points, with the grade after each', () => {
+test('each fix comes with the grade there is by then', () => {
   const g = graded({ access: 'fail', 'one-style': 'fail', 'main-paths': 'fail', 'bad-input': 'part' });
   assert.deepEqual(
     g.fixFirst.map((f) => f.id),
@@ -178,6 +252,7 @@ test('fixes come blockers first, then by points, with the grade after each', () 
 test('a sheet that cannot be trusted says exactly why', () => {
   const answers = [
     { id: 'made-up', verdict: 'pass', where: ['a.py'], problem: '', fix: '' },
+    { id: 'data-access', verdict: 'part', where: ['a.py'], problem: 'A query for every row', fix: '' },
     { id: 'runs', verdict: 'skip', where: [], problem: '', fix: '' },
     { id: 'secrets', verdict: 'fail', where: [], problem: 'x', fix: '' },
     { id: 'readable', verdict: 'pass', where: ['a.py:99', 'gone.py'], problem: '', fix: '' },
@@ -187,7 +262,8 @@ test('a sheet that cannot be trusted says exactly why', () => {
   ];
   const problems = sheetProblems(answers, checksFor(), (path) => (path === 'a.py' ? 10 : null)).join('\n');
   for (const part of [
-    'made-up: not a check',
+    'made-up: not a check for this project; remove it',
+    'data-access: not a check for this project; move its problem to one that is',
     'runs: say what stopped you',
     'secrets: a blocker needs the exact place',
     'a.py has only 10 lines, not 99',

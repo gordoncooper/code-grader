@@ -4,7 +4,7 @@ import { CI_FILE, testCommands } from './ci.mjs';
 import { driftLeads } from './drift.mjs';
 import { ECOSYSTEMS, factsOf } from './facts.mjs';
 import { isAside, isGenerated, isTest, readCode, worthReading } from './files.mjs';
-import { placesToLook } from './leads.mjs';
+import { findLeads, leadsToShow } from './leads.mjs';
 import { busyFiles, countWords, folderOf, plain, shapeLeads, spreadOver, stemOf } from './shape.mjs';
 import { suggest } from './suggest.mjs';
 
@@ -89,23 +89,23 @@ function readingOrder(source, busy, leads) {
   return [...spreadOver(left, FIRST, (f) => folderOf(f.path)), ...left];
 }
 
-/** Commands the project itself documents or runs, so a grader doesn't hunt for them. */
-function commandsFound(files) {
+/** Other commands that the project itself documents or runs, so a grader doesn't hunt for them. */
+function otherCommands(files) {
   const out = new Set();
   const manifest = files.find((f) => f.path === 'package.json');
   try {
     for (const name of Object.keys(JSON.parse(manifest?.text ?? '{}').scripts ?? {}))
-      if (/^(test|build|lint|start|dev|check|format)/.test(name)) out.add(name === 'test' ? 'npm test' : `npm run ${name}`);
+      if (/^(build|lint|start|dev|check|format)/.test(name)) out.add(`npm run ${name}`);
   } catch {
     /* a broken package.json is the grader's to find */
   }
   const docs = files.filter((f) => f.text && (CI_FILE.test(f.path) || /^(README|CONTRIBUTING|AGENTS|CLAUDE|Makefile)[^/]*$/i.test(f.path)));
   for (const f of docs)
     for (const m of f.text.matchAll(
-      /^\s*(?:run:|-|\$|\d\.)?\s*`?((?:python3? -m )?(?:pytest|tox|nox|cargo (?:test|build|clippy)|go (?:test|build|vet)|make \w+|npm (?:ci|test)|bun run \w+|docker compose up)\b[^`#\n]{0,60})/gm,
+      /^\s*(?:run:|-|\$|\d\.)?\s*`?((?:cargo (?:build|clippy)|go (?:build|vet)|make \w[\w-]*|npm ci|bun run \w+|docker compose up)\b[^`#\n]{0,60})/gm,
     ))
       out.add(m[1].replace(/\$\{\{.*?\}\}/g, '').trim());
-  return [...new Set([...testCommands(files).slice(0, 3), ...out])].slice(0, 8);
+  return [...out].slice(0, 6);
 }
 
 /** The files of a project without the folders to ignore, and what each one that holds code is. */
@@ -121,9 +121,9 @@ export function readProject(all, ignore = []) {
  * Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left
  * out. With `changed`, a list of paths, only those files are searched for leads. `commits` is [{ date, author, message, files }],
  * newest first; what isn't known can be left out. `isCut` says that older ones are missing, so nobody can tell who did how much.
- * `branch` is { name, base, ahead }.
+ * `branch` is { name, base, ahead }. With `isAll`, every lead is told in full.
  */
-export function scan(all, { kinds, ignore = [], changed = null, commits = [], isCut = false, branch = null, now = Date.now() } = {}) {
+export function scan(all, { kinds, ignore = [], changed = null, commits = [], isCut = false, branch = null, isAll = false, now = Date.now() } = {}) {
   const { files, code, source } = readProject(all, ignore);
   const sum = (list) => list.reduce((n, f) => n + f.lines, 0);
   const found = kinds ?? guessKinds(files, code);
@@ -139,7 +139,9 @@ export function scan(all, { kinds, ignore = [], changed = null, commits = [], is
       source,
     ),
   ];
-  const { leads, doubtsByFile } = placesToLook(files, code, changed, others);
+  const { found: doubts, doubtsByFile } = findLeads(files, code, changed, others);
+  const read = readingOrder(source, busyFiles(commits), doubtsByFile);
+  const tests = code.some((f) => f.role === 'test') ? testCommands(files) : [];
   return {
     kinds: found,
     generated: files.filter((f) => f.generated).map((f) => f.path),
@@ -148,10 +150,11 @@ export function scan(all, { kinds, ignore = [], changed = null, commits = [], is
       .map(([name, lines]) => ({ name, lines })),
     size: { files: source.length, lines: sum(source), testLines: sum(code.filter((f) => f.role === 'test')) },
     facts,
-    leads,
-    read: readingOrder(source, busyFiles(commits), doubtsByFile),
+    leads: leadsToShow(doubts, read, isAll),
+    read,
     readLines: source.reduce((n, f) => n + f.text.split('\n').length, 0),
-    commands: commandsFound(files),
+    testCommands: tests,
+    commands: otherCommands(files).filter((c) => !tests.includes(c)),
     fits: suggest({ files, kinds: found, facts, commits, branch, now }),
   };
 }

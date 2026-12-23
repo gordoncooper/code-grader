@@ -51,7 +51,7 @@ function nextSteps() {
       'Your coding agent answers the rest',
       'You copy the instructions into it and paste its answers back. Or answer by hand: each check says where to look.',
     ],
-    ['wrench', 'You get a grade and a to-do list', 'It starts with what raises the grade most, and shows the grade after each fix.'],
+    ['wrench', 'You get a grade and a to-do list', 'It starts with what can do the most harm, and shows the grade after each fix.'],
   ];
   return h(
     'section',

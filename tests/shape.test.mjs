@@ -119,6 +119,26 @@ test('helpers that were written again in another file', () => {
   assert.deepEqual(find({ 'src/a.py': method('A'), 'src/b.py': method('B') }), [], 'classes share names on purpose');
 });
 
+test('two helpers that give back a different number of things are not copies', () => {
+  const find = (files) => places(files, 'one-home', /written again/);
+  const key = (result, more = '') =>
+    `def _key(doc: dict)${result}:\n    meta = doc.get("metadata") or {}\n    return ${more}str(meta.get("namespace") or ""), str(meta.get("name") or "")\n`;
+  const three = key(' -> tuple[str, str, str]', 'str(doc.get("kind")), ');
+  assert.deepEqual(find({ 'src/a.py': three, 'src/b.py': key(' -> tuple[str, str]') }), []);
+  assert.deepEqual(
+    find({ 'src/a.py': three, 'src/b.py': key(' -> tuple[str, str]'), 'src/c.py': key(' -> Tuple[str, str]') }),
+    ['src/b.py:1'],
+    'the other two are',
+  );
+  assert.deepEqual(find({ 'src/a.py': three, 'src/b.py': key('') }), ['src/a.py:1'], "one doesn't say, so they may be");
+  const go = (result) =>
+    `package a\n\nfunc readAll(path string) ${result} {\n\tdata, err := os.ReadFile(path)\n\tif err != nil {\n\t\treturn data, err\n\t}\n\treturn data, nil\n}\n`;
+  assert.deepEqual(find({ 'a/a.go': go('([]byte, error)'), 'b/b.go': go('(string, error)') }), ['a/a.go:3'], 'as many things, of another type');
+  assert.deepEqual(find({ 'a/a.go': go('([]byte, error)'), 'b/b.go': go('(map[string]int, int, error)') }), []);
+  const hook = 'def __getattr__(name):\n    if name in _old:\n        warn(name)\n        return _old[name]\n    raise AttributeError(name)\n';
+  assert.deepEqual(find({ 'src/a.py': hook, 'src/b.py': hook }), [], 'the language calls it that');
+});
+
 test('documents that name what is not there, and settings that no document names', () => {
   const base = {
     'src/main.py': 'import os\nPORT = os.getenv("SHOP_PORT")\nKEY = os.environ["SHOP_KEY"]\nHOME = os.getenv("HOME")\n',
@@ -145,6 +165,7 @@ test('a project shows which other questions fit it', () => {
   assert.deepEqual(fits({ 'README.md': 'My solution to this coding challenge.' }), ['learning']);
   assert.deepEqual(fits({}, { commits: commits('Ana', 'Add it\n\nCo-Authored-By: Claude <x@y.z>') }), ['ai-built', 'takeover']);
   assert.deepEqual(fits({ 'requirements.txt': 'flask==3\n', Dockerfile: 'FROM python' }), ['launch', 'security']);
+  assert.deepEqual(fits({ 'requirements.txt': 'flask==3\n', 'tests/fixtures/Dockerfile': 'FROM python' }), ['security'], 'a sample for the tests goes nowhere');
   assert.deepEqual(fits({}, { branch: { name: 'dark-mode', base: 'main', ahead: 2 } }), ['change']);
 });
 

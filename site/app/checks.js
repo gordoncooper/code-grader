@@ -5,7 +5,7 @@ import { gist } from './results.js';
 import { letterTile } from './scale.js';
 import { AREA_ASKS, VERDICT, asButtons, count } from './words.js';
 
-const { hideSecrets, isGentle, letterFor, parsePlace } = codeGrader;
+const { HARM, harmOf, hideSecrets, isGentle, letterFor, parsePlace } = codeGrader;
 
 const isTrouble = (r) => r.verdict === 'fail' || r.verdict === 'part';
 const isOpen = (r) => r.verdict === 'open';
@@ -197,7 +197,7 @@ function answerView(work, check, result, act) {
     { class: 'answer' },
     h('fieldset', { class: 'pick' }, h('legend', {}, 'The answer'), options.map(option)),
     h('p', { class: 'effect' }, effect(check, verdict, { strict: work.custom.strict, gentle: isGentle(work.custom) })),
-    byHand ? writeUp(work, id, act.refresh) : result.problems.map((p) => problemView(work, id, p)),
+    byHand ? writeUp(work, check, act.refresh) : result.problems.map((p) => problemView(work, id, p)),
     result.small.map((p) => problemView(work, id, p, 'Small, and costs no points')),
     result.note && !result.problems.length
       ? h('div', { class: 'proof' }, h('b', {}, result.by === 'scan' ? 'What the page found' : 'How it was checked'), h('p', {}, ...prose(result.note)))
@@ -234,12 +234,14 @@ function helpView(work, check) {
 
 function leadsView(work, lead) {
   const lines = lead.shown.map((l) => h('li', {}, placeLink(work, l.where), ` ${l.means}: `, h('code', {}, l.line)));
+  const others = (lead.rest ?? []).flatMap((place, i) => [i ? ', ' : 'More in ', placeLink(work, place.replace(/,.*$/, ''), undefined, place)]);
+  if (others.length) lines.push(h('li', {}, ...others, lead.isShort ? ', and elsewhere' : ''));
   return h('details', { class: 'leads' }, h('summary', {}, `${count(lead.total, 'line')} worth a look`), h('ul', {}, lines));
 }
 
-function placeLink(work, place, commit) {
+function placeLink(work, place, commit, text = place) {
   const href = work.addressOf(place, commit);
-  const name = h('code', {}, place);
+  const name = h('code', {}, text);
   return href ? h('a', { href, target: '_blank', rel: 'noopener' }, name) : name;
 }
 
@@ -262,7 +264,8 @@ function problemView(work, id, p, title = "What's wrong") {
 }
 
 /** The three fields behind a fail or part given by hand. Typing updates the grade but never redraws the fields. */
-function writeUp(work, id, refresh) {
+function writeUp(work, check, refresh) {
+  const { id } = check;
   const answer = () => work.answers.find((a) => a.id === id);
   const cited = h('div');
   const showCode = () => cited.replaceChildren(...[codeView(work, id, answer().where)].filter(Boolean));
@@ -274,11 +277,17 @@ function writeUp(work, id, refresh) {
     };
     return h('label', {}, label, h('input', { type: 'text', value: [answer()[name]].flat().join(', '), placeholder: hint, oninput }));
   };
+  const pickHarm = (e) => {
+    work.write(id, 'harm', e.target.value);
+    refresh();
+  };
+  const harms = Object.entries(HARM).map(([value, says]) => h('option', { value, selected: value === (answer().harm ?? harmOf(check)) }, says));
   showCode();
   return h(
     'div',
     { class: 'write' },
     field("What's wrong?", 'problem', 'A failed charge is reported as paid'),
+    isGentle(work.custom) ? null : h('label', {}, 'What can it do?', h('select', { onchange: pickHarm }, harms)),
     field('Where?', 'where', 'src/pay.py:41'),
     cited,
     field('How could it be fixed?', 'fix', 'Return the error to the caller'),

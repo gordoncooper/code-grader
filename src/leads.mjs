@@ -14,15 +14,23 @@ const NOT_THE_SECRET =
  * means    what it might mean
  * langs    the languages it's for; any when left out
  * look     which files: source (when left out), test, all, manifest or markup
- * unless   what clears it: on the same line, or in the `whole` call, block or file
+ * unless   what clears it, and `needs` what has to be there too: on the same line, or in the `whole` call, block, file or lines near it
  * within   what is searched: code (when left out: comments are gone), text (all of it) or bare (strings are gone too)
  */
 const LEADS = [
   {
     check: 'secrets',
-    pattern: /AKIA[0-9A-Z]{16}|gh[pousr]_\w{36}|sk_live_\w{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+    pattern: /AKIA[0-9A-Z]{16}|gh[pousr]_\w{36}|sk_live_\w{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}/,
     means: 'looks like a real credential',
     look: 'all',
+  },
+  {
+    check: 'secrets',
+    pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+    means: 'looks like a real credential',
+    look: 'all',
+    needs: /[A-Za-z0-9+/]{40}/, // a made-up one in a test holds a word or two
+    whole: 'near',
   },
   {
     check: 'secrets',
@@ -227,7 +235,7 @@ const LEADS = [
   {
     check: 'settings',
     pattern:
-      /["'`]https?:\/\/(?![{$%(\\<]|localhost|127\.|www\.w3\.org|schemas?\.|json-schema|github\.com|[\w.-]*\bexample\.|[\w.-]+\.(invalid|test|example)\b)[^"'`\s]+["'`]/,
+      /^(?!.*\$schema).*["'`]https?:\/\/(?![{$%(\\<]|[^"'`\s]*\\|localhost|127\.|www\.w3\.org|schemas?\.|json-schema|github\.com|[\w.-]*\bexample\.|[\w.-]+\.(invalid|test|example)\b)[^"'`\s]+["'`]/,
     means: 'an address written into the code',
   },
   {
@@ -295,22 +303,25 @@ function withoutDeclared(lines, i) {
 const EXAMPLE = /^\s*(>>>|\.\.\. )/; // Python shows examples in its documents this way
 
 /** Whether line `i` is a lead by this rule. */
-function isLead({ pattern, unless, whole }, lines, i, text) {
+function isLead({ pattern, unless, needs, whole }, lines, i, text) {
   const line = lines[i];
   if (line.length > 500 || !pattern.test(line) || EXAMPLE.test(line) || !pattern.test(withoutDeclared(lines, i))) return false;
-  if (!unless) return true;
-  const around = { call: () => callAt(lines, i).call, block: () => blockAt(lines, i), file: () => text }[whole] ?? (() => line);
-  return !unless.test(around());
+  if (!unless && !needs) return true;
+  const parts = { call: () => callAt(lines, i).call, block: () => blockAt(lines, i), file: () => text, near: () => lines.slice(i, i + 4).join('\n') };
+  const around = whole ? parts[whole]() : line;
+  return !unless?.test(around) && (needs?.test(around) ?? true);
 }
 
 const MARKUP = /\.(html?|jsx|tsx|vue|svelte|ts|js)$/;
-const PER_CHECK = 4;
+const PER_CHECK = 4; // leads to show with their line
+const FILES_AFTER = 20; // files to name after those
+const LINES_AFTER = 6; // and lines in each of them
 
 /**
- * `leads` are the ones for each check: how many there are, and the few to show. `doubtsByFile` has the checks that each file is a lead
- * for. `others` are the leads that come from more than one line.
+ * Every lead: `found` has them for each check, `doubtsByFile` the checks that each file is a lead for. `others` are the leads that come
+ * from more than one line.
  */
-export function placesToLook(files, code, changed, others) {
+export function findLeads(files, code, changed, others) {
   const roles = {
     source: code.filter((f) => f.role === 'source'),
     test: code.filter((f) => f.role === 'test'),
@@ -332,19 +343,40 @@ export function placesToLook(files, code, changed, others) {
       });
     }
   }
-  const shown = (check, { path, n, means, line }) => ({
+  const doubtsByFile = new Map();
+  for (const [check, all] of Object.entries(found)) for (const { path } of all) doubtsByFile.set(path, (doubtsByFile.get(path) ?? new Set()).add(check));
+  return { found, doubtsByFile };
+}
+
+/**
+ * What to show of them, for each check: { total, shown, rest, isShort }. Those in the files that matter most (`read`, in order) come first.
+ * `rest` names where more of them are, as `path:3,9`, and `isShort` says that it doesn't name them all. With `isAll`, all are shown.
+ */
+export function leadsToShow(found, read, isAll = false) {
+  const rank = new Map(read.map((f, i) => [f.path, i]));
+  const place = (lead) => rank.get(lead.path) ?? Infinity;
+  const inWords = (check, { path, n, means, line }) => ({
     where: n ? `${path}:${n}` : path,
     means,
     line: hideSecrets(line, { path, strict: check === 'secrets' })
       .trim()
       .slice(0, 100),
   });
-  const doubtsByFile = new Map();
-  for (const [check, all] of Object.entries(found)) for (const { path } of all) doubtsByFile.set(path, (doubtsByFile.get(path) ?? new Set()).add(check));
-  const leads = Object.fromEntries(
-    Object.entries(found).map(([id, all]) => [id, { total: all.length, shown: spread(all, PER_CHECK).map((lead) => shown(id, lead)) }]),
-  );
-  return { leads, doubtsByFile };
+  const forCheck = ([check, list]) => {
+    const all = [...list].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
+    const first = isAll ? all : spread(all, PER_CHECK);
+    return [check, { total: all.length, shown: first.map((lead) => inWords(check, lead)), ...byFile(all.filter((lead) => !first.includes(lead))) }];
+  };
+  return Object.fromEntries(Object.entries(found).map(forCheck));
+}
+
+/** `path:3,9` for the first few files, and whether that names them all. */
+function byFile(leads) {
+  const files = new Map();
+  for (const { path, n } of leads) files.set(path, [...(files.get(path) ?? []), n].filter(Boolean));
+  const lines = (list) => (list.length ? `:${list.slice(0, LINES_AFTER).join(',')}${list.length > LINES_AFTER ? ',…' : ''}` : '');
+  const isShort = files.size > FILES_AFTER || [...files.values()].some((list) => list.length > LINES_AFTER);
+  return { rest: [...files].slice(0, FILES_AFTER).map(([path, list]) => path + lines(list)), isShort };
 }
 
 /** The first few, taking a different file and meaning each time while there are any. */

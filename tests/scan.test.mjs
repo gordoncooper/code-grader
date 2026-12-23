@@ -178,6 +178,56 @@ test('a lead is cleared by what is further on: the rest of the call, the block o
   );
 });
 
+test('a made-up key in a test is no leak, and a pattern or a schema is no address', () => {
+  const pem = (body) => `KEY = "-----BEGIN PRIVATE KEY-----\\n${body}\\n-----END PRIVATE KEY-----"\n`;
+  assert.equal(leadsIn('tests/test_a.py', pem('YQ==')).secrets, undefined);
+  assert.deepEqual(leadsIn('tests/test_a.py', pem('MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7')).secrets, [1]);
+  assert.deepEqual(leadsIn('certs/a.key', '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n').secrets, [1]);
+  assert.equal(leadsIn('src/a.py', 'HOST = re.compile(r"https://git\\.shop\\.io/(.*)")\n').settings, undefined);
+  assert.equal(leadsIn('src/a.js', 'const c = {"$schema": "https://docs.shop.io/schema.json"};\n').settings, undefined);
+  assert.deepEqual(leadsIn('src/a.js', 'const api = "https://api.shop.io/v1";\n').settings, [1]);
+});
+
+test('the leads that matter most are shown, and the others are named', () => {
+  const calls = (n) => lines(n, (i) => `requests.get("a${i}")`);
+  const files = { 'src/zero.py': calls(9), 'src/a.py': 'requests.get("x")\n', 'src/core.py': `${calls(2)}\n${lines(200)}` };
+  const { leads } = project(files);
+  const { total, shown, rest, isShort } = leads['outside-calls'];
+  assert.deepEqual(
+    [total, shown.map((l) => l.where)],
+    [12, ['src/core.py:1', 'src/zero.py:1', 'src/a.py:1', 'src/core.py:2']],
+    'the big file first, then one from each',
+  );
+  assert.deepEqual([rest, isShort], [['src/zero.py:2,3,4,5,6,7,…'], true]);
+  const all = scan(
+    Object.entries(files).map(([path, text]) => ({ path, text })),
+    { isAll: true },
+  ).leads['outside-calls'];
+  assert.deepEqual([all.shown.length, all.rest, all.isShort], [12, [], false]);
+});
+
+test('the commands that run the tests are found where people look for them', () => {
+  const found = (files) => project({ 'src/app.py': 'x = 1\n', 'tests/test_app.py': 'x = 1\n', ...files }).testCommands;
+  assert.deepEqual(found({}), ['python -m pytest'], 'what is usual, when nothing says');
+  assert.deepEqual(
+    found({ 'CONTRIBUTING.md': 'Run `.venv/bin/pytest tests/<file>` and `ci/all`. The word `pytest` is a tool.\n', 'ci/all': '#!/bin/sh\nmake\n' }),
+    ['.venv/bin/pytest', 'pytest'],
+  );
+  assert.deepEqual(found({ Makefile: 'all:\n\techo\nverify:\n\tci/run\n', 'ci/run': '#!/bin/sh\npytest -q\n' }), ['make verify']);
+  assert.deepEqual(found({ 'README.md': 'This checks tests.\n\n    $ make test  # all of them\n' }), ['make test']);
+  assert.deepEqual(project({ 'src/app.py': 'x = 1\n', 'README.md': '`make test`' }).testCommands, [], 'there are no tests');
+});
+
+test('work that CI leaves to a workflow of another repo is left to the grader', () => {
+  const ci = (uses) => ({ '.editorconfig': '', '.github/workflows/ci.yml': `on: push\njobs:\n  a:\n    uses: ${uses}\n` });
+  const facts = (files) => project({ 'src/app.py': 'x = 1\n', ...files }).facts;
+  assert.deepEqual(
+    [facts(ci('org/flows/.github/workflows/test.yml@v1')).ci, facts(ci('org/flows/.github/workflows/test.yml@v1'))['one-style']],
+    [undefined, undefined],
+  );
+  assert.equal(facts(ci('./.github/workflows/other.yml')).ci.verdict, 'part');
+});
+
 test('no lead repeats a secret, whichever check it is for', () => {
   const { leads } = project({ 'src/app.py': 'requests.get(url, headers={"X-Api-Key": "8fJ2kd93jfKq"})\n' });
   assert.equal(leads['outside-calls'].shown[0].line, 'requests.get(url, headers={"X-Api-Key": "…"})');

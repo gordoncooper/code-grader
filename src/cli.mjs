@@ -1,5 +1,5 @@
 // The command line. Everything that touches files, git or the terminal is here; the rest of the code is pure.
-import { KINDS } from './checks.mjs';
+import { CHECKS, KINDS } from './checks.mjs';
 import { RUBRICS, VERSION, checksFor, customProblems, readRubric, rubricCode, unknownRubric, withRubric } from './rubrics.mjs';
 import { languageOf, publicNames, strip } from './code.mjs';
 import { factFor } from './facts.mjs';
@@ -10,13 +10,14 @@ import { askedOf, commitIn, excerpt, grade, lineCounter, parseAnswers, parsePlac
 import { sheetPage } from './link.mjs';
 import { Swapper } from './swapper.mjs';
 import { seconds, trialReport, tryMistakes } from './trial.mjs';
-import { COMMAND, brief, handbook, report, rubricList } from './render.mjs';
+import { COMMAND, brief, handbook, leadLine, report, rubricList } from './render.mjs';
 
 const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
 
   scan [DIR]            print the brief: what to read, what to answer, and what's already settled
       --since REF       grade only what this branch changed since it left REF (with the change rubric)
       --answers FILE    re-grade: list the earlier answers that the changes since then may have made stale
+      --leads ID        only the leads for one check, all of them
       --json            the raw facts and leads
   score FILE [DIR]      turn answers into a report; exits 2 when an answer doesn't hold up
       --json            the grade as JSON
@@ -41,7 +42,7 @@ Settings that belong to the project go in code-grade.json: rubric, strict, kinds
 const MAX_BYTES = 1_000_000; // a bigger file isn't read as code
 const MAX_COMPARED = 100_000_000; // nor is one this big compared with its earlier self
 const SAVED = 'code-grade.txt';
-const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'minutes', 'page'];
+const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'minutes', 'page', 'leads'];
 const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'help', 'version'];
 
 class Refusal extends Error {}
@@ -246,8 +247,8 @@ function branchOf(project) {
   return ahead ? { name, base, ahead } : null;
 }
 
-const scanProject = (project, kinds, { ignore } = {}, changed = null) => {
-  const scanned = scan(project.files, { kinds, ignore, changed, ...historyOf(project), branch: branchOf(project) });
+const scanProject = (project, kinds, { ignore } = {}, changed = null, isAll = false) => {
+  const scanned = scan(project.files, { kinds, ignore, changed, isAll, ...historyOf(project), branch: branchOf(project) });
   if (!scanned.size.lines) refuse(`No source code found in ${project.dir}.`);
   const gone = scanned.kinds.includes('library') ? removedNames(project) : [];
   if (gone.length) scanned.leads.versioning = { total: gone.length, shown: gone.slice(0, 6) };
@@ -323,21 +324,34 @@ Answer \`na\` for a check the change doesn't touch, and leave out problems that 
   return { files, note };
 }
 
+const allLeads = (lead, id) =>
+  lead
+    ? `${lead.total} for ${id}. Each is a maybe, not a problem.\n${lead.shown.map((l) => `- ${leadLine(l)}`).join('\n')}`
+    : `The scanner found nothing for ${id}.`;
+
+/** A path as one word of a command. */
+const asWord = (path) => {
+  if (/^[\w@%+=:,./\\-]+$/.test(path)) return path;
+  return process.platform === 'win32' ? `"${path}"` : `'${path.replaceAll("'", `'\\''`)}'`;
+};
+
 function runScan([dir = '.'], flags, node) {
   const project = openProject(dir, node);
   const sheet = flags.answers ? parseAnswers(readFile(flags.answers, node), project.has) : null;
   const { custom, kinds, isOwn: own } = settle(project, flags, node, sheet?.head);
   const change = flags.since && !sheet ? changeOf(project, flags.since) : null;
-  const scanned = scanProject(project, kinds, custom, change?.files);
+  if (flags.leads && !CHECKS.some((c) => c.id === flags.leads)) refuse(`There is no check called "${flags.leads}".`);
+  const scanned = scanProject(project, kinds, custom, change?.files, Boolean(flags.leads));
+  if (flags.leads) return { text: allLeads(scanned.leads[flags.leads], flags.leads) };
   if (flags.json) {
     const facts = Object.fromEntries(Object.keys(scanned.facts).map((id) => [id, factFor(scanned.facts, id, scanned.kinds)]));
     return { text: JSON.stringify({ ...scanned, facts }, null, 2) };
   }
-  const where = dir === '.' ? '' : ` ${dir}`;
+  const where = dir === '.' ? '' : ` ${asWord(dir)}`;
   const note = sheet ? regradeNote(project, sheet, flags.answers) : (change?.note ?? '');
   if (note === null) {
     return {
-      text: `Nothing has changed since ${flags.answers} was written, so its answers still stand. Score them with: ${node.command} score ${flags.answers}${where}`,
+      text: `Nothing has changed since ${flags.answers} was written, so its answers still stand. Score them with: ${node.command} score ${asWord(flags.answers)}${where}`,
     };
   }
   const repo = `${project.name} @ ${project.commit || 'no commit'}`;
@@ -351,7 +365,8 @@ function runScan([dir = '.'], flags, node) {
       change: note,
       isChosen,
       scoreCommand: `${node.command} score answers.txt${where}`,
-      testsCommand: `${node.command} tests "COMMAND"${where}`,
+      testsCommand: `${node.command} tests "COMMAND"`, // for the copy, and there it is the current folder
+      leadsCommand: `${node.command} scan ${asWord(dir)} --leads ID`,
     }),
   };
 }
@@ -497,7 +512,7 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
 
 /** Each command, how many words it takes, and its options. */
 const COMMANDS = {
-  scan: [runScan, 1, ['since', 'answers', 'json', 'rubric', 'strict', 'kind']],
+  scan: [runScan, 1, ['since', 'answers', 'leads', 'json', 'rubric', 'strict', 'kind']],
   score: [runScore, 2, ['json', 'save', 'page', 'rubric', 'strict', 'kind']],
   check: [runCheck, 1, ['min', 'rubric', 'strict', 'kind']],
   tests: [runTrial, 2, ['in', 'minutes']],
@@ -543,7 +558,8 @@ export async function nodeTools() {
   };
   const hash = (kind, ...parts) => parts.reduce((h, part) => h.update(part), createHash(kind)).digest('hex');
   const script = process.argv[1];
-  const command = !script || script === '-' ? COMMAND : `node ${path.relative('.', script) || script}`;
+  // The full path, because its advice is also followed in a copy of the project.
+  const command = !script || script === '-' ? COMMAND : `node ${asWord(path.resolve(script))}`;
   const say = (line) => process.stderr.isTTY && process.stderr.write(`${line}\n`);
   const isRunning = (pid) => {
     try {

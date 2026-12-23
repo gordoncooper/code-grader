@@ -28,6 +28,8 @@ Where the picks come from:
 
 **A failed check of 5 points holds the grade at a C.** Those checks decide the answer. In a plain average, a program whose main job gave a wrong result still got a B (89). So 5 points are only for what decides the question. The README's first steps have 5 in `adopt` and 2 in `overall`, where good code with a broken first step in its README is still good code. The `learning` rubric has no such limit.
 
+**The fixes go by harm, not by points.** Points say how much a check tells about the question. They don't say how bad this one problem is. Sorted by points, the list for a large tool began with the length of its functions, while a command that could corrupt a password stood far below. So the list starts with what can cost somebody data, money or a secret, then comes what fails or misleads the people who use it, then what makes the code harder to work on. The grader says which it is, for each problem: the same check can turn up a deleted record and a leftover file. Without a word from the grader, what the check is about decides. Within each of those, what lifts the lower half most comes first. `learning` still goes by points, because homework harms nobody.
+
 **Blockers fail the grade, and the report shows the grade without them.** An average hides a leaked key. "F; fix this one thing and it's a B" says both truths.
 
 **The machine settles facts and only points at the rest.** Counting lines is wasted on a language model, and judging whether a swallowed error matters is beyond a regex. So the scanner never turns a pattern into a verdict; it hands over a line number.

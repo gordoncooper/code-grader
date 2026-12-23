@@ -1,6 +1,6 @@
 {
   "name": "code-grader",
-  "version": "8.1.0",
+  "version": "8.2.0",
   "description": "Grades code with plain yes/no checks. One file, nothing to install.",
   "license": "MIT",
   "type": "module",
