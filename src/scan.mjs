@@ -13,7 +13,7 @@ const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|
 const TEST_PATH =
   /(^|\/)(tests?|test-d|__tests__|specs?|e2e|testdata|fixtures?|testing|features\/(steps|support|step_definitions))\/|(^|\/)[\w.-]*Tests?\/|(_test|_spec|\.test|\.spec|\.cy|-test)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
 const ASIDE =
-  /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|Bench(mark)?s?\.\w+$/i;
+  /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|profiling|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|Bench(mark)?s?\.\w+$/i;
 
 /** Whether a file is the project's own: not installed, built or generated. */
 export const isOwn = (path) => !IGNORED.test(path) && !GENERATED.test(path);

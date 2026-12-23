@@ -229,13 +229,20 @@ function nameOf([, word, name], lang) {
   return /init$/.test(word) ? word : '(anonymous)'; // Swift's init and deinit are their own names
 }
 
+/** `f = (a = 1) =>` as `f = =>`, so a default value isn't mistaken for the name. */
+function withoutArguments(header) {
+  const inner = /\([^()]*\)/g;
+  const h = header.replace(inner, ' ');
+  return h === header ? h : withoutArguments(h);
+}
+
 /** The function name in the text before a `{`, or null when that brace opens something else. */
 function functionName(header, lang) {
   const h = header
     .replace(/[^\S\n]+/g, ' ')
     .replace(/ ?\n[ \n]*/g, '\n')
     .trim();
-  if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=(?!>)\s*(?:async\s*)?[^=]*=>$/.exec(h.slice(-500))?.[1] ?? '(arrow)';
+  if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=(?!>)\s*(?:async\s*)?[^=]*=>$/.exec(withoutArguments(h.slice(-500)))?.[1] ?? '(arrow)';
   const named = lang.keyword && lastFunction(h, lang);
   if (named) return nameOf(named, lang);
   const getter = lang.name === 'Dart' && /\bget\s+(\w+)(\s+(async|sync)\*?)?$/.exec(h);

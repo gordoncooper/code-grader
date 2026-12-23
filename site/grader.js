@@ -1052,13 +1052,20 @@ function nameOf([, word, name], lang) {
   return /init$/.test(word) ? word : '(anonymous)'; // Swift's init and deinit are their own names
 }
 
+/** `f = (a = 1) =>` as `f = =>`, so a default value isn't mistaken for the name. */
+function withoutArguments(header) {
+  const inner = /\([^()]*\)/g;
+  const h = header.replace(inner, ' ');
+  return h === header ? h : withoutArguments(h);
+}
+
 /** The function name in the text before a `{`, or null when that brace opens something else. */
 function functionName(header, lang) {
   const h = header
     .replace(/[^\S\n]+/g, ' ')
     .replace(/ ?\n[ \n]*/g, '\n')
     .trim();
-  if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=(?!>)\s*(?:async\s*)?[^=]*=>$/.exec(h.slice(-500))?.[1] ?? '(arrow)';
+  if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=(?!>)\s*(?:async\s*)?[^=]*=>$/.exec(withoutArguments(h.slice(-500)))?.[1] ?? '(arrow)';
   const named = lang.keyword && lastFunction(h, lang);
   if (named) return nameOf(named, lang);
   const getter = lang.name === 'Dart' && /\bget\s+(\w+)(\s+(async|sync)\*?)?$/.exec(h);
@@ -1526,15 +1533,21 @@ function importCircles(source, paths) {
 // ---- what nothing uses, and what no test touches -------------------------------------------------------------------
 
 const STARTS_BY_ITSELF =
-  /(^|\/)(index|main|app|application|server|cli|__init__|__main__|program|startup|manage|wsgi|asgi|gulpfile|mod|lib|package|doc|version|types?|AssemblyInfo|GlobalUsings)\.\w+$|(^|\/)\.[^/]+$|(^|\/)(bin|cmd|scripts?|tools?|pages?|app|routes?|commands?|plugins?|tasks|jobs|hooks|public|static|assets|templates?|views|config|initializers|management|middleware|generators?|stories)\/|\.d\.ts$|[[+(@]|\.(stories|config)\.\w+$/i;
+  /(^|\/)(index|main|app|application|server|cli|__init__|__main__|program|startup|manage|wsgi|asgi|gulpfile|mod|lib|package|doc|version|types?|AssemblyInfo|GlobalUsings|(web|roll)(pack|up)[\w.]*|(grunt|jake|fab|nox|conan)file)\.\w+$|(^|\/)\.[^/]+$|(^|\/)(bin|cmd|scripts?|tools?|pages?|app|routes?|commands?|plugins?|tasks|jobs|hooks|public|static|assets|templates?|views|config|initializers|management|middleware|generators?|stories|seed(er)?s?|factories)\/|\.d\.ts$|[[+(@]|\.(stories|config)\.\w+$/i;
 const RUNS_ALONE =
   /^#!|__name__\s*==|\bstatic\s+(async\s+)?\w+\s+Main\s*\(|\bvoid main\s*\(|\bfunc main\(\)|\bfn main\(\)|\bint main\s*\(|\bfun main\(|^@main\b/m;
 const FOUND_BY_NAME = ['Go', 'Shell', 'SQL', 'Rust']; // files that other files don't name: a folder is the unit, or a tool runs them
-const DEFINES =
-  /\b(?:class|interface|struct|enum|object|protocol|trait|extension|typedef|type|module|record|mixin|const|let|var|val|def|func|function|fun)\s+([A-Za-z_]\w{3,})/g;
+const TYPES = /\b(?:class|interface|struct|enum|object|protocol|trait|typedef|type|module|record|mixin)\s+([A-Za-z_]\w{3,})/g;
+const AT_THE_TOP =
+  /^(?:(?:export|default|declare|abstract|async|public|internal|static|final|pub(?:\([^)]*\))?|const|let|var|val|def|func|function\*?|fn|fun)\s+)+([A-Za-z_]\w{3,})/gm;
+const ADDS_TO_OTHERS = ['C', 'C++', 'C#', 'Dart', 'Kotlin', 'Ruby', 'Scala', 'Swift']; // where a function can be used without a word about its file or class
 
-/** The names that a file gives to things, for looking up who uses them. */
-const namesIn = (f, units) => [...new Set([...[...f.bare.matchAll(DEFINES)].map((m) => m[1]), ...units.map((u) => u.name)].filter((n) => /^\w{4,}$/.test(n)))];
+/** The names by which other code would use this file. */
+function namesIn(f, units) {
+  const written = [TYPES, AT_THE_TOP].flatMap((re) => [...f.bare.matchAll(re)].map((m) => m[1]));
+  const functions = ADDS_TO_OTHERS.includes(f.lang.name) ? units.map((u) => u.name) : [];
+  return [...new Set([...written, ...functions])].filter((name) => /^\w{4,}$/.test(name));
+}
 
 /** Whether something is run by a tool or a framework that finds it by its place, so that no other file has to name it. */
 const startsByItself = (f) => STARTS_BY_ITSELF.test(f.path) || RUNS_ALONE.test(f.text);
@@ -2046,7 +2059,7 @@ const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|
 const TEST_PATH =
   /(^|\/)(tests?|test-d|__tests__|specs?|e2e|testdata|fixtures?|testing|features\/(steps|support|step_definitions))\/|(^|\/)[\w.-]*Tests?\/|(_test|_spec|\.test|\.spec|\.cy|-test)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
 const ASIDE =
-  /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|Bench(mark)?s?\.\w+$/i;
+  /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|profiling|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|Bench(mark)?s?\.\w+$/i;
 
 /** Whether a file is the project's own: not installed, built or generated. */
 const isOwn = (path) => !IGNORED.test(path) && !GENERATED.test(path);

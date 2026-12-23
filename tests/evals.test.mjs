@@ -16,6 +16,8 @@ const OWN_TESTS = {
   'notes-ai-built': NODE,
   'notes-launch': NODE,
   'notes-change': NODE,
+  'notes-structure': NODE,
+  'ledger-structure': ['python3', ['-B', '-m', 'unittest']],
 };
 const HOMEWORK = 'homework'; // has no tests: that is one of its faults
 const reposIn = (file) => Object.values(JSON.parse(readFileSync(new URL(`../evals/${file}.json`, import.meta.url), 'utf8')).repos);

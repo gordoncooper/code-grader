@@ -157,6 +157,10 @@ test('no input makes it stall', () => {
   assert.ok(Date.now() - started < 20_000, `took ${Date.now() - started} ms`); // about 1 s; when something stalls, minutes
 });
 
+test('a default value is not the name of an arrow function', () => {
+  assert.deepEqual(units('a.js', 'const save = ({ name } = {}, now = Date.now()) => {\n  return name;\n};\n'), ['save:1-3']);
+});
+
 test('a C++ operator is a function like any other', () => {
   assert.deepEqual(units('a.cpp', 'struct A {\n  A& operator++() {\n    ++n;\n    return *this;\n  }\n};\n'), ['operator++:2-5']);
 });
