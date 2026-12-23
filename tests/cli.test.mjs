@@ -254,7 +254,8 @@ test('public names that a release took away are pointed out', () => {
   assert.ok(p.run('scan', 'lib').out.includes('api.py public in v2.0.0, gone in v3.0.0: `old`'), 'in a subfolder too');
 });
 
-test("an untrusted project's git settings start nothing", () => {
+// The trap is a shell script, which Windows can't start.
+test("an untrusted project's git settings start nothing", { skip: process.platform === 'win32' }, () => {
   const p = project({ '.gitattributes': '*.py filter=x diff=x\n', 'code-grade.txt': '' });
   const ran = join(`${p.folder}-sheet`, 'ran');
   const evil = join(p.folder, 'evil.sh');
