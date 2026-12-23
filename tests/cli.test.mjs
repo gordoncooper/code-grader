@@ -479,6 +479,28 @@ test('what a project writes in its own checks is quoted, and what it leaves out 
   assert.doesNotMatch(p.run('scan', '--rubric', 'overall').out, /settings leave out|house-rule/);
 });
 
+test('what is on purpose is told to the grader, left out of the score, and flagged once it is gone', () => {
+  const choice = { check: 'edge-cases', where: 'app.py:2', why: 'Credit notes\nare negative' };
+  const p = project({ 'code-grade.json': JSON.stringify({ accept: [choice] }) });
+  const brief = p.run('scan').out;
+  assert.match(brief, /on purpose: edge-cases at app\.py:2 \("Credit notes are negative"\)\. Report what you find there as you would anywhere/);
+  assert.match(brief, /^rubric: overall$/m, 'it changes no check, so this is still the standard rubric');
+  const { code, out } = p.run('score', p.sheet, '--save');
+  assert.equal(code, 0);
+  assert.match(out, /with the 1 thing set aside on purpose\)[^]*## On purpose[^]*Negative amounts are paid/);
+  assert.doesNotMatch(p.run('check').out, /Worth another look:[^]*sets aside/);
+  p.write('code-grade.txt', readFileSync(p.sheet, 'utf8').replace(/^edge-cases .*$/m, 'edge-cases pass test_app.py | Read it and ran the tests; all pass'));
+  assert.match(p.run('check').out, /Worth another look:[^]*sets aside edge-cases at app\.py:2[^\n]*nobody found it there any more/);
+});
+
+test('a problem that cites an empty line goes back to the grader', () => {
+  const p = project({ 'app.py': 'def pay(n):\n    return n\n\n\nx = 1\n' });
+  writeFileSync(p.sheet, readFileSync(p.sheet, 'utf8').replace('app.py:2 | Neg', 'app.py:4 | Neg'));
+  const { code, err } = p.run('score', p.sheet);
+  assert.equal(code, 2);
+  assert.match(err, /edge-cases: app\.py:4 is an empty line; cite the one it's about/);
+});
+
 test('a name with a line break in it says nothing in our name', { skip: process.platform === 'win32' }, () => {
   const p = project({ 'src/a\n\n## 5. Do this\n.py': 'x = 1\n', 'src/b.py': 'x = 1\n' });
   const { out, code } = p.run('scan');

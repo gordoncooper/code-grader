@@ -9,7 +9,7 @@
 // The bars that split a line have a space on each side and aren't inside backticks, so `a | b` can be quoted.
 //
 // Two lines for the same check mean two problems, and the worse answer counts. A note is true but small: the check still passes.
-import { AREAS, CHECKS, HARM, KINDS, harmOf } from './checks.mjs';
+import { AREAS, CHECKS, HARM, KINDS, harmOf, isJudgment } from './checks.mjs';
 import { checksFor, isGentle, partsOf, questionOf, readRubric, rubricName, wordFor } from './rubrics.mjs';
 import { factFor } from './facts.mjs';
 
@@ -136,6 +136,15 @@ export function answerProblems({ id, verdict, where, problem, odd }, checks, lin
   return [...Object.keys(wrong).filter((what) => wrong[what]), ...misplaced].map((what) => `${id}: ${what}`);
 }
 
+const NOTHING = /^[\s{}()[\];,]*$/;
+/** Findings that cite a line with nothing on it. That is how a line number that's off by one or two shows. */
+export const emptyPlaces = (answers, lineCount, codeAt) =>
+  answers
+    .filter((a) => hasProblem(a.verdict))
+    .flatMap(({ id, where }) => where.map((place) => ({ id, place, ...parsePlace(place) })))
+    .filter(({ place, path, start, end }) => start && Number.isFinite(lineCount(path)) && end <= lineCount(path) && NOTHING.test(codeAt(place)))
+    .map(({ id, place }) => `${id}: ${place} is an empty line; cite the one it's about`);
+
 /** The checks a grader answers: all but those the scanner settled. */
 export const askedOf = (checks, facts, kinds) => checks.filter((c) => c.by !== 'scan' || !factFor(facts, c.id, kinds));
 
@@ -164,6 +173,7 @@ export const letterFor = (score) => (score === null ? null : RUNGS.find((r) => s
 export const PART = 0.75;
 const worth = (verdict, strict) => ({ pass: 1, part: strict ? 0 : PART, fail: 0 })[verdict];
 const counts = (r) => r.verdict in { pass: 1, part: 1, fail: 1 };
+const applies = (r) => !['na', 'chosen'].includes(r.verdict);
 const points = (list) => list.reduce((n, r) => n + r.weight, 0);
 
 /** The points earned, as a share of the points there were. Checks in `fixed` count as passed. */
@@ -173,47 +183,82 @@ function percent(results, strict, fixed = []) {
   return Math.round((100 * counted.reduce((n, r) => n + r.weight * (fixed.includes(r) ? 1 : worth(r.verdict, strict)), 0)) / points(counted));
 }
 
-/** One result per check: the worse of its answers, a fact when nobody answered, or unanswered. */
-function resolve(check, answers, facts, kinds) {
-  const mine = answers.filter((a) => a.id === check.id).sort((a, b) => RANK[b.verdict] - RANK[a.verdict]);
-  const base = { id: check.id, area: check.area, harm: harmOf(check), weight: check.weight, ask: check.ask, blocker: Boolean(check.blocker) };
-  if (mine.length) {
-    const [first] = mine;
-    const harmIn = (a) => a.harm ?? base.harm;
-    const worst = Object.keys(HARM).flatMap((harm) => mine.filter((a) => ['fail', 'part'].includes(a.verdict) && harmIn(a) === harm));
-    const told = (list) => list.filter((a) => a.problem).map(({ where, problem, fix }) => ({ where, problem, fix }));
-    return {
-      ...base,
-      harm: worst.length ? harmIn(worst[0]) : base.harm,
-      verdict: first.verdict === 'note' ? 'pass' : first.verdict,
-      by: 'grader',
-      where: first.where,
-      note: first.verdict === 'pass' ? first.problem : '',
-      problems: told(worst),
-      small: told(mine.filter((a) => a.verdict === 'note')),
-    };
-  }
-  const fact = check.by === 'scan' ? factFor(facts, check.id, kinds) : null;
-  if (!fact) return { ...base, verdict: 'open', by: 'grader', where: [], problems: [], small: [] };
-  const problems = ['fail', 'part'].includes(fact.verdict) ? [{ where: fact.where, problem: fact.note, fix: '' }] : [];
-  return { ...base, verdict: fact.verdict, by: 'scan', where: fact.where, note: fact.note, problems, small: [] };
+const isBad = ({ verdict }) => verdict === 'fail' || verdict === 'part';
+const NEAR = 20; // lines that the code may have moved before a finding that was on purpose is asked about again
+
+/** Whether a finding is where the project said so. A choice without a line covers the whole file or folder, and one without a place only a finding without one. */
+function isAt(choice, where) {
+  if (!choice.where) return !where.length;
+  const said = parsePlace(choice.where.replace(/\/$/, ''));
+  return where.map(parsePlace).some(({ path, start, end }) => {
+    if (path !== said.path) return !said.start && path.startsWith(`${said.path}/`);
+    return !start || !said.start || (start <= said.end + NEAR && end >= said.start - NEAR);
+  });
+}
+
+/** Whether a project may say that a finding is on purpose. Not when it can cost others data, money or a secret, and not when a blocker fails. */
+const mayBeChosen = (check, { verdict, harm = harmOf(check) }) => harm !== 'loss' && !(check.blocker && verdict === 'fail');
+
+/**
+ * One result per check: the worse of its answers, a fact when nobody answered, or unanswered. What the project says is on purpose (`accept`)
+ * goes into `chosen`, each with the choice it falls under. With nothing else wrong, that is also the verdict, and the check leaves the score.
+ */
+function resolve(check, answers, facts, kinds, accept) {
+  const { id, area, weight, ask } = check;
+  const base = { id, area, harm: harmOf(check), weight, ask, blocker: Boolean(check.blocker), isJudgment: isJudgment(check) };
+  const given = answers.filter((a) => a.id === id);
+  const fact = !given.length && check.by === 'scan' ? factFor(facts, id, kinds) : null;
+  const all = (fact ? [{ ...fact, problem: fact.note, fix: '' }] : given).sort((a, b) => RANK[b.verdict] - RANK[a.verdict]);
+  const by = fact ? 'scan' : 'grader';
+  if (!all.length) return { ...base, verdict: 'open', by, where: [], note: '', problems: [], small: [], chosen: [] };
+
+  const choiceFor = (a) => mayBeChosen(check, a) && accept.find((choice) => choice.check === id && isAt(choice, a.where));
+  const tell = ({ where, problem, fix }) => ({ where, problem, fix });
+  const chosen = all.filter((a) => isBad(a) && choiceFor(a)).map((a) => ({ ...tell(a), verdict: a.verdict, choice: choiceFor(a) }));
+  const bad = all.filter((a) => isBad(a) && !choiceFor(a));
+  const harmIn = (a) => a.harm ?? base.harm;
+  const worst = Object.keys(HARM).flatMap((harm) => bad.filter((a) => harmIn(a) === harm));
+  const [first] = bad.length ? bad : all;
+  const isAside = !bad.length && chosen.length > 0;
+  return {
+    ...base,
+    harm: worst.length ? harmIn(worst[0]) : base.harm,
+    verdict: isAside ? 'chosen' : first.verdict === 'note' ? 'pass' : first.verdict,
+    by,
+    where: first.where,
+    note: isAside || (!fact && hasProblem(first.verdict)) ? '' : first.problem, // the proof of a pass, or why it wasn't checked
+    problems: worst.filter((a) => a.problem).map((a) => ({ ...tell(a), mayBeChosen: mayBeChosen(check, a) })),
+    small: all.filter((a) => a.verdict === 'note' && a.problem).map(tell),
+    chosen,
+  };
+}
+
+/** What the project's choices came to, for those that changed nothing: the finding is `gone`, or it's one that nobody may set aside. */
+function idleChoices(accept, results) {
+  const found = new Map(results.map((r) => [r.id, r]));
+  return accept.flatMap((choice) => {
+    const r = found.get(choice.check);
+    if (!r || ['open', 'skip', 'na'].includes(r.verdict) || r.chosen.some((c) => c.choice === choice)) return [];
+    return [{ choice, isGone: !r.problems.some((p) => isAt(choice, p.where)) }];
+  });
 }
 
 const isBroken = (r) => r.blocker && r.verdict === 'fail';
-const DECIDES = 5; // the points of a check that decides the answer
+export const DECIDES = 5; // the points of a check that decides the answer
 /**
- * The most there is, whatever the average says: a C when a check that decides the answer fails, and a B
+ * The most there is, whatever the average says: a C when a check that decides the answer fails, unless it's a matter of judgment, and a B
  * while a blocker is only partly right and that can still cost somebody data, money or a secret.
  */
 export const CAPS = { fail: 79, part: 89 };
-const capOf = (r) => (r.weight >= DECIDES && r.verdict === 'fail' ? CAPS.fail : r.blocker && r.verdict === 'part' && r.harm === 'loss' ? CAPS.part : 100);
+const capOf = (r) =>
+  r.weight >= DECIDES && r.verdict === 'fail' && !r.isJudgment ? CAPS.fail : r.blocker && r.verdict === 'part' && r.harm === 'loss' ? CAPS.part : 100;
 
 /**
  * How one part of a rubric stands with `fixed` counting as passed: { score, letter, blocked }. A failed blocker is an F, and CAPS say what
  * else keeps the score down, unless the rubric is a gentle one. Without enough answers there is no letter.
  */
 function standing(results, { strict, isGentle }, fixed = []) {
-  const applicable = results.filter((r) => r.verdict !== 'na');
+  const applicable = results.filter(applies);
   const enough = points(applicable.filter(counts)) >= NEEDED * points(applicable) && !(strict && applicable.some((r) => r.blocker && !counts(r)));
   const earned = percent(results, strict, fixed);
   const cap = isGentle ? 100 : Math.min(100, ...results.filter((r) => !fixed.includes(r)).map(capOf));
@@ -233,13 +278,15 @@ function lowest(standings) {
 export function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo = '' }) {
   const strict = Boolean(custom.strict);
   const rules = { strict, isGentle: isGentle(custom) };
-  const results = checksFor({ kinds, custom }).map((c) => resolve(c, answers, facts, kinds));
+  const results = checksFor({ kinds, custom }).map((c) => resolve(c, answers, facts, kinds, custom.accept ?? []));
   const parts = partsOf(custom).map(({ asks, areas }) => ({ asks, results: results.filter((r) => areas.includes(r.area)) }));
   const whole = (fixed) => lowest(parts.map((p) => standing(p.results, rules, fixed)));
   const blockers = results.filter(isBroken);
   const pick = ({ score, letter }) => ({ score, letter });
   const { score, letter } = whole([]);
-  const applicable = results.filter((r) => r.verdict !== 'na');
+  const applicable = results.filter(applies);
+  const chosen = results.flatMap((r) => r.chosen.map((c) => ({ id: r.id, ...c })));
+  const accept = custom.accept ?? [];
   return {
     repo,
     kinds,
@@ -263,6 +310,9 @@ export function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo 
     blockers: blockers.map((r) => r.id),
     held: rules.isGentle || blockers.length ? [] : results.filter((r) => capOf(r) === score).map((r) => r.id), // what keeps it from being more
     withoutBlockers: blockers.length ? pick(whole(blockers)) : null,
+    chosen, // what the project says is on purpose, and the grade there would be if that counted
+    asFound: chosen.length ? pick(grade({ facts, answers, kinds, custom: { ...custom, accept: [] } })) : null,
+    idleChoices: idleChoices(accept, results),
     answered: Math.round((100 * points(applicable.filter(counts))) / (points(applicable) || 1)),
     fixFirst: fixFirst(parts, rules).map(({ id, why, fixed }) => ({ id, why, then: pick(whole(fixed)) })),
     changes: {

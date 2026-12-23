@@ -374,7 +374,7 @@ const EQUALITY = /^(operator|equals?|hash(Code)?|compareTo|copyWith|__(eq|hash|r
 const LEAST_TOKENS = 60;
 const GRAM = 5;
 const ALIKE = 0.85;
-const COMMON = 12; // a run of tokens that this many functions share says nothing about any two of them
+const FIRST_USERS = 12; // of a run of tokens: with the earliest functions that have it, a later copy still finds the first one
 
 /** The function as a list of short runs of tokens, with every name and number replaced, so only its steps are left. */
 function stepsOf(text, least = LEAST_TOKENS) {
@@ -412,7 +412,14 @@ function nearCopies(source, about) {
   all.forEach(({ steps }, i) => steps.forEach((s) => (users.get(s) ?? users.set(s, []).get(s)).push(i)));
   const groups = new Map(); // the first function of each kind, with the later ones like it
   all.forEach(({ f, u, steps }, i) => {
-    const near = new Set([...steps].flatMap((s) => (users.get(s).length <= COMMON ? users.get(s).filter((j) => j < i) : [])));
+    const near = new Set(
+      [...steps].flatMap((s) =>
+        users
+          .get(s)
+          .slice(0, FIRST_USERS)
+          .filter((j) => j < i),
+      ),
+    );
     const twin = [...near]
       .sort((a, b) => a - b)
       .find((j) => {

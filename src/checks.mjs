@@ -33,6 +33,12 @@ const HARM_OF = {
 /** What a problem with this check usually does: as its area says, or as noted for the check itself. An answer can say otherwise. */
 export const harmOf = ({ id, area }) => HARM_OF[id] ?? HARM_IN[area];
 
+/** Where good programmers can differ. A fail here costs its points, but one such opinion never decides the grade by itself. */
+const JUDGMENT = new Set(
+  'readable names one-job flow idiom comments tidy boundaries big-picture easy-to-change one-thing fits-in consistent small-surface'.split(' '),
+);
+export const isJudgment = ({ id }) => JUDGMENT.has(id);
+
 /** The kinds of project: what people call one, what it is, and what breaks most often in it and is quick to try. scan.mjs knows the signs. */
 export const KINDS = {
   service: {

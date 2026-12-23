@@ -5,6 +5,12 @@ Code Grader graded itself and got a C. This fixes what it found, in the tool and
 
 **Grades go up a little.** `part` earns three quarters of a check's points instead of half. A more thorough grader finds more small things, and that alone could cost a project a letter. Two grades of one project by different graders were 7 points apart (83 and 76) and are 4 apart now (89 and 85). Failed checks cost as much as before. New: while a blocker is only partly right and can still cost somebody data, money or a secret, the grade is a B at most.
 
+**Findings can be on purpose.** Tick **This is on purpose** under a finding on the website, or put it under `accept` in `code-grade.json`, and say why. It then counts neither for nor against the code. The report lists it with the reason and always shows both grades. When the code there has moved, the finding counts again. What can cost others data, money or a secret can't be set aside, and neither can a failed blocker.
+
+**An opinion no longer decides a grade.** 14 checks are marked as a matter of judgment, such as "does each module have one job". When one fails it costs its points, but doesn't hold the grade at a C any more.
+
+**Structure in numbers.** The brief says which files call the most others, which are called by the most, and how many files a usual change touches. A file with 8 or more others on both sides is a new hint.
+
 **The `tests` command is safer**
 - It no longer damages files that aren't in UTF-8. Before, letters like é came out broken.
 - A file that was cut short by a crash is restored on the next run.
@@ -27,6 +33,10 @@ Code Grader graded itself and got a C. This fixes what it found, in the tool and
 - `part` or `note`, and `part` or `fail`, go by how often people meet a problem.
 - Small files that write, delete or start something are named in the reading list.
 - Fewer false hints: patterns that only look for risky code, and programs started without a shell. `learning` is only suggested when the README's opening is about a course.
+- A finding that cites an empty line goes back to the grader: the line number is off.
+- The report again says why something wasn't checked. 8.2 had lost that.
+- Copies are found however many there are. With more than 12, none was reported.
+- A package that says which files it publishes is graded as a library.
 - `--rubric change` asks since when. A weight for a check that the rubric doesn't ask is an error now, and an `ignore` that matches nothing is pointed out.
 
 ## 8.2.0

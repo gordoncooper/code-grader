@@ -157,12 +157,16 @@ const RUBRIC_SETTINGS = {
 const PROJECT_SETTINGS = {
   kinds: [isTexts, 'a list, like ["cli"]'],
   ignore: [isTexts, 'a list of folders'],
+  accept: [(v) => Array.isArray(v) && v.every(isObject), 'a list of findings that are on purpose, each with its check, where it is, and why'],
 };
 const SETTINGS = { ...RUBRIC_SETTINGS, ...PROJECT_SETTINGS };
 
 const only = (custom, settings) => Object.fromEntries(Object.entries(custom).filter(([key]) => Object.hasOwn(settings, key)));
 
 /** Settings with another rubric in place of their own. What they say about the project stays. */
+/** Whether these settings change which checks are asked or what they are worth, and don't only say something about the project. */
+export const changesRubric = (custom) => Object.keys(only(custom, RUBRIC_SETTINGS)).length > 0;
+
 export const withRubric = (custom, rubric) => ({ ...only(custom, PROJECT_SETTINGS), ...only(rubric, RUBRIC_SETTINGS) });
 
 /** Problems in a code-grade.json or a shared rubric, as sentences. An empty list means it's fine. */
@@ -173,7 +177,7 @@ export function customProblems(custom) {
     const [fits, means] = SETTINGS[key];
     return fits(value) ? [] : [`${key} must be ${means}`];
   });
-  return shape.length ? shape : [...nameProblems(custom), ...(custom.checks ?? []).flatMap(ownCheckProblems)];
+  return shape.length ? shape : [...nameProblems(custom), ...(custom.checks ?? []).flatMap(ownCheckProblems), ...choiceProblems(custom)];
 }
 
 export const unknownRubric = (name) => `there is no rubric called "${name}" (use ${Object.keys(RUBRICS).join(', ')})`;
@@ -196,6 +200,17 @@ function nameProblems({ kinds = [], rubric = 'overall', add = [], skip = {}, wei
       .filter((id) => known(id) && !picks.has(id) && !own.has(id) && !add.includes(id))
       .map((id) => `weights: the ${rubric} rubric doesn't ask "${id}", so its weight does nothing (put it in "add" too)`),
   ];
+}
+
+/** Findings that the project set aside need a check that exists and a reason. */
+function choiceProblems({ accept = [], checks = [] }) {
+  const known = (id) => BANK.has(id) || checks.some((c) => c.id === id);
+  return accept.flatMap(({ check, where, why, ...more }) => [
+    ...(known(check) ? [] : [`accept: no check called "${check}"`]),
+    ...(isText(why) ? [] : [`accept: say why "${check}" is on purpose`]),
+    ...(where === undefined || isText(where) ? [] : [`accept: "where" for "${check}" must be a file, a folder or file:line`]),
+    ...Object.keys(more).map((field) => `accept: unknown field "${field}" for "${check}" (use check, where, why)`),
+  ]);
 }
 
 /** What a project's own check can say besides its id: [whether it's needed, whether it fits, what it must be]. */

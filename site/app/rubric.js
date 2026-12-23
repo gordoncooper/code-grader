@@ -258,7 +258,7 @@ function shareView(custom, use) {
       : h(
           'p',
           {},
-          'When a check that counts a lot fails, the grade is a C at most. When a must-pass check fails, it is an F, and while one is only partly right and can cost somebody data, money or a secret, it is a B at most.',
+          'When a check that counts a lot fails, the grade is a C at most, unless it is a matter of judgment. When a must-pass check fails, it is an F, and while one is only partly right and can cost somebody data, money or a secret, it is a B at most.',
         ),
   );
 }

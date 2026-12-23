@@ -5,6 +5,7 @@ import { driftLeads } from './drift.mjs';
 import { ECOSYSTEMS, factsOf } from './facts.mjs';
 import { HIDDEN, isAside, isGenerated, isTest, readCode, tidyPath, worthReading } from './files.mjs';
 import { findLeads, leadsToShow } from './leads.mjs';
+import { hubLeads, reachOf, structureOf } from './reach.mjs';
 import { busyFiles, countWords, folderOf, plain, shapeLeads, spreadOver, stemOf } from './shape.mjs';
 import { suggest } from './suggest.mjs';
 
@@ -26,7 +27,7 @@ const KIND_SIGNS = {
   ml: { code: /^\s*(import|from)\s+(torch|tensorflow|jax|sklearn|xgboost|lightgbm)\b/m, file: /(^|\/)train\w*\.py$/ },
 };
 const PUBLISHES =
-  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<Package(Id|Version|Tags|LicenseExpression|ProjectUrl)>|<GeneratePackageOnBuild>true|<IsPackable>true|maven[-.]?publish|maven-release-plugin|<distributionManagement>|\.library\(\s*name:/im;
+  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|"files"\s*:\s*\[|\[package\]|<Package(Id|Version|Tags|LicenseExpression|ProjectUrl)>|<GeneratePackageOnBuild>true|<IsPackable>true|maven[-.]?publish|maven-release-plugin|<distributionManagement>|\.library\(\s*name:/im;
 /** Files that say a library is made here, for languages whose packages aren't described in one of the manifests above. */
 const PACKAGED = [
   [/(^|\/)[^/]+\.(gemspec|podspec|nuspec)$/, /./],
@@ -144,8 +145,10 @@ export function scan(all, { kinds, ignore = [], changed = null, commits = [], is
   for (const f of source) languages[f.lang.name] = (languages[f.lang.name] ?? 0) + f.lines;
   const facts = factsOf({ files, code, source, commits: isCut ? commits.slice(0, 1) : commits, now });
   const worth = files.filter((f) => worthReading(f.path));
+  const reach = reachOf(source);
   const others = [
     ...shapeLeads(worth, code, commits),
+    ...hubLeads(reach),
     ...driftLeads(
       files,
       worth.filter((f) => f.text),
@@ -165,6 +168,7 @@ export function scan(all, { kinds, ignore = [], changed = null, commits = [], is
       .map(([name, lines]) => ({ name, lines })),
     size: { files: source.length, lines: sum(source), testLines: sum(code.filter((f) => f.role === 'test')) },
     facts,
+    structure: structureOf(source, reach, commits),
     leads: leadsToShow(doubts, read, isAll),
     read,
     readLines: source.reduce((n, f) => n + f.text.split('\n').length, 0),

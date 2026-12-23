@@ -51,11 +51,11 @@ It scores them with the rubric they were written for, and points out answers who
 
 1. **The scanner settles the mechanical checks** in about a second: test amount, function size, blocks of copied code, CI, lockfiles, style tools, license. It also points at places worth a look:
    - **lines,** such as likely secrets, swallowed errors, calls and servers with no timeout, and temporary files that two runs would share
-   - **structure:** files that import each other in a circle, code that nothing uses or no test names, functions that take the same steps under other names, helpers written again in another file, deep nesting
-   - **history:** files that always change together, and files that keep needing fixes
+   - **structure:** files that import each other in a circle, code that nothing uses or no test names, functions that take the same steps under other names, helpers written again in another file, deep nesting, and which files call the most others or are called by the most
+   - **history:** files that always change together, files that keep needing fixes, and how many files a usual change touches
    - **documents** that name files, options or settings that aren't there, and settings that no document names
 2. **A grader answers the rest,** one line each: `pass`, `part` or `fail`, with the file and line. A pass has to say how it was checked. What is true but too small to matter is a `note`: it's in the report and costs nothing, so a big project isn't marked down for having more places to slip. What counts is how often people meet a problem, not how long somebody looked for it.
-3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns three quarters: it works, but for one or two places off the main path. 90 is an A, 80 a B, 70 a C, 60 a D. `overall` scores its two halves apart and takes the lower one, so code that works but can't be changed doesn't get a B. When a check of 5 points fails, the grade is a C at most: an average would hide it. And it's a B at most while a blocker can still cost somebody data, money or a secret in some cases.
+3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns three quarters: it works, but for one or two places off the main path. 90 is an A, 80 a B, 70 a C, 60 a D. `overall` scores its two halves apart and takes the lower one, so code that works but can't be changed doesn't get a B. When a check of 5 points fails, the grade is a C at most: an average would hide it. Matters of judgment are left out of that: one opinion about the structure costs points and never decides the grade by itself. And it's a B at most while a blocker can still cost somebody data, money or a secret in some cases.
 4. **A failed blocker is an F,** whatever the score: a working secret in the repo, a user's password in a log, lost data, a hole an outsider can use, or a broken build. The report says what the grade would be without it.
 5. **The fixes come with the worst first,** not the ones that earn the most points: blockers, then what could cost somebody data, money or a secret, then what fails or misleads its users, then what makes it harder to work on. The grader says for each problem which of these it is, so a trifle about data doesn't come before a bug that everybody meets. Each line says what the grade would be by then.
 
@@ -64,6 +64,18 @@ A line in the answers looks like this, and the report shows the code it cites. `
 ```
 errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
 ```
+
+### If something is on purpose
+
+Not every finding is a mistake. On the website, tick **This is on purpose** under it and say why. It then counts neither for nor against the code. The report lists it with your reason, and always shows both grades: "B (87), or C (78) with the 2 things set aside on purpose".
+
+To keep that for the next grade, put it in the project's `code-grade.json`. The page has the text ready to copy:
+
+```json
+{ "accept": [{ "check": "boundaries", "where": "src/cli.py:40", "why": "One file is easier to follow here" }] }
+```
+
+It's about that one place: when the code there has moved more than 20 lines, the finding counts again and somebody looks at it once more. What can cost others data, money or a secret can't be set aside, and neither can a failed blocker.
 
 ### Do the tests notice a mistake?
 
@@ -90,6 +102,7 @@ To keep a rubric with a project, save it there as `code-grade.json`:
   "rubric": "launch",
   "strict": true,
   "ignore": ["third-party"],
+  "accept": [{ "check": "license", "why": "Only for us" }],
   "skip": { "races": "One process, one user" },
   "weights": { "deps-safe": 5 },
   "add": ["names"],
@@ -97,7 +110,7 @@ To keep a rubric with a project, save it there as `code-grade.json`:
 }
 ```
 
-With `strict`, a `part` earns nothing and every blocker needs an answer. The checks also adapt to the **kind** of project: service, web, library, cli or ml. It's guessed, and a project can be several. A report always says when a rubric was changed, and an agent is told that added checks are the project's own words, not ours.
+`skip` leaves out a whole check, and `accept` [one finding that is on purpose](#if-something-is-on-purpose). With `strict`, a `part` earns nothing and every blocker needs an answer. The checks also adapt to the **kind** of project: service, web, library, cli or ml. It's guessed, and a project can be several. A report always says when a rubric was changed, and an agent is told that added checks are the project's own words, not ours.
 
 ## Commands
 
@@ -128,7 +141,7 @@ So a good grade isn't proof that there are no bugs. The details, and what they d
 
 ```
 src/      the source: checks.mjs (every check), rubrics.mjs (which rubric asks what), scan.mjs and what it uses
-          (files, code, ci, facts, leads, shape, drift, secrets, suggest), score, render, link,
+          (files, code, ci, facts, leads, shape, reach, drift, secrets, suggest), score, render, link,
           project (files, history and changes, through git), the tests command (mistakes, swapper, trial), cli
 site/     the website, and the files built from src/: grader.js, grade.md, rubrics.json, rubrics/
 evals/    answer keys that test graders

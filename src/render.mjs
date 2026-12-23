@@ -1,7 +1,8 @@
 // Everything people and agents read: the brief that starts a grade, the report that ends it, and the no-tools page.
-import { AREAS, CHECKS, HARM, KINDS } from './checks.mjs';
+import { AREAS, CHECKS, HARM, KINDS, isJudgment } from './checks.mjs';
 import { RUBRICS, VERSION, WORDS, checksFor, isGentle, picksOf, questionOf, rubricCode, rubricName } from './rubrics.mjs';
-import { factFor } from './facts.mjs';
+import { count, factFor } from './facts.mjs';
+import { WIDE } from './reach.mjs';
 import { CAPS, PART, RUNGS, askedOf, parsePlace } from './score.mjs';
 import { hideSecrets } from './secrets.mjs';
 
@@ -33,6 +34,7 @@ ${gentle ? '' : SAY_HARM}**Rules**
 - One cause is one problem, however much it breaks. It goes under the first blocker that fits, otherwise the first check that fits; say there what else it does. A check left with only problems told elsewhere is \`na | see data-safe\`, not \`pass\`. A check can have many lines: list every problem, also when it has already failed.
 - Never copy a secret into an answer; the file and line are enough. Put a space on each side of the bars between the parts; one inside \`backticks\` is just text.
 - Several \`part\`s stay a \`part\`, unless together they show it's broken in many places.
+- Good programmers can differ on a check marked *judgment*. Report what others can count there, like a function with four jobs or a change that touches nine files, never "I'd write it differently". A choice that the code or docs give a good reason for is a \`note\` at most.
 - Blockers (⛔) fail the whole grade, so for each one say who does what and what goes wrong. If you can't, it's a \`part\`.
 - What fails only in your sandbox (no network, running as root) doesn't count.`;
 
@@ -40,10 +42,23 @@ ${gentle ? '' : SAY_HARM}**Rules**
 const HUNT = `Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Settle each doubt with a short script. Write down everything, small things too.`;
 const HUNT_SHAPE = `Look at how it's built. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format or one more field, and list every spot they touch. Which steps are written out more than once?`;
 const asks = (checks, id) => checks.some((c) => c.id === id);
+/** What the scanner counted about the structure. A number is a place to start looking, and never a verdict. */
+function countsFor({ callers, called, spread }) {
+  const listed = (list, by) => list.map((r) => `${r.path} (${r[by]})`).join(', ');
+  const says = [
+    callers.length && `calling into the most other files: ${listed(callers, 'out')}`,
+    called.length && `called from the most: ${listed(called, 'into')}`,
+    spread && `a usual change touches ${count(spread.usual, 'source file')}, and ${spread.wide}% of them touch more than ${WIDE}`,
+  ].filter(Boolean);
+  return says.length
+    ? ` The scanner counted: ${says.join('; ')}. High numbers are normal for a main file or a shared base, so look there first and judge by what you read.`
+    : '';
+}
+
 /** What to look for before answering, for rubrics that ask about bugs or about structure. */
-function huntFor(checks, kinds) {
+function huntFor(checks, kinds, structure) {
   const tries = kinds.map((kind) => ` ${kinds.length > 1 ? `As a ${kind}: ` : ''}${KINDS[kind].tries}`).join('');
-  return [asks(checks, 'edge-cases') && HUNT + tries, asks(checks, 'boundaries') && HUNT_SHAPE].filter(Boolean);
+  return [asks(checks, 'edge-cases') && HUNT + tries, asks(checks, 'boundaries') && HUNT_SHAPE + (structure ? countsFor(structure) : '')].filter(Boolean);
 }
 
 const EXAMPLES = [
@@ -77,17 +92,18 @@ function sampleSheet(checks, { repo = 'NAME @ COMMIT', rubric, kind = 'KINDS', g
 
 /** Text out of a project, for one line of ours: no line breaks, so it can't pass for something the brief says itself. */
 export const oneLine = (text) => text.replace(/[\s\x00-\x1f\x7f\u2028\u2029]+/g, ' ').trim();
+const quoted = (text) => `"${oneLine(text).replace(/"/g, "'")}"`;
 
 const checkLine = (c) => {
   const extra = [c.look, c.na && `Doesn't apply when: ${c.na.charAt(0).toLowerCase()}${c.na.slice(1)}.`].filter(Boolean).join(' ');
-  return `- **${c.id}**${c.blocker ? ' ⛔' : ''} (${c.weight}) ${c.ask} *Fail:* ${c.fail}${extra ? ` *How:* ${extra}` : ''}`;
+  return `- **${c.id}**${c.blocker ? ' ⛔' : ''} (${c.weight}${isJudgment(c) ? ', judgment' : ''}) ${c.ask} *Fail:* ${c.fail}${extra ? ` *How:* ${extra}` : ''}`;
 };
 
 /** A check that isn't ours, as a quote: whoever wrote it may want more from the reader than a grade. */
 const ownCheckLine = ({ id, blocker, weight, ask, fail, look, na }) =>
   `- **${id}**${blocker ? ' ⛔' : ''} (${weight}) ${Object.entries({ Asks: ask, Fails: fail, 'How to look': look, "Doesn't apply": na })
     .filter(([, text]) => text)
-    .map(([what, text]) => `${what}: "${oneLine(text).replace(/"/g, "'")}"`)
+    .map(([what, text]) => `${what}: ${quoted(text)}`)
     .join('. ')}`;
 
 const ownChecks = (checks) =>
@@ -197,12 +213,16 @@ export function brief(
   );
   const kind = scanned.kinds.join(', ') || 'none';
   const { size } = scanned;
-  const hunt = huntFor(open, scanned.kinds);
+  const hunt = huntFor(open, scanned.kinds, scanned.structure);
   const canTryTests = asks(open, 'tests-bite') && size.testLines > 0;
   const gentle = isGentle(custom);
-  const skipped = Object.entries(custom.skip ?? {}).map(([id, why]) => `${id} ("${oneLine(why).replace(/"/g, "'")}")`);
+  const skipped = Object.entries(custom.skip ?? {}).map(([id, why]) => `${id} (${quoted(why)})`);
   const leftOut = skipped.length
     ? `\nThis project's settings leave out: ${skipped.join(', ')}. That may be fine. If you were asked for an opinion of your own, \`--rubric ${rubricName(custom)}\` asks everything.\n`
+    : '';
+  const onPurpose = (custom.accept ?? []).filter((c) => checks.some((check) => check.id === c.check));
+  const chosen = onPurpose.length
+    ? `\nThis project says that these are on purpose: ${onPurpose.map(sayChoice).join('; ')}. Report what you find there as you would anywhere. The score sets it aside, and the report says so.\n`
     : '';
   const nameless = (scanned.idle ?? []).length
     ? `\nIts code-grade.json ignores ${scanned.idle.map((entry) => `"${oneLine(entry)}"`).join(', ')}, but nothing here has that name.\n`
@@ -215,7 +235,7 @@ export function brief(
 Grade this project's code, to answer that question with a letter from A to F.${custom.strict ? ' This one is strict: `part` earns nothing, and every blocker needs an answer.' : ''}
 
 **${repo}** · rubric: ${rubricName(custom)} · kind: ${kind} · ${size.lines.toLocaleString('en-US')} lines of source in ${size.files} ${size.files === 1 ? 'file' : 'files'}, ${size.testLines.toLocaleString('en-US')} of tests · ${scanned.languages.map((l) => l.name).join(', ')}
-${change ? `\n${change}\n` : ''}${leftOut}${nameless}${odd}${others.length ? `\nAnother question may fit too, if you were asked for no particular one: ${others.join('; ')}.\n` : ''}
+${change ? `\n${change}\n` : ''}${leftOut}${chosen}${nameless}${odd}${others.length ? `\nAnother question may fit too, if you were asked for no particular one: ${others.join('; ')}.\n` : ''}
 ## 1. Read
 ${change ? 'Read the diff first, then only what you need around it.' : readingList(scanned)}
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
@@ -237,6 +257,12 @@ First take the three passes you're least sure of and try to break each one. Then
 `;
 }
 
+const sayChoice = ({ check, where, why }) => `${check}${where ? ` at ${oneLine(where)}` : ''} (${quoted(why)})`;
+
+/** Why something that the project set aside with `accept` changed nothing. */
+export const sayIdle = ({ choice, isGone }) =>
+  `code-grade.json sets aside ${sayChoice(choice)}, but ${isGone ? 'nobody found it there any more' : "that can cost somebody data, money or a secret, or it's a failed blocker"}`;
+
 /** What a grader has to know when only a change is graded. `which` says what changed, `files` where. */
 export const changeNote = (which, files) =>
   `**Grade only the change** ${which}: ${files.join(', ')}.\nAnswer \`na\` for a check the change doesn't touch, and leave out problems that were there before.`;
@@ -254,11 +280,15 @@ export function afterBlockers({ blockers, withoutBlockers: { letter, score } }, 
   return letter === 'F' ? `Fixing ${them} alone still leaves ${bold(letter)} (${score}/100).` : `Fix ${them} and this is ${bold(letter)} (${score}/100).`;
 }
 
+/** The grade there would be without the things that the project set aside, for whoever doesn't agree with it. */
+const asFoundNote = ({ asFound, chosen }) =>
+  asFound?.letter ? ` (or **${asFound.letter}** · ${asFound.score}/100 with the ${count(chosen.length, 'thing')} set aside on purpose)` : '';
+
 function headline(g) {
   if (!g.letter)
     return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.parts.length > 1 ? ' of each half' : ''}${g.strict ? ' and every blocker' : ''}.`;
-  if (!g.blockers.length) return `**${g.letter}** · ${g.score}/100`;
-  return `**F** · blocked by ${g.blockers.map((b) => `**${b}**`).join(' and ')}. ${afterBlockers(g)}`;
+  if (!g.blockers.length) return `**${g.letter}** · ${g.score}/100${asFoundNote(g)}`;
+  return `**F** · blocked by ${g.blockers.map((b) => `**${b}**`).join(' and ')}. ${afterBlockers(g)}${asFoundNote(g)}`;
 }
 
 /** How one part of the question stands, in a few words: "Mostly: B (85/100)". */
@@ -275,7 +305,8 @@ const partLines = ({ parts }) =>
 /** Why a grade is lower than its points. */
 const heldNote = ({ held, score }) => {
   if (!held.length) return '';
-  const why = score === CAPS.fail ? 'When a check of 5 points fails' : 'While a blocker can still cost somebody data, money or a secret';
+  const why =
+    score === CAPS.fail ? "When a check of 5 points fails that isn't a matter of judgment" : 'While a blocker can still cost somebody data, money or a secret';
   return `\nHeld at a ${score === CAPS.fail ? 'C' : 'B'} by ${held.map((id) => `**${id}**`).join(' and ')}. ${why}, that's the most there is.\n`;
 };
 
@@ -289,6 +320,16 @@ function customNote({ ignored, skipped, reweighted, added }) {
     added.length && `adds ${added.join(', ')}`,
   ].filter(Boolean);
   return parts.length ? `\n> Changed rubric: this project ${parts.join('; ')}. Don't compare the score with the standard one.\n` : '';
+}
+
+/** What the project set aside, with its reasons, and what it couldn't. */
+function chosenPart({ chosen, idleChoices }) {
+  const lines = chosen.map(
+    ({ id, problem, where, choice }) => `- **${id}:** ${problem}${where.length ? ` (${where.map(place).join(', ')})` : ''}. *Why:* ${oneLine(choice.why)}`,
+  );
+  const idle = idleChoices.map((one) => `- ${sayIdle(one)}.`);
+  const intro = chosen.length ? 'The project says that these are deliberate, so they count neither for nor against it.\n\n' : '';
+  return lines.length || idle.length ? `\n## On purpose\n${intro}${[...lines, ...idle].join('\n')}\n\n` : '';
 }
 
 /** The report, as Markdown. `codeAt(place, check)` returns the cited lines, so nobody has to copy them out. */
@@ -308,17 +349,14 @@ export function report(g, { codeAt = () => '' } = {}) {
     const isNew = f.why && f.why !== g.fixFirst[i - 1]?.why;
     const group = isNew ? `${i ? '\n' : ''}**${WHY_FIX[f.why]}**\n` : '';
     const title = `${i + 1}. ${MARK[r.verdict]} **${r.id}**${r.blocker && r.verdict === 'fail' ? ' ⛔' : ''} → ${f.then.letter ? `${f.then.letter} (${f.then.score})` : `${f.then.score}/100 so far`}`;
-    const count = r.problems.length > 1 ? `, ${r.problems.length} problems` : '';
-    return `${group}${title}${count}\n   ${r.problems.map(problem(r.id)).join('\n\n   ') || r.ask}`;
+    const several = r.problems.length > 1 ? `, ${r.problems.length} problems` : '';
+    return `${group}${title}${several}\n   ${r.problems.map(problem(r.id)).join('\n\n   ') || r.ask}`;
   });
   const passed = g.results.filter((r) => r.verdict === 'pass');
   const shown = passed.filter((r) => r.note).map((r) => `- **${r.id}:** ${r.note}`);
   const bare = passed.filter((r) => !r.note).map((r) => r.id);
-  const aside = g.results
-    .filter((r) => ['skip', 'open'].includes(r.verdict))
-    .map((r) => `${r.id}${r.problems[0]?.problem ? ` (${r.problems[0].problem})` : ''}`);
-  const elsewhere = (r) => r.problems.map((p) => p.problem).find((text) => /^see /i.test(text));
-  const na = g.results.filter((r) => r.verdict === 'na').map((r) => (elsewhere(r) ? `${r.id} (${elsewhere(r)})` : r.id));
+  const aside = g.results.filter((r) => ['skip', 'open'].includes(r.verdict)).map((r) => `${r.id}${r.note ? ` (${r.note})` : ''}`);
+  const na = g.results.filter((r) => r.verdict === 'na').map((r) => (/^see /i.test(r.note) ? `${r.id} (${r.note})` : r.id));
   const small = g.results.flatMap((r) =>
     r.small.map((p) => `- **${r.id}:** ${p.problem}${p.where.length ? ` (${p.where.map(place).join(', ')})` : ''}${p.fix ? `. *Fix:* ${p.fix}` : ''}`),
   );
@@ -336,7 +374,7 @@ ${g.areas.map((a) => `| ${a.name} | ${bar(a.score)} |`).join('\n')}
 
 ${(RUBRICS[g.rubric].praiseFirst ? [heldUp, toFix] : [toFix, heldUp]).join('\n\n')}
 ${small.length ? `\n## Small things\nTrue, but they cost no points.\n\n${small.join('\n')}\n` : ''}
-${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · [how grades work](${SITE}${pageOf(g.rubric)})*
+${chosenPart(g)}${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · [how grades work](${SITE}${pageOf(g.rubric)})*
 `;
 }
 
@@ -395,7 +433,7 @@ ${rules(rubric.isGentle)}
     .map(({ letter, from }) => `**${letter}** ${from}`)
     .join(
       ', ',
-    )}, **F** below.${rubric.isGentle ? '' : ` If a check of 5 points failed, the score is ${CAPS.fail} at most${checks.some((c) => c.blocker) ? `, and ${CAPS.part} if a blocker is \`part loss\`` : ''}.`}${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what fixing it would give.' : ''} With less than three quarters of the points answered, it's not graded yet.
+    )}, **F** below.${rubric.isGentle ? '' : ` If a check of 5 points failed that isn't marked *judgment*, the score is ${CAPS.fail} at most${checks.some((c) => c.blocker) ? `, and ${CAPS.part} if a blocker is \`part loss\`` : ''}.`}${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what fixing it would give.' : ''} With less than three quarters of the points answered, it's not graded yet.
 6. **Report** the question with its answer (${words}) and the grade, then ${rubric.praiseFirst ? 'what went well, then what to work on' : 'what to fix, the worst first: blockers, then \`loss\`, \`users\` and \`upkeep\`'}. Or paste your answers at ${SITE} for the full report.
 
 ## Checks (points in brackets)

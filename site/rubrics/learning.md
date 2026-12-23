@@ -39,6 +39,7 @@ does-the-task pass src/main.py | Ran each of the 6 points of the assignment; all
 - One cause is one problem, however much it breaks. It goes under the first blocker that fits, otherwise the first check that fits; say there what else it does. A check left with only problems told elsewhere is `na | see data-safe`, not `pass`. A check can have many lines: list every problem, also when it has already failed.
 - Never copy a secret into an answer; the file and line are enough. Put a space on each side of the bars between the parts; one inside `backticks` is just text.
 - Several `part`s stay a `part`, unless together they show it's broken in many places.
+- Good programmers can differ on a check marked *judgment*. Report what others can count there, like a function with four jobs or a change that touches nine files, never "I'd write it differently". A choice that the code or docs give a good reason for is a `note` at most.
 - Blockers (⛔) fail the whole grade, so for each one say who does what and what goes wrong. If you can't, it's a `part`.
 - What fails only in your sandbox (no network, running as root) doesn't count.
 
@@ -59,12 +60,12 @@ does-the-task pass src/main.py | Ran each of the 6 points of the assignment; all
 - **own-check** (2) Did the author check their own work? *Fail:* No test, example or sample run shows it working.
 
 **Clear**
-- **names** (5) Do names say what things are? *Fail:* Several are vague, misleading or numbered (data2, doStuff), or bare numbers stand where a name should.
-- **one-job** (5) Does each function do one thing? *Fail:* Several mix reading input, working something out and showing it, or need an "and" to describe.
-- **flow** (2) Is the flow easy to follow? *Fail:* Deep nesting, repeated conditions, or flags where an early return would do.
-- **idiom** (2) Does it use what the language already offers? *Fail:* It rebuilds built-in functions by hand, or works against the way the language is meant to be used.
-- **comments** (2) Do comments say what the code can't? *Fail:* They repeat the code or are out of date, or a tricky part has none.
-- **tidy** (1) Is it neat? *Fail:* Spacing and indentation wander, or commented-out code and debug prints are left in.
+- **names** (5, judgment) Do names say what things are? *Fail:* Several are vague, misleading or numbered (data2, doStuff), or bare numbers stand where a name should.
+- **one-job** (5, judgment) Does each function do one thing? *Fail:* Several mix reading input, working something out and showing it, or need an "and" to describe.
+- **flow** (2, judgment) Is the flow easy to follow? *Fail:* Deep nesting, repeated conditions, or flags where an early return would do.
+- **idiom** (2, judgment) Does it use what the language already offers? *Fail:* It rebuilds built-in functions by hand, or works against the way the language is meant to be used.
+- **comments** (2, judgment) Do comments say what the code can't? *Fail:* They repeat the code or are out of date, or a tricky part has none.
+- **tidy** (1, judgment) Is it neat? *Fail:* Spacing and indentation wander, or commented-out code and debug prints are left in.
 - **small-units** (2) Are functions short and simple? *Fail:* More than 10% of functions are over 60 lines or have over 15 branches. (Part: more than 3%.)
 - **one-home** (2) Does each piece of logic live in one place? *Fail:* The same rule or the same steps are written out in several places, or more than 10% of source lines are copies. (Part: one such place, or more than 4%.) *How:* The scanner only finds copied blocks. Look for the same thing under other names: the same handling around every call, the same list of cases in several functions.
 

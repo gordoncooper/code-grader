@@ -1,17 +1,17 @@
 // The command line: what each command takes, does and says. What touches git is in project.mjs; what the commands need from Node comes in
 // through nodeTools. The rest of the code is pure, but for the two modules behind `tests`.
 import { CHECKS, KINDS } from './checks.mjs';
-import { RUBRICS, VERSION, checksFor, customProblems, readRubric, rubricCode, unknownRubric, withRubric } from './rubrics.mjs';
+import { RUBRICS, VERSION, changesRubric, checksFor, customProblems, readRubric, rubricCode, unknownRubric, withRubric } from './rubrics.mjs';
 import { factFor } from './facts.mjs';
 import { tidyPath } from './files.mjs';
 import { mistakesFor } from './mistakes.mjs';
 import { Refusal, SAVED, asWord, branchOf, branchPoint, changedSince, gitSays, historyOf, openProject, refuse, removedNames } from './project.mjs';
 import { readProject, scan } from './scan.mjs';
-import { LETTERS, askedOf, commitIn, grade, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
+import { LETTERS, askedOf, commitIn, emptyPlaces, grade, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
 import { sheetPage } from './link.mjs';
 import { Swapper } from './swapper.mjs';
 import { seconds, trialReport, tryMistakes } from './trial.mjs';
-import { COMMAND, brief, changeNote, handbook, leadLine, report, rubricList } from './render.mjs';
+import { COMMAND, brief, changeNote, handbook, leadLine, report, rubricList, sayIdle } from './render.mjs';
 
 const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
 
@@ -40,7 +40,7 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
   --kind a,b            ${Object.keys(KINDS).join(', ')}, or none (guessed when left out)
   --version, --help (-h)
 
-Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, skip, weights, add and checks.`;
+Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, accept, skip, weights, add and checks.`;
 
 const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'after', 'env', 'minutes', 'page', 'leads'];
 const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'help', 'version'];
@@ -174,7 +174,7 @@ function runScan([dir = '.'], flags, node) {
     };
   }
   const repo = `${project.name} @ ${project.commit || 'no commit'}`;
-  const sheetRubric = isTheirs && Object.keys(custom).some((k) => !['kinds', 'ignore'].includes(k)) ? 'own (code-grade.json)' : rubricCode(custom);
+  const sheetRubric = isTheirs && changesRubric(custom) ? 'own (code-grade.json)' : rubricCode(custom);
   const isChosen = Boolean(custom.rubric || custom.asks || flags.since || sheet);
   return {
     text: brief(scanned, {
@@ -196,7 +196,10 @@ function gradeSheet(project, text, flags, node) {
   const scanned = scanProject(project, kinds, custom);
   const about = { kinds: scanned.kinds, custom };
   const checks = checksFor(about);
-  const problems = sheetProblems(sheet.answers, checks, project.lineCount, askedOf(checks, scanned.facts, scanned.kinds));
+  const problems = [
+    ...sheetProblems(sheet.answers, checks, project.lineCount, askedOf(checks, scanned.facts, scanned.kinds)),
+    ...emptyPlaces(sheet.answers, project.lineCount, (place) => project.codeAt(place)),
+  ];
   const g = grade({ ...about, facts: scanned.facts, answers: sheet.answers, repo: sheet.head.repo ?? project.name });
   return { sheet, g, problems, scanned, custom };
 }
@@ -255,6 +258,7 @@ function runCheck([dir = '.'], flags, node) {
   const stale = changed ? staleAnswers(sheet, changed) : [];
   const doubts = [
     ...problems,
+    ...g.idleChoices.map(sayIdle),
     ...scanned.idle.map((entry) => `code-grade.json ignores "${entry}", but there is nothing of that name`),
     ...(from ? [] : [`${SAVED} doesn't say which commit it graded, so nobody can tell which answers are out of date`]),
     ...(changed ? [] : [`can't tell what changed since ${from}. ${gitSays(project)} (In CI, check out with fetch-depth: 0.)`]),

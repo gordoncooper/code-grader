@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checksFor } from '../src/rubrics.mjs';
-import { answerProblems, holdsPlace, excerpt, grade, letterFor, lineCounter, parseAnswers, placesIn, settingsIn, sheetProblems } from '../src/score.mjs';
+import {
+  answerProblems,
+  emptyPlaces,
+  holdsPlace,
+  excerpt,
+  grade,
+  letterFor,
+  lineCounter,
+  parseAnswers,
+  placesIn,
+  settingsIn,
+  sheetProblems,
+} from '../src/score.mjs';
 import { report } from '../src/render.mjs';
 
 const all = (verdict, changes = {}, custom = {}) =>
@@ -216,6 +228,123 @@ test('when a check that decides the answer fails, an average cannot hide it', ()
   assert.equal(graded({ 'main-paths': 'part' }).letter, 'A');
   const custom = { rubric: 'learning' };
   assert.equal(grade({ custom, answers: all('pass', { names: 'fail' }, custom) }).letter, 'B', 'somebody who is learning gets the average');
+});
+
+test('a matter of judgment costs its points, but never holds the grade by itself', () => {
+  const g = graded({ boundaries: 'fail' });
+  assert.deepEqual([g.held, g.letter, g.score > 79], [[], 'B', true]);
+  assert.equal(graded({ boundaries: 'fail', readable: 'fail', 'easy-to-change': 'fail' }).letter, 'D', 'several of them do bring it down');
+});
+
+const accept = [{ check: 'boundaries', where: 'src/cli.py:40', why: 'One file is the point' }];
+const found = (where, more = {}) => [
+  ...all('pass').filter((a) => a.id !== (more.id ?? 'boundaries')),
+  { id: 'boundaries', verdict: 'fail', where, problem: 'It does nine jobs', fix: 'Split it', ...more },
+];
+const withChoices = (answers, choices = accept) => grade({ answers, custom: { accept: choices } });
+
+test('what a project says is on purpose is left out of the score, and the grade with it counted is told too', () => {
+  const answers = found(['src/cli.py:45']);
+  const g = withChoices(answers);
+  const plain = grade({ answers });
+  assert.deepEqual([g.score, g.fixFirst, g.asFound], [100, [], { score: plain.score, letter: plain.letter }]);
+  assert.equal(g.results.find((r) => r.id === 'boundaries').verdict, 'chosen');
+  assert.deepEqual(g.idleChoices, [], 'it did its work');
+  const clear = (of) => of.areas.find((a) => a.id === 'clear').score;
+  assert.ok(clear(g) === 100 && clear(plain) < 100, 'also in the score of its area');
+  const few = found(['src/cli.py:45']).map((a) => (['main-paths', 'readable'].includes(a.id) ? { ...a, verdict: 'fail' } : a));
+  const halves = (which) => which.parts.map((p) => p.score);
+  assert.ok(
+    halves(withChoices(few))[1] < halves(grade({ answers: few.filter((a) => a.id !== 'boundaries').concat({ ...few.at(-1), verdict: 'pass' }) }))[1],
+    'left out, not passed',
+  );
+  assert.match(
+    report(g),
+    /^[^\n]*\n\n\*\*A\*\* · 100\/100 \(or \*\*B\*\* · \d\d\/100 with the 1 thing set aside on purpose\)[^]*## On purpose\n[^]*- \*\*boundaries:\*\* It does nine jobs \(`src\/cli\.py:45`\)\. \*Why:\* One file is the point/,
+  );
+  assert.doesNotMatch(report(plain), /purpose/);
+});
+
+test('a choice is about one place, and lapses when the code there has moved away', () => {
+  const isAside = (where, choices) => withChoices(found(where), choices).chosen.length === 1;
+  const at = (where) => [{ check: 'boundaries', ...(where && { where }), why: 'x' }];
+  assert.deepEqual(
+    [['src/cli.py:20'], ['src/cli.py:19'], ['src/cli.py:60'], ['src/cli.py:61'], ['src/cli.py:1-300'], ['src/other.py:40'], ['src/cli.py']].map((w) =>
+      isAside(w, accept),
+    ),
+    [true, false, true, false, true, false, true],
+  );
+  assert.deepEqual([isAside(['a.py:3', 'src/cli.py:40'], accept), isAside([], accept)], [true, false], 'any of its places will do');
+  assert.deepEqual(
+    [isAside(['src/cli.py:900'], at('src/cli.py')), isAside(['src/a/b.py:1'], at('src/')), isAside(['srcs/b.py:1'], at('src'))],
+    [true, true, false],
+  );
+  assert.deepEqual([isAside([], at()), isAside(['src/cli.py:40'], at())], [true, false], 'without a place, it is for a finding without one');
+});
+
+test('one problem on purpose leaves the others of that check, and its notes', () => {
+  const more = [
+    { id: 'boundaries', verdict: 'part', where: ['src/b.py:1'], problem: 'Reaches into the page', fix: '' },
+    { id: 'boundaries', verdict: 'note', where: ['src/c.py:1'], problem: 'Odd name', fix: '' },
+  ];
+  const r = withChoices([...found(['src/cli.py:40']), more[0], more[1]]).results.find((r) => r.id === 'boundaries');
+  assert.deepEqual([r.verdict, r.problems.map((p) => p.problem), r.small.length, r.chosen.length], ['part', ['Reaches into the page'], 1, 1]);
+});
+
+test('nobody can set aside what costs others data, money or a secret, or a failed blocker', () => {
+  const tried = (id, verdict, harm) => withChoices(found(['a.py:1'], { id, verdict, harm }), [{ check: id, where: 'a.py:1', why: 'Trust us' }]);
+  const cases = [tried('data-safe', 'part', 'loss'), tried('access', 'fail', 'users'), tried('boundaries', 'fail', 'loss'), tried('access', 'part', 'users')];
+  assert.deepEqual(
+    cases.map((g) => g.chosen.length),
+    [0, 0, 0, 1],
+  );
+  assert.match(report(cases[0]), /sets aside data-safe at a\.py:1 \("Trust us"\), but that can cost somebody data/);
+  assert.equal(tried('data-safe', 'part', undefined).chosen.length, 0, 'also when the answer leaves out what it usually costs');
+});
+
+test('a choice whose problem is gone is pointed out, unless its check was not graded', () => {
+  assert.match(
+    report(withChoices(all('pass'))),
+    /## On purpose\n- code-grade\.json sets aside boundaries at src\/cli\.py:40 \("One file is the point"\), but nobody found it there any more\./,
+  );
+  assert.deepEqual(withChoices(all('pass').filter((a) => a.id !== 'boundaries')).idleChoices, []);
+});
+
+test("a fact of the scanner's can be on purpose too", () => {
+  const facts = { license: { verdict: 'fail', note: 'There is no license', where: [] } };
+  const g = grade({ facts, custom: { accept: [{ check: 'license', why: 'Only for us' }] } });
+  assert.deepEqual(
+    g.chosen.map((c) => [c.id, c.problem, c.choice.why]),
+    [['license', 'There is no license', 'Only for us']],
+  );
+});
+
+test('a line with nothing on it is no place for a problem', () => {
+  const lines = { 'a.py': ['def f():', '', '    }', 'x = {}', '\t);'] };
+  const lineCount = (name) => lines[name]?.length ?? (name === 'big.js' ? Infinity : null);
+  const at = (...where) =>
+    emptyPlaces([{ id: 'names', verdict: 'part', where }], lineCount, (place) => {
+      const [name, from, to = from] = place.split(/[:-]/);
+      return lines[name]?.slice(from - 1, to).join('\n') ?? '';
+    });
+  assert.deepEqual(
+    at('a.py:2', 'a.py:3', 'a.py:5'),
+    ['2', '3', '5'].map((n) => `names: a.py:${n} is an empty line; cite the one it's about`),
+  );
+  assert.deepEqual(at('a.py:1', 'a.py:4', 'a.py:1-3', 'a.py', 'big.js:7', 'gone.py:3', 'a.py:9'), [], 'these have something, or are told about elsewhere');
+  assert.deepEqual(
+    emptyPlaces([{ id: 'names', verdict: 'pass', where: ['a.py:2'] }], lineCount, () => ''),
+    [],
+  );
+});
+
+test('why something was not checked is in the report', () => {
+  const answers = all('pass').map((a) =>
+    a.id === 'runs' ? { ...a, verdict: 'skip', problem: 'no Docker here' } : a.id === 'races' ? { ...a, verdict: 'na', problem: 'see data-safe' } : a,
+  );
+  const text = report(grade({ answers }));
+  assert.match(text, /\*\*Not checked:\*\*[^\n]*runs \(no Docker here\)/);
+  assert.match(text, /\*\*Doesn't apply:\*\*[^\n]*races \(see data-safe\)/);
 });
 
 test('a strict rubric gives nothing for "part", and wants every blocker answered', () => {

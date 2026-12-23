@@ -2,6 +2,7 @@
 import { answersView } from './answers.js';
 import { checksView } from './checks.js';
 import { button, copy, download, h } from './dom.js';
+import { purposeView } from './purpose.js';
 import { fixesView, othersView, partsView } from './results.js';
 import { scaleView } from './scale.js';
 import { count, listed, nameOf } from './words.js';
@@ -12,14 +13,14 @@ const LONG = 4000; // characters: what Slack and others take in one message
 
 export function sheetView(work) {
   const slots = Object.fromEntries(['project', 'parts', 'fixes', 'others'].map((name) => [name, h('div', { class: `slot ${name}` })]));
-  const fill = (name, view) => slots[name].replaceChildren(...[view].flat().filter(Boolean));
+  const fill = (name, view) => slots[name].replaceChildren(...[view].flat(Infinity).filter(Boolean));
   const nameOfId = (id) => nameOf(work.checks.find((c) => c.id === id) ?? { id });
 
   /** Everything around the checks. Typing in a check only needs this, so its fields are left alone. */
   function refresh(g = work.grade()) {
     scale.show(g, nameOfId);
     fill('parts', partsView(g));
-    fill('fixes', fixesView(work, g, act));
+    fill('fixes', [fixesView(work, g, act), purposeView(work, g, act)]);
     fill('others', othersView(work, act));
     checks.refresh(g);
     answers.show(g);
@@ -40,6 +41,7 @@ export function sheetView(work) {
   }
 
   const act = {
+    allFixes: false, // whether the whole list of fixes shows
     refresh,
     /** An answer was picked by hand. Whatever grows or shrinks above it, the check stays where it was on the screen. */
     picked(id) {

@@ -41,10 +41,11 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 - One cause is one problem, however much it breaks. It goes under the first blocker that fits, otherwise the first check that fits; say there what else it does. A check left with only problems told elsewhere is `na | see data-safe`, not `pass`. A check can have many lines: list every problem, also when it has already failed.
 - Never copy a secret into an answer; the file and line are enough. Put a space on each side of the bars between the parts; one inside `backticks` is just text.
 - Several `part`s stay a `part`, unless together they show it's broken in many places.
+- Good programmers can differ on a check marked *judgment*. Report what others can count there, like a function with four jobs or a change that touches nine files, never "I'd write it differently". A choice that the code or docs give a good reason for is a `note` at most.
 - Blockers (⛔) fail the whole grade, so for each one say who does what and what goes wrong. If you can't, it's a `part`.
 - What fails only in your sandbox (no network, running as root) doesn't count.
 
-5. **Score.** Add up the points of every `pass`, plus three quarters for each `part`. Divide by the points of every `pass`, `part` and `fail`, and multiply by 100. **A** 90, **B** 80, **C** 70, **D** 60, **F** below. If a check of 5 points failed, the score is 79 at most, and 89 if a blocker is `part loss`. If any blocker (⛔) failed, the grade is **F**; also say what fixing it would give. With less than three quarters of the points answered, it's not graded yet.
+5. **Score.** Add up the points of every `pass`, plus three quarters for each `part`. Divide by the points of every `pass`, `part` and `fail`, and multiply by 100. **A** 90, **B** 80, **C** 70, **D** 60, **F** below. If a check of 5 points failed that isn't marked *judgment*, the score is 79 at most, and 89 if a blocker is `part loss`. If any blocker (⛔) failed, the grade is **F**; also say what fixing it would give. With less than three quarters of the points answered, it's not graded yet.
 6. **Report** the question with its answer (A "Yes", B "Mostly", C "Partly", D "Barely", F "No") and the grade, then what to fix, the worst first: blockers, then `loss`, `users` and `upkeep`. Or paste your answers at https://gordoncooper.github.io/code-grader/ for the full report.
 
 ## Checks (points in brackets)
@@ -70,7 +71,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 - **tests-bite** (2) Would the tests catch a break in the core? *Fail:* Fewer than half of the small mistakes put into the core make a test fail, or there are no tests. (Part: fewer than three quarters.) *How:* In a copy, break 5 core functions one at a time and run the tests; the `tests` command does it for you. Leave out mistakes that make no difference.
 
 **Clear**
-- **readable** (2) Can a newcomer follow a main flow the first time? *Fail:* In one flow you had to stop and go back three times or more: a name that says something else, a hidden step, a tricky part with no reason given. (Part: once or twice.) *How:* Follow one main flow from start to end, and write down each stop.
+- **readable** (2, judgment) Can a newcomer follow a main flow the first time? *Fail:* In one flow you had to stop and go back three times or more: a name that says something else, a hidden step, a tricky part with no reason given. (Part: once or twice.) *How:* Follow one main flow from start to end, and write down each stop.
 
 **Usable**
 - **quickstart** (5) Do the README's first steps work exactly as written? *Fail:* A step fails, or there are no steps. *How:* Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.
@@ -88,7 +89,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 Code other programs import. Try this: Give each option nothing, 0, empty, and the wrong type. Use an object twice, and see whether it changed what you passed in. Let a callback throw.
 
 - **good-guest** (2) Does it leave the host program alone? *Fail:* It prints, exits, changes global state or does real work on import. *How:* Import it in an empty program and look at what it printed, changed and opened.
-- **small-surface** (2) Is the public interface deliberate and documented? *Fail:* Internals are exposed by accident, or public functions are missing from the docs.
+- **small-surface** (2, judgment) Is the public interface deliberate and documented? *Fail:* Internals are exposed by accident, or public functions are missing from the docs.
 - **versioning** (5) Do breaking changes come only with a major version and a note? *Fail:* A minor or patch release removed or changed something public. (Before 1.0, a new middle number counts as major.) *How:* Compare the last two release tags with git diff. No tags or history? Answer skip.
 
 ### Also for: cli

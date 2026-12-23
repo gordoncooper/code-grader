@@ -39,6 +39,12 @@ const HARM_OF = {
 /** What a problem with this check usually does: as its area says, or as noted for the check itself. An answer can say otherwise. */
 const harmOf = ({ id, area }) => HARM_OF[id] ?? HARM_IN[area];
 
+/** Where good programmers can differ. A fail here costs its points, but one such opinion never decides the grade by itself. */
+const JUDGMENT = new Set(
+  'readable names one-job flow idiom comments tidy boundaries big-picture easy-to-change one-thing fits-in consistent small-surface'.split(' '),
+);
+const isJudgment = ({ id }) => JUDGMENT.has(id);
+
 /** The kinds of project: what people call one, what it is, and what breaks most often in it and is quick to try. scan.mjs knows the signs. */
 const KINDS = {
   service: {
@@ -896,12 +902,16 @@ const RUBRIC_SETTINGS = {
 const PROJECT_SETTINGS = {
   kinds: [isTexts, 'a list, like ["cli"]'],
   ignore: [isTexts, 'a list of folders'],
+  accept: [(v) => Array.isArray(v) && v.every(isObject), 'a list of findings that are on purpose, each with its check, where it is, and why'],
 };
 const SETTINGS = { ...RUBRIC_SETTINGS, ...PROJECT_SETTINGS };
 
 const only = (custom, settings) => Object.fromEntries(Object.entries(custom).filter(([key]) => Object.hasOwn(settings, key)));
 
 /** Settings with another rubric in place of their own. What they say about the project stays. */
+/** Whether these settings change which checks are asked or what they are worth, and don't only say something about the project. */
+const changesRubric = (custom) => Object.keys(only(custom, RUBRIC_SETTINGS)).length > 0;
+
 const withRubric = (custom, rubric) => ({ ...only(custom, PROJECT_SETTINGS), ...only(rubric, RUBRIC_SETTINGS) });
 
 /** Problems in a code-grade.json or a shared rubric, as sentences. An empty list means it's fine. */
@@ -912,7 +922,7 @@ function customProblems(custom) {
     const [fits, means] = SETTINGS[key];
     return fits(value) ? [] : [`${key} must be ${means}`];
   });
-  return shape.length ? shape : [...nameProblems(custom), ...(custom.checks ?? []).flatMap(ownCheckProblems)];
+  return shape.length ? shape : [...nameProblems(custom), ...(custom.checks ?? []).flatMap(ownCheckProblems), ...choiceProblems(custom)];
 }
 
 const unknownRubric = (name) => `there is no rubric called "${name}" (use ${Object.keys(RUBRICS).join(', ')})`;
@@ -935,6 +945,17 @@ function nameProblems({ kinds = [], rubric = 'overall', add = [], skip = {}, wei
       .filter((id) => known(id) && !picks.has(id) && !own.has(id) && !add.includes(id))
       .map((id) => `weights: the ${rubric} rubric doesn't ask "${id}", so its weight does nothing (put it in "add" too)`),
   ];
+}
+
+/** Findings that the project set aside need a check that exists and a reason. */
+function choiceProblems({ accept = [], checks = [] }) {
+  const known = (id) => BANK.has(id) || checks.some((c) => c.id === id);
+  return accept.flatMap(({ check, where, why, ...more }) => [
+    ...(known(check) ? [] : [`accept: no check called "${check}"`]),
+    ...(isText(why) ? [] : [`accept: say why "${check}" is on purpose`]),
+    ...(where === undefined || isText(where) ? [] : [`accept: "where" for "${check}" must be a file, a folder or file:line`]),
+    ...Object.keys(more).map((field) => `accept: unknown field "${field}" for "${check}" (use check, where, why)`),
+  ]);
 }
 
 /** What a project's own check can say besides its id: [whether it's needed, whether it fits, what it must be]. */
@@ -1874,7 +1895,7 @@ const EQUALITY = /^(operator|equals?|hash(Code)?|compareTo|copyWith|__(eq|hash|r
 const LEAST_TOKENS = 60;
 const GRAM = 5;
 const ALIKE = 0.85;
-const COMMON = 12; // a run of tokens that this many functions share says nothing about any two of them
+const FIRST_USERS = 12; // of a run of tokens: with the earliest functions that have it, a later copy still finds the first one
 
 /** The function as a list of short runs of tokens, with every name and number replaced, so only its steps are left. */
 function stepsOf(text, least = LEAST_TOKENS) {
@@ -1912,7 +1933,14 @@ function nearCopies(source, about) {
   all.forEach(({ steps }, i) => steps.forEach((s) => (users.get(s) ?? users.set(s, []).get(s)).push(i)));
   const groups = new Map(); // the first function of each kind, with the later ones like it
   all.forEach(({ f, u, steps }, i) => {
-    const near = new Set([...steps].flatMap((s) => (users.get(s).length <= COMMON ? users.get(s).filter((j) => j < i) : [])));
+    const near = new Set(
+      [...steps].flatMap((s) =>
+        users
+          .get(s)
+          .slice(0, FIRST_USERS)
+          .filter((j) => j < i),
+      ),
+    );
     const twin = [...near]
       .sort((a, b) => a - b)
       .find((j) => {
@@ -2091,6 +2119,90 @@ function shapeLeads(all, code, commits = []) {
     ...mixedNames(source, about),
     ...changeTogether(source, commits),
   ];
+}
+
+// ---------- src/reach.mjs ----------
+// Structure in numbers: which files call into which, and how many files a change touches. Whether that is too many takes judgment, but
+// two people who argue about it can at least start from the same count.
+
+const TYPE = /\b(?:class|struct|interface|trait|enum|protocol|object)\s+(?:\w+(?:::|\.))*([A-Z]\w{3,})\b(?!::)/g;
+const USED = /(?:(\w+)?\s*(?:\.|->|::)\s*)?\b([A-Za-z_]\w{3,})\b(?=(\s*(?:<[^<>()]*>)?\s*\()?)/g; // `prices.total(`: what it's called on, its name, and that it's called
+const NAMELESS = /^(func|function|lambda|constructor)$/;
+const family = (f) => (JS_FAMILY.includes(f.lang.name) ? 'js' : f.lang.name);
+const isType = (name) => /^[A-Z]/.test(name);
+
+/** Where each name lives that only one file declares. */
+function homesOf(source) {
+  const homes = new Map();
+  for (const f of source) {
+    const declared = [...f.units.map((u) => u.name), ...[...f.bare.matchAll(TYPE)].map((m) => m[1])];
+    for (const name of new Set(declared)) {
+      if (/^\w{4,}$/.test(name) && !NAMELESS.test(name)) homes.set(name, homes.has(name) ? null : f);
+    }
+  }
+  return homes;
+}
+
+/** `prices.total(` is a call into prices.py or prices/. `order.total(` can be anybody's total. */
+const isPartOf = (home, name) => home.path.split(/[/.]/).slice(-3, -1).includes(name);
+
+/** The other files that a file calls into or takes a type from. Told by names, so in any language, and a little is missed rather than made up. */
+function calledFrom(f, homes) {
+  const found = new Set();
+  for (const [used, on, name, isCall] of f.bare.matchAll(USED)) {
+    const home = homes.get(name);
+    if (!home || home === f || family(home) !== family(f)) continue;
+    if (isType(name) || (isCall && (used === name || isPartOf(home, on)))) found.add(home);
+  }
+  return found;
+}
+
+/** For each file, how many other files it calls into and how many call into it: [{ path, out, into }]. */
+function reachOf(source) {
+  const homes = homesOf(source);
+  const into = new Map();
+  const out = new Map(source.map((f) => [f, calledFrom(f, homes)]));
+  for (const homesCalled of out.values()) for (const home of homesCalled) into.set(home, (into.get(home) ?? 0) + 1);
+  return source.map((f) => ({ path: f.path, out: out.get(f).size, into: into.get(f) ?? 0 }));
+}
+
+const HUB = 8; // files on either side. Of 57 projects, 6 have a file like that, and it's the one that people know them for.
+
+/** Files that call many others and are called by many: a change there can spread both ways. */
+const hubLeads = (reach) =>
+  reach
+    .filter((r) => Math.min(r.out, r.into) >= HUB)
+    .sort((a, b) => Math.min(b.out, b.into) - Math.min(a.out, a.into))
+    .map((r) => lead('boundaries', r.path, 1, `calls into ${r.out} other files, and ${r.into} call into it: a change here can spread both ways`, ''));
+
+const LATEST = 300;
+const WIDE = 5; // source files in one change
+const ENOUGH = 20; // changes to say anything about
+
+/** How far changes spread: { changes, usual, wide }, the usual number of source files in one and the share in percent of those with more than WIDE. Null with too little history. */
+function spreadOf(source, commits) {
+  const own = new Set(source.map((f) => f.path));
+  const sizes = commits
+    .slice(0, LATEST)
+    .map((c) => (c.files ?? []).filter((name) => own.has(name)).length)
+    .filter(Boolean)
+    .sort((a, b) => a - b);
+  if (sizes.length < ENOUGH) return null;
+  return { changes: sizes.length, usual: sizes[Math.floor(sizes.length / 2)], wide: Math.round((100 * sizes.filter((n) => n > WIDE).length) / sizes.length) };
+}
+
+const TELLING = 4; // files on one side, before a count says anything
+const SMALL = 6; // files; with fewer, everybody can see how it hangs together
+
+/** The numbers worth telling a grader: { files, callers, called, spread }. Null for a small project. */
+function structureOf(source, reach, commits) {
+  if (source.length < SMALL) return null;
+  const top = (by) =>
+    [...reach]
+      .sort((a, b) => b[by] - a[by])
+      .filter((r) => r[by] >= TELLING)
+      .slice(0, 3);
+  return { files: source.length, callers: top('out'), called: top('into'), spread: spreadOf(source, commits) };
 }
 
 // ---------- src/drift.mjs ----------
@@ -3255,7 +3367,7 @@ const KIND_SIGNS = {
   ml: { code: /^\s*(import|from)\s+(torch|tensorflow|jax|sklearn|xgboost|lightgbm)\b/m, file: /(^|\/)train\w*\.py$/ },
 };
 const PUBLISHES =
-  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<Package(Id|Version|Tags|LicenseExpression|ProjectUrl)>|<GeneratePackageOnBuild>true|<IsPackable>true|maven[-.]?publish|maven-release-plugin|<distributionManagement>|\.library\(\s*name:/im;
+  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|"files"\s*:\s*\[|\[package\]|<Package(Id|Version|Tags|LicenseExpression|ProjectUrl)>|<GeneratePackageOnBuild>true|<IsPackable>true|maven[-.]?publish|maven-release-plugin|<distributionManagement>|\.library\(\s*name:/im;
 /** Files that say a library is made here, for languages whose packages aren't described in one of the manifests above. */
 const PACKAGED = [
   [/(^|\/)[^/]+\.(gemspec|podspec|nuspec)$/, /./],
@@ -3373,8 +3485,10 @@ function scan(all, { kinds, ignore = [], changed = null, commits = [], isCut = f
   for (const f of source) languages[f.lang.name] = (languages[f.lang.name] ?? 0) + f.lines;
   const facts = factsOf({ files, code, source, commits: isCut ? commits.slice(0, 1) : commits, now });
   const worth = files.filter((f) => worthReading(f.path));
+  const reach = reachOf(source);
   const others = [
     ...shapeLeads(worth, code, commits),
+    ...hubLeads(reach),
     ...driftLeads(
       files,
       worth.filter((f) => f.text),
@@ -3394,6 +3508,7 @@ function scan(all, { kinds, ignore = [], changed = null, commits = [], isCut = f
       .map(([name, lines]) => ({ name, lines })),
     size: { files: source.length, lines: sum(source), testLines: sum(code.filter((f) => f.role === 'test')) },
     facts,
+    structure: structureOf(source, reach, commits),
     leads: leadsToShow(doubts, read, isAll),
     read,
     readLines: source.reduce((n, f) => n + f.text.split('\n').length, 0),
@@ -3539,6 +3654,15 @@ function answerProblems({ id, verdict, where, problem, odd }, checks, lineCount)
   return [...Object.keys(wrong).filter((what) => wrong[what]), ...misplaced].map((what) => `${id}: ${what}`);
 }
 
+const NOTHING = /^[\s{}()[\];,]*$/;
+/** Findings that cite a line with nothing on it. That is how a line number that's off by one or two shows. */
+const emptyPlaces = (answers, lineCount, codeAt) =>
+  answers
+    .filter((a) => hasProblem(a.verdict))
+    .flatMap(({ id, where }) => where.map((place) => ({ id, place, ...parsePlace(place) })))
+    .filter(({ place, path, start, end }) => start && Number.isFinite(lineCount(path)) && end <= lineCount(path) && NOTHING.test(codeAt(place)))
+    .map(({ id, place }) => `${id}: ${place} is an empty line; cite the one it's about`);
+
 /** The checks a grader answers: all but those the scanner settled. */
 const askedOf = (checks, facts, kinds) => checks.filter((c) => c.by !== 'scan' || !factFor(facts, c.id, kinds));
 
@@ -3567,6 +3691,7 @@ const letterFor = (score) => (score === null ? null : RUNGS.find((r) => score >=
 const PART = 0.75;
 const worth = (verdict, strict) => ({ pass: 1, part: strict ? 0 : PART, fail: 0 })[verdict];
 const counts = (r) => r.verdict in { pass: 1, part: 1, fail: 1 };
+const applies = (r) => !['na', 'chosen'].includes(r.verdict);
 const points = (list) => list.reduce((n, r) => n + r.weight, 0);
 
 /** The points earned, as a share of the points there were. Checks in `fixed` count as passed. */
@@ -3576,47 +3701,82 @@ function percent(results, strict, fixed = []) {
   return Math.round((100 * counted.reduce((n, r) => n + r.weight * (fixed.includes(r) ? 1 : worth(r.verdict, strict)), 0)) / points(counted));
 }
 
-/** One result per check: the worse of its answers, a fact when nobody answered, or unanswered. */
-function resolve(check, answers, facts, kinds) {
-  const mine = answers.filter((a) => a.id === check.id).sort((a, b) => RANK[b.verdict] - RANK[a.verdict]);
-  const base = { id: check.id, area: check.area, harm: harmOf(check), weight: check.weight, ask: check.ask, blocker: Boolean(check.blocker) };
-  if (mine.length) {
-    const [first] = mine;
-    const harmIn = (a) => a.harm ?? base.harm;
-    const worst = Object.keys(HARM).flatMap((harm) => mine.filter((a) => ['fail', 'part'].includes(a.verdict) && harmIn(a) === harm));
-    const told = (list) => list.filter((a) => a.problem).map(({ where, problem, fix }) => ({ where, problem, fix }));
-    return {
-      ...base,
-      harm: worst.length ? harmIn(worst[0]) : base.harm,
-      verdict: first.verdict === 'note' ? 'pass' : first.verdict,
-      by: 'grader',
-      where: first.where,
-      note: first.verdict === 'pass' ? first.problem : '',
-      problems: told(worst),
-      small: told(mine.filter((a) => a.verdict === 'note')),
-    };
-  }
-  const fact = check.by === 'scan' ? factFor(facts, check.id, kinds) : null;
-  if (!fact) return { ...base, verdict: 'open', by: 'grader', where: [], problems: [], small: [] };
-  const problems = ['fail', 'part'].includes(fact.verdict) ? [{ where: fact.where, problem: fact.note, fix: '' }] : [];
-  return { ...base, verdict: fact.verdict, by: 'scan', where: fact.where, note: fact.note, problems, small: [] };
+const isBad = ({ verdict }) => verdict === 'fail' || verdict === 'part';
+const NEAR = 20; // lines that the code may have moved before a finding that was on purpose is asked about again
+
+/** Whether a finding is where the project said so. A choice without a line covers the whole file or folder, and one without a place only a finding without one. */
+function isAt(choice, where) {
+  if (!choice.where) return !where.length;
+  const said = parsePlace(choice.where.replace(/\/$/, ''));
+  return where.map(parsePlace).some(({ path, start, end }) => {
+    if (path !== said.path) return !said.start && path.startsWith(`${said.path}/`);
+    return !start || !said.start || (start <= said.end + NEAR && end >= said.start - NEAR);
+  });
+}
+
+/** Whether a project may say that a finding is on purpose. Not when it can cost others data, money or a secret, and not when a blocker fails. */
+const mayBeChosen = (check, { verdict, harm = harmOf(check) }) => harm !== 'loss' && !(check.blocker && verdict === 'fail');
+
+/**
+ * One result per check: the worse of its answers, a fact when nobody answered, or unanswered. What the project says is on purpose (`accept`)
+ * goes into `chosen`, each with the choice it falls under. With nothing else wrong, that is also the verdict, and the check leaves the score.
+ */
+function resolve(check, answers, facts, kinds, accept) {
+  const { id, area, weight, ask } = check;
+  const base = { id, area, harm: harmOf(check), weight, ask, blocker: Boolean(check.blocker), isJudgment: isJudgment(check) };
+  const given = answers.filter((a) => a.id === id);
+  const fact = !given.length && check.by === 'scan' ? factFor(facts, id, kinds) : null;
+  const all = (fact ? [{ ...fact, problem: fact.note, fix: '' }] : given).sort((a, b) => RANK[b.verdict] - RANK[a.verdict]);
+  const by = fact ? 'scan' : 'grader';
+  if (!all.length) return { ...base, verdict: 'open', by, where: [], note: '', problems: [], small: [], chosen: [] };
+
+  const choiceFor = (a) => mayBeChosen(check, a) && accept.find((choice) => choice.check === id && isAt(choice, a.where));
+  const tell = ({ where, problem, fix }) => ({ where, problem, fix });
+  const chosen = all.filter((a) => isBad(a) && choiceFor(a)).map((a) => ({ ...tell(a), verdict: a.verdict, choice: choiceFor(a) }));
+  const bad = all.filter((a) => isBad(a) && !choiceFor(a));
+  const harmIn = (a) => a.harm ?? base.harm;
+  const worst = Object.keys(HARM).flatMap((harm) => bad.filter((a) => harmIn(a) === harm));
+  const [first] = bad.length ? bad : all;
+  const isAside = !bad.length && chosen.length > 0;
+  return {
+    ...base,
+    harm: worst.length ? harmIn(worst[0]) : base.harm,
+    verdict: isAside ? 'chosen' : first.verdict === 'note' ? 'pass' : first.verdict,
+    by,
+    where: first.where,
+    note: isAside || (!fact && hasProblem(first.verdict)) ? '' : first.problem, // the proof of a pass, or why it wasn't checked
+    problems: worst.filter((a) => a.problem).map((a) => ({ ...tell(a), mayBeChosen: mayBeChosen(check, a) })),
+    small: all.filter((a) => a.verdict === 'note' && a.problem).map(tell),
+    chosen,
+  };
+}
+
+/** What the project's choices came to, for those that changed nothing: the finding is `gone`, or it's one that nobody may set aside. */
+function idleChoices(accept, results) {
+  const found = new Map(results.map((r) => [r.id, r]));
+  return accept.flatMap((choice) => {
+    const r = found.get(choice.check);
+    if (!r || ['open', 'skip', 'na'].includes(r.verdict) || r.chosen.some((c) => c.choice === choice)) return [];
+    return [{ choice, isGone: !r.problems.some((p) => isAt(choice, p.where)) }];
+  });
 }
 
 const isBroken = (r) => r.blocker && r.verdict === 'fail';
 const DECIDES = 5; // the points of a check that decides the answer
 /**
- * The most there is, whatever the average says: a C when a check that decides the answer fails, and a B
+ * The most there is, whatever the average says: a C when a check that decides the answer fails, unless it's a matter of judgment, and a B
  * while a blocker is only partly right and that can still cost somebody data, money or a secret.
  */
 const CAPS = { fail: 79, part: 89 };
-const capOf = (r) => (r.weight >= DECIDES && r.verdict === 'fail' ? CAPS.fail : r.blocker && r.verdict === 'part' && r.harm === 'loss' ? CAPS.part : 100);
+const capOf = (r) =>
+  r.weight >= DECIDES && r.verdict === 'fail' && !r.isJudgment ? CAPS.fail : r.blocker && r.verdict === 'part' && r.harm === 'loss' ? CAPS.part : 100;
 
 /**
  * How one part of a rubric stands with `fixed` counting as passed: { score, letter, blocked }. A failed blocker is an F, and CAPS say what
  * else keeps the score down, unless the rubric is a gentle one. Without enough answers there is no letter.
  */
 function standing(results, { strict, isGentle }, fixed = []) {
-  const applicable = results.filter((r) => r.verdict !== 'na');
+  const applicable = results.filter(applies);
   const enough = points(applicable.filter(counts)) >= NEEDED * points(applicable) && !(strict && applicable.some((r) => r.blocker && !counts(r)));
   const earned = percent(results, strict, fixed);
   const cap = isGentle ? 100 : Math.min(100, ...results.filter((r) => !fixed.includes(r)).map(capOf));
@@ -3636,13 +3796,15 @@ function lowest(standings) {
 function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo = '' }) {
   const strict = Boolean(custom.strict);
   const rules = { strict, isGentle: isGentle(custom) };
-  const results = checksFor({ kinds, custom }).map((c) => resolve(c, answers, facts, kinds));
+  const results = checksFor({ kinds, custom }).map((c) => resolve(c, answers, facts, kinds, custom.accept ?? []));
   const parts = partsOf(custom).map(({ asks, areas }) => ({ asks, results: results.filter((r) => areas.includes(r.area)) }));
   const whole = (fixed) => lowest(parts.map((p) => standing(p.results, rules, fixed)));
   const blockers = results.filter(isBroken);
   const pick = ({ score, letter }) => ({ score, letter });
   const { score, letter } = whole([]);
-  const applicable = results.filter((r) => r.verdict !== 'na');
+  const applicable = results.filter(applies);
+  const chosen = results.flatMap((r) => r.chosen.map((c) => ({ id: r.id, ...c })));
+  const accept = custom.accept ?? [];
   return {
     repo,
     kinds,
@@ -3666,6 +3828,9 @@ function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo = '' })
     blockers: blockers.map((r) => r.id),
     held: rules.isGentle || blockers.length ? [] : results.filter((r) => capOf(r) === score).map((r) => r.id), // what keeps it from being more
     withoutBlockers: blockers.length ? pick(whole(blockers)) : null,
+    chosen, // what the project says is on purpose, and the grade there would be if that counted
+    asFound: chosen.length ? pick(grade({ facts, answers, kinds, custom: { ...custom, accept: [] } })) : null,
+    idleChoices: idleChoices(accept, results),
     answered: Math.round((100 * points(applicable.filter(counts))) / (points(applicable) || 1)),
     fixFirst: fixFirst(parts, rules).map(({ id, why, fixed }) => ({ id, why, then: pick(whole(fixed)) })),
     changes: {
@@ -3729,6 +3894,7 @@ ${gentle ? '' : SAY_HARM}**Rules**
 - One cause is one problem, however much it breaks. It goes under the first blocker that fits, otherwise the first check that fits; say there what else it does. A check left with only problems told elsewhere is \`na | see data-safe\`, not \`pass\`. A check can have many lines: list every problem, also when it has already failed.
 - Never copy a secret into an answer; the file and line are enough. Put a space on each side of the bars between the parts; one inside \`backticks\` is just text.
 - Several \`part\`s stay a \`part\`, unless together they show it's broken in many places.
+- Good programmers can differ on a check marked *judgment*. Report what others can count there, like a function with four jobs or a change that touches nine files, never "I'd write it differently". A choice that the code or docs give a good reason for is a \`note\` at most.
 - Blockers (⛔) fail the whole grade, so for each one say who does what and what goes wrong. If you can't, it's a \`part\`.
 - What fails only in your sandbox (no network, running as root) doesn't count.`;
 
@@ -3736,10 +3902,23 @@ ${gentle ? '' : SAY_HARM}**Rules**
 const HUNT = `Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Settle each doubt with a short script. Write down everything, small things too.`;
 const HUNT_SHAPE = `Look at how it's built. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format or one more field, and list every spot they touch. Which steps are written out more than once?`;
 const asks = (checks, id) => checks.some((c) => c.id === id);
+/** What the scanner counted about the structure. A number is a place to start looking, and never a verdict. */
+function countsFor({ callers, called, spread }) {
+  const listed = (list, by) => list.map((r) => `${r.path} (${r[by]})`).join(', ');
+  const says = [
+    callers.length && `calling into the most other files: ${listed(callers, 'out')}`,
+    called.length && `called from the most: ${listed(called, 'into')}`,
+    spread && `a usual change touches ${count(spread.usual, 'source file')}, and ${spread.wide}% of them touch more than ${WIDE}`,
+  ].filter(Boolean);
+  return says.length
+    ? ` The scanner counted: ${says.join('; ')}. High numbers are normal for a main file or a shared base, so look there first and judge by what you read.`
+    : '';
+}
+
 /** What to look for before answering, for rubrics that ask about bugs or about structure. */
-function huntFor(checks, kinds) {
+function huntFor(checks, kinds, structure) {
   const tries = kinds.map((kind) => ` ${kinds.length > 1 ? `As a ${kind}: ` : ''}${KINDS[kind].tries}`).join('');
-  return [asks(checks, 'edge-cases') && HUNT + tries, asks(checks, 'boundaries') && HUNT_SHAPE].filter(Boolean);
+  return [asks(checks, 'edge-cases') && HUNT + tries, asks(checks, 'boundaries') && HUNT_SHAPE + (structure ? countsFor(structure) : '')].filter(Boolean);
 }
 
 const EXAMPLES = [
@@ -3773,17 +3952,18 @@ function sampleSheet(checks, { repo = 'NAME @ COMMIT', rubric, kind = 'KINDS', g
 
 /** Text out of a project, for one line of ours: no line breaks, so it can't pass for something the brief says itself. */
 const oneLine = (text) => text.replace(/[\s\x00-\x1f\x7f\u2028\u2029]+/g, ' ').trim();
+const quoted = (text) => `"${oneLine(text).replace(/"/g, "'")}"`;
 
 const checkLine = (c) => {
   const extra = [c.look, c.na && `Doesn't apply when: ${c.na.charAt(0).toLowerCase()}${c.na.slice(1)}.`].filter(Boolean).join(' ');
-  return `- **${c.id}**${c.blocker ? ' ⛔' : ''} (${c.weight}) ${c.ask} *Fail:* ${c.fail}${extra ? ` *How:* ${extra}` : ''}`;
+  return `- **${c.id}**${c.blocker ? ' ⛔' : ''} (${c.weight}${isJudgment(c) ? ', judgment' : ''}) ${c.ask} *Fail:* ${c.fail}${extra ? ` *How:* ${extra}` : ''}`;
 };
 
 /** A check that isn't ours, as a quote: whoever wrote it may want more from the reader than a grade. */
 const ownCheckLine = ({ id, blocker, weight, ask, fail, look, na }) =>
   `- **${id}**${blocker ? ' ⛔' : ''} (${weight}) ${Object.entries({ Asks: ask, Fails: fail, 'How to look': look, "Doesn't apply": na })
     .filter(([, text]) => text)
-    .map(([what, text]) => `${what}: "${oneLine(text).replace(/"/g, "'")}"`)
+    .map(([what, text]) => `${what}: ${quoted(text)}`)
     .join('. ')}`;
 
 const ownChecks = (checks) =>
@@ -3893,12 +4073,16 @@ function brief(
   );
   const kind = scanned.kinds.join(', ') || 'none';
   const { size } = scanned;
-  const hunt = huntFor(open, scanned.kinds);
+  const hunt = huntFor(open, scanned.kinds, scanned.structure);
   const canTryTests = asks(open, 'tests-bite') && size.testLines > 0;
   const gentle = isGentle(custom);
-  const skipped = Object.entries(custom.skip ?? {}).map(([id, why]) => `${id} ("${oneLine(why).replace(/"/g, "'")}")`);
+  const skipped = Object.entries(custom.skip ?? {}).map(([id, why]) => `${id} (${quoted(why)})`);
   const leftOut = skipped.length
     ? `\nThis project's settings leave out: ${skipped.join(', ')}. That may be fine. If you were asked for an opinion of your own, \`--rubric ${rubricName(custom)}\` asks everything.\n`
+    : '';
+  const onPurpose = (custom.accept ?? []).filter((c) => checks.some((check) => check.id === c.check));
+  const chosen = onPurpose.length
+    ? `\nThis project says that these are on purpose: ${onPurpose.map(sayChoice).join('; ')}. Report what you find there as you would anywhere. The score sets it aside, and the report says so.\n`
     : '';
   const nameless = (scanned.idle ?? []).length
     ? `\nIts code-grade.json ignores ${scanned.idle.map((entry) => `"${oneLine(entry)}"`).join(', ')}, but nothing here has that name.\n`
@@ -3911,7 +4095,7 @@ function brief(
 Grade this project's code, to answer that question with a letter from A to F.${custom.strict ? ' This one is strict: `part` earns nothing, and every blocker needs an answer.' : ''}
 
 **${repo}** · rubric: ${rubricName(custom)} · kind: ${kind} · ${size.lines.toLocaleString('en-US')} lines of source in ${size.files} ${size.files === 1 ? 'file' : 'files'}, ${size.testLines.toLocaleString('en-US')} of tests · ${scanned.languages.map((l) => l.name).join(', ')}
-${change ? `\n${change}\n` : ''}${leftOut}${nameless}${odd}${others.length ? `\nAnother question may fit too, if you were asked for no particular one: ${others.join('; ')}.\n` : ''}
+${change ? `\n${change}\n` : ''}${leftOut}${chosen}${nameless}${odd}${others.length ? `\nAnother question may fit too, if you were asked for no particular one: ${others.join('; ')}.\n` : ''}
 ## 1. Read
 ${change ? 'Read the diff first, then only what you need around it.' : readingList(scanned)}
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
@@ -3933,6 +4117,12 @@ First take the three passes you're least sure of and try to break each one. Then
 `;
 }
 
+const sayChoice = ({ check, where, why }) => `${check}${where ? ` at ${oneLine(where)}` : ''} (${quoted(why)})`;
+
+/** Why something that the project set aside with `accept` changed nothing. */
+const sayIdle = ({ choice, isGone }) =>
+  `code-grade.json sets aside ${sayChoice(choice)}, but ${isGone ? 'nobody found it there any more' : "that can cost somebody data, money or a secret, or it's a failed blocker"}`;
+
 /** What a grader has to know when only a change is graded. `which` says what changed, `files` where. */
 const changeNote = (which, files) =>
   `**Grade only the change** ${which}: ${files.join(', ')}.\nAnswer \`na\` for a check the change doesn't touch, and leave out problems that were there before.`;
@@ -3950,11 +4140,15 @@ function afterBlockers({ blockers, withoutBlockers: { letter, score } }, bold = 
   return letter === 'F' ? `Fixing ${them} alone still leaves ${bold(letter)} (${score}/100).` : `Fix ${them} and this is ${bold(letter)} (${score}/100).`;
 }
 
+/** The grade there would be without the things that the project set aside, for whoever doesn't agree with it. */
+const asFoundNote = ({ asFound, chosen }) =>
+  asFound?.letter ? ` (or **${asFound.letter}** · ${asFound.score}/100 with the ${count(chosen.length, 'thing')} set aside on purpose)` : '';
+
 function headline(g) {
   if (!g.letter)
     return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.parts.length > 1 ? ' of each half' : ''}${g.strict ? ' and every blocker' : ''}.`;
-  if (!g.blockers.length) return `**${g.letter}** · ${g.score}/100`;
-  return `**F** · blocked by ${g.blockers.map((b) => `**${b}**`).join(' and ')}. ${afterBlockers(g)}`;
+  if (!g.blockers.length) return `**${g.letter}** · ${g.score}/100${asFoundNote(g)}`;
+  return `**F** · blocked by ${g.blockers.map((b) => `**${b}**`).join(' and ')}. ${afterBlockers(g)}${asFoundNote(g)}`;
 }
 
 /** How one part of the question stands, in a few words: "Mostly: B (85/100)". */
@@ -3971,7 +4165,8 @@ const partLines = ({ parts }) =>
 /** Why a grade is lower than its points. */
 const heldNote = ({ held, score }) => {
   if (!held.length) return '';
-  const why = score === CAPS.fail ? 'When a check of 5 points fails' : 'While a blocker can still cost somebody data, money or a secret';
+  const why =
+    score === CAPS.fail ? "When a check of 5 points fails that isn't a matter of judgment" : 'While a blocker can still cost somebody data, money or a secret';
   return `\nHeld at a ${score === CAPS.fail ? 'C' : 'B'} by ${held.map((id) => `**${id}**`).join(' and ')}. ${why}, that's the most there is.\n`;
 };
 
@@ -3985,6 +4180,16 @@ function customNote({ ignored, skipped, reweighted, added }) {
     added.length && `adds ${added.join(', ')}`,
   ].filter(Boolean);
   return parts.length ? `\n> Changed rubric: this project ${parts.join('; ')}. Don't compare the score with the standard one.\n` : '';
+}
+
+/** What the project set aside, with its reasons, and what it couldn't. */
+function chosenPart({ chosen, idleChoices }) {
+  const lines = chosen.map(
+    ({ id, problem, where, choice }) => `- **${id}:** ${problem}${where.length ? ` (${where.map(place).join(', ')})` : ''}. *Why:* ${oneLine(choice.why)}`,
+  );
+  const idle = idleChoices.map((one) => `- ${sayIdle(one)}.`);
+  const intro = chosen.length ? 'The project says that these are deliberate, so they count neither for nor against it.\n\n' : '';
+  return lines.length || idle.length ? `\n## On purpose\n${intro}${[...lines, ...idle].join('\n')}\n\n` : '';
 }
 
 /** The report, as Markdown. `codeAt(place, check)` returns the cited lines, so nobody has to copy them out. */
@@ -4004,17 +4209,14 @@ function report(g, { codeAt = () => '' } = {}) {
     const isNew = f.why && f.why !== g.fixFirst[i - 1]?.why;
     const group = isNew ? `${i ? '\n' : ''}**${WHY_FIX[f.why]}**\n` : '';
     const title = `${i + 1}. ${MARK[r.verdict]} **${r.id}**${r.blocker && r.verdict === 'fail' ? ' ⛔' : ''} → ${f.then.letter ? `${f.then.letter} (${f.then.score})` : `${f.then.score}/100 so far`}`;
-    const count = r.problems.length > 1 ? `, ${r.problems.length} problems` : '';
-    return `${group}${title}${count}\n   ${r.problems.map(problem(r.id)).join('\n\n   ') || r.ask}`;
+    const several = r.problems.length > 1 ? `, ${r.problems.length} problems` : '';
+    return `${group}${title}${several}\n   ${r.problems.map(problem(r.id)).join('\n\n   ') || r.ask}`;
   });
   const passed = g.results.filter((r) => r.verdict === 'pass');
   const shown = passed.filter((r) => r.note).map((r) => `- **${r.id}:** ${r.note}`);
   const bare = passed.filter((r) => !r.note).map((r) => r.id);
-  const aside = g.results
-    .filter((r) => ['skip', 'open'].includes(r.verdict))
-    .map((r) => `${r.id}${r.problems[0]?.problem ? ` (${r.problems[0].problem})` : ''}`);
-  const elsewhere = (r) => r.problems.map((p) => p.problem).find((text) => /^see /i.test(text));
-  const na = g.results.filter((r) => r.verdict === 'na').map((r) => (elsewhere(r) ? `${r.id} (${elsewhere(r)})` : r.id));
+  const aside = g.results.filter((r) => ['skip', 'open'].includes(r.verdict)).map((r) => `${r.id}${r.note ? ` (${r.note})` : ''}`);
+  const na = g.results.filter((r) => r.verdict === 'na').map((r) => (/^see /i.test(r.note) ? `${r.id} (${r.note})` : r.id));
   const small = g.results.flatMap((r) =>
     r.small.map((p) => `- **${r.id}:** ${p.problem}${p.where.length ? ` (${p.where.map(place).join(', ')})` : ''}${p.fix ? `. *Fix:* ${p.fix}` : ''}`),
   );
@@ -4032,7 +4234,7 @@ ${g.areas.map((a) => `| ${a.name} | ${bar(a.score)} |`).join('\n')}
 
 ${(RUBRICS[g.rubric].praiseFirst ? [heldUp, toFix] : [toFix, heldUp]).join('\n\n')}
 ${small.length ? `\n## Small things\nTrue, but they cost no points.\n\n${small.join('\n')}\n` : ''}
-${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · [how grades work](${SITE}${pageOf(g.rubric)})*
+${chosenPart(g)}${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · [how grades work](${SITE}${pageOf(g.rubric)})*
 `;
 }
 
@@ -4091,7 +4293,7 @@ ${rules(rubric.isGentle)}
     .map(({ letter, from }) => `**${letter}** ${from}`)
     .join(
       ', ',
-    )}, **F** below.${rubric.isGentle ? '' : ` If a check of 5 points failed, the score is ${CAPS.fail} at most${checks.some((c) => c.blocker) ? `, and ${CAPS.part} if a blocker is \`part loss\`` : ''}.`}${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what fixing it would give.' : ''} With less than three quarters of the points answered, it's not graded yet.
+    )}, **F** below.${rubric.isGentle ? '' : ` If a check of 5 points failed that isn't marked *judgment*, the score is ${CAPS.fail} at most${checks.some((c) => c.blocker) ? `, and ${CAPS.part} if a blocker is \`part loss\`` : ''}.`}${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what fixing it would give.' : ''} With less than three quarters of the points answered, it's not graded yet.
 6. **Report** the question with its answer (${words}) and the grade, then ${rubric.praiseFirst ? 'what went well, then what to work on' : 'what to fix, the worst first: blockers, then \`loss\`, \`users\` and \`upkeep\`'}. Or paste your answers at ${SITE} for the full report.
 
 ## Checks (points in brackets)
@@ -4780,7 +4982,7 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
   --kind a,b            ${Object.keys(KINDS).join(', ')}, or none (guessed when left out)
   --version, --help (-h)
 
-Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, skip, weights, add and checks.`;
+Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, accept, skip, weights, add and checks.`;
 
 const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'after', 'env', 'minutes', 'page', 'leads'];
 const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'help', 'version'];
@@ -4914,7 +5116,7 @@ function runScan([dir = '.'], flags, node) {
     };
   }
   const repo = `${project.name} @ ${project.commit || 'no commit'}`;
-  const sheetRubric = isTheirs && Object.keys(custom).some((k) => !['kinds', 'ignore'].includes(k)) ? 'own (code-grade.json)' : rubricCode(custom);
+  const sheetRubric = isTheirs && changesRubric(custom) ? 'own (code-grade.json)' : rubricCode(custom);
   const isChosen = Boolean(custom.rubric || custom.asks || flags.since || sheet);
   return {
     text: brief(scanned, {
@@ -4936,7 +5138,10 @@ function gradeSheet(project, text, flags, node) {
   const scanned = scanProject(project, kinds, custom);
   const about = { kinds: scanned.kinds, custom };
   const checks = checksFor(about);
-  const problems = sheetProblems(sheet.answers, checks, project.lineCount, askedOf(checks, scanned.facts, scanned.kinds));
+  const problems = [
+    ...sheetProblems(sheet.answers, checks, project.lineCount, askedOf(checks, scanned.facts, scanned.kinds)),
+    ...emptyPlaces(sheet.answers, project.lineCount, (place) => project.codeAt(place)),
+  ];
   const g = grade({ ...about, facts: scanned.facts, answers: sheet.answers, repo: sheet.head.repo ?? project.name });
   return { sheet, g, problems, scanned, custom };
 }
@@ -4995,6 +5200,7 @@ function runCheck([dir = '.'], flags, node) {
   const stale = changed ? staleAnswers(sheet, changed) : [];
   const doubts = [
     ...problems,
+    ...g.idleChoices.map(sayIdle),
     ...scanned.idle.map((entry) => `code-grade.json ignores "${entry}", but there is nothing of that name`),
     ...(from ? [] : [`${SAVED} doesn't say which commit it graded, so nobody can tell which answers are out of date`]),
     ...(changed ? [] : [`can't tell what changed since ${from}. ${gitSays(project)} (In CI, check out with fetch-depth: 0.)`]),
@@ -5157,6 +5363,6 @@ async function main(argv) {
   if (summary && text && argv[0] === 'check') tools.fs.appendFileSync(summary, `${text}\n${note}`);
 }
 
-globalThis.codeGrader = { AREAS, KINDS, RUBRICS, WORDS, WEIGHTS, WHY_FIX, CAPS, PART, RUNGS, CHECKS, checksFor, customProblems, isGentle, picksOf, questionOf, readRubric, bytesOfText, rubricCode, rubricName, withRubric, pageOf, scan, isOwn, worthReading, grade, parseAnswers, parsePlace, excerpt, answerProblems, HARM, harmOf, commitIn, count, lineCounter, placesIn, letterFor, brief, report, afterBlockers, changeNote, hasProblem, holdsPlace, settingsIn, hideSecrets, SITE, linkTo, through };
+globalThis.codeGrader = { AREAS, KINDS, RUBRICS, WORDS, WEIGHTS, WHY_FIX, CAPS, DECIDES, PART, RUNGS, CHECKS, checksFor, customProblems, isGentle, picksOf, questionOf, readRubric, bytesOfText, rubricCode, rubricName, withRubric, pageOf, scan, isOwn, worthReading, grade, parseAnswers, parsePlace, excerpt, answerProblems, HARM, harmOf, isJudgment, commitIn, count, lineCounter, placesIn, letterFor, brief, report, afterBlockers, sayIdle, changeNote, hasProblem, holdsPlace, settingsIn, hideSecrets, SITE, linkTo, through };
 if (typeof document === 'undefined' && typeof process !== 'undefined' && !globalThis.codeGraderNoMain) main(process.argv.slice(2));
 })();

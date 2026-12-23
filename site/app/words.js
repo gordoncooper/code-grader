@@ -29,6 +29,7 @@ export const VERDICT = {
   fail: { word: 'Fail', icon: 'cross' },
   na: { word: "Doesn't apply", icon: 'minus' },
   skip: { word: "Can't tell", icon: 'unknown' },
+  chosen: { word: 'On purpose', icon: 'person' },
   open: { word: 'Not answered' },
 };
 

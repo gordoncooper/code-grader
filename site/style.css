@@ -286,7 +286,8 @@ select {
   opacity: 1;
 }
 
-.kinds input {
+.kinds input,
+.tick input {
   display: grid;
   flex: none;
   appearance: none;
@@ -298,12 +299,14 @@ select {
   border-radius: 6px;
 }
 
-.kinds input:checked {
+.kinds input:checked,
+.tick input:checked {
   border-color: var(--key);
   background: var(--key);
 }
 
-.kinds input:checked::before {
+.kinds input:checked::before,
+.tick input:checked::before {
   width: 6px;
   height: 11px;
   margin-top: -3px;
@@ -707,7 +710,7 @@ select {
   box-shadow: var(--raised);
 }
 
-label:has(> input:focus-visible) {
+label:not(.purpose form *):has(> input:focus-visible) {
   z-index: 1;
   outline: 2px solid var(--link);
   outline-offset: 2px;
@@ -1279,6 +1282,99 @@ summary::-webkit-details-marker {
   margin-top: 2px;
 }
 
+/* what is on purpose: the box under a finding, and the list of what was left out */
+
+.purpose {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.tick {
+  display: inline-flex;
+  align-items: start;
+  gap: 9px;
+  width: fit-content;
+  color: var(--soft);
+  cursor: pointer;
+}
+
+.tick:hover {
+  color: var(--ink);
+}
+
+.purpose form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.purpose form label {
+  display: grid;
+  flex: 1 1 20rem;
+  gap: 4px;
+  max-width: 34rem;
+  font-weight: 650;
+}
+
+.purpose form input {
+  font-weight: 400;
+}
+
+.fix ol li .link.some {
+  display: block;
+  margin-top: 8px;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.aside {
+  margin-top: 28px;
+}
+
+.aside > p {
+  margin-top: 4px;
+  color: var(--soft);
+}
+
+.aside > ul {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--large);
+}
+
+.aside > ul li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 14px 18px;
+}
+
+.aside > ul li + li {
+  border-top: 1px solid var(--line);
+}
+
+.aside > ul li > :first-child {
+  flex: 1 1 24rem;
+}
+
+.aside li .link {
+  font-weight: 650;
+}
+
+.aside .reason {
+  margin-top: 4px;
+  color: var(--soft);
+}
+
+.aside .copy {
+  max-width: 76ch;
+  margin-top: 12px;
+}
+
 .small {
   margin-top: 16px;
 }
@@ -1576,7 +1672,7 @@ summary::-webkit-details-marker {
   white-space: nowrap;
 }
 
-.fail .q em {
+.fail .q em:not(.opinion) {
   background: color-mix(in oklab, var(--bad), transparent 86%);
   color: var(--bad);
 }

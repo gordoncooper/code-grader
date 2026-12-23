@@ -602,6 +602,55 @@ test('a grade comes with its reasons, the fixes in order, and a list for the age
   assert.deepEqual(problems, []);
 });
 
+test('a finding that is on purpose leaves the grade with a reason, travels with the link, and can count again', async () => {
+  const { page, problems } = await open();
+  await scanSample(page);
+  const sheet = (await FULL(page)).replace(/^boundaries .*$/gm, '').replace(/^data-safe .*$/gm, '');
+  await paste(
+    page,
+    `${sheet}\nboundaries fail ledger/book.py:20 | It keeps and prints the book | Split it\ndata-safe part loss ledger/book.py:20 | A crash loses the last line | Write a copy first`,
+  );
+  const says = page.locator('.scale .says');
+  const before = await says.innerText();
+  const fixes = page.locator('.fix ol > li');
+  const row = (name) => fixes.filter({ has: page.getByRole('button', { name, exact: true }) });
+  const more = page.getByRole('button', { name: /^Show \d+ more fix/ });
+  if (await more.count()) await more.click();
+  assert.equal(await row('Data kept safe').getByRole('checkbox').count(), 0, 'losing data is never on purpose');
+  const fix = row('Clear modules');
+  await fix.getByRole('checkbox', { name: 'This is on purpose' }).check();
+  await fix.getByRole('button', { name: 'Leave it out' }).click();
+  assert.equal(await says.innerText(), before, 'not without a reason');
+  await page.keyboard.type('The book is small');
+  await page.keyboard.press('Enter');
+  await fix.waitFor({ state: 'detached' });
+  assert.match(await says.innerText(), /With what is left out on purpose, it would be an? [A-F] \(\d+\)\./);
+  const aside = page.locator('.aside');
+  assert.match(await aside.innerText(), /1 thing that counts neither for nor against the code\.[^]*It keeps and prints the book\s*Why: The book is small/);
+  assert.match(await page.locator('#check-boundaries summary').innerText(), /On purpose\s*Left out: The book is small/);
+  await page.getByRole('button', { name: 'Copy the list for your agent' }).click();
+  assert.match(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    /These are on purpose\. Leave them as they are:\n {3}- It keeps and prints the book \(The book is small\)/,
+  );
+  await aside.getByText('Keep this for the next time').click();
+  await aside.getByRole('button', { name: 'Copy' }).click();
+  const kept = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+  assert.deepEqual(kept, { accept: [{ check: 'boundaries', where: 'ledger/book.py:20', why: 'The book is small' }] });
+
+  await page.waitForTimeout(600); // the address follows a moment later
+  await page.reload();
+  await aside.getByText('Why: The book is small').waitFor();
+  await aside.getByRole('button', { name: 'Clear modules' }).click();
+  await page
+    .locator('#check-boundaries')
+    .getByRole('checkbox', { name: /^This is on purpose/ })
+    .uncheck();
+  await aside.waitFor({ state: 'detached' });
+  assert.equal(await says.innerText(), before);
+  assert.deepEqual(problems, []);
+});
+
 test('an answer by hand says what its problem can do, and the list follows', async () => {
   const { page, problems } = await open();
   await scanSample(page);

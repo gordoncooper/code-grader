@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AREAS, CHECKS, KINDS } from '../src/checks.mjs';
-import { RUBRICS, WEIGHTS, checksFor, customProblems, picksOf, readRubric, rubricCode, withRubric } from '../src/rubrics.mjs';
+import { changesRubric, checksFor, customProblems, picksOf, readRubric, rubricCode, RUBRICS, WEIGHTS, withRubric } from '../src/rubrics.mjs';
 import { brief, handbook } from '../src/render.mjs';
 import { scan } from '../src/scan.mjs';
 
@@ -47,7 +47,7 @@ test('every rubric asks one question, picks real checks, and stays small enough 
       assert.ok(asked >= 9 && asked <= 31, `${name} asks ${asked} questions of a ${kind}`);
     }
     const words = handbook(name).split(/\s+/).length;
-    assert.ok(words < 3600, `${name} takes ${words} words`);
+    assert.ok(words < 3700, `${name} takes ${words} words`);
   }
   assert.deepEqual(
     ids(CHECKS).filter((id) => !used.has(id)),
@@ -125,8 +125,36 @@ test('a rubric fits in a link, and comes back the same', () => {
 });
 
 test("somebody else's rubric replaces the project's own, but not what the project is", () => {
-  const own = { rubric: 'quick', skip: { secrets: 'Trust us' }, strict: true, kinds: ['cli'], ignore: ['old'] };
-  assert.deepEqual(withRubric(own, { rubric: 'security', kinds: ['web'] }), { rubric: 'security', kinds: ['cli'], ignore: ['old'] });
+  const accept = [{ check: 'license', why: 'Only for us' }];
+  const own = { rubric: 'quick', skip: { secrets: 'Trust us' }, strict: true, kinds: ['cli'], ignore: ['old'], accept };
+  const theirs = { rubric: 'security', kinds: ['web'], accept: [] };
+  assert.deepEqual(withRubric(own, theirs), { rubric: 'security', kinds: ['cli'], ignore: ['old'], accept });
+  assert.deepEqual(
+    [rubricCode({ accept, kinds: ['cli'] }), rubricCode({ accept, rubric: 'quick' })],
+    ['overall', 'quick'],
+    'and none of it is in a shared one',
+  );
+  assert.deepEqual([changesRubric({ accept, kinds: ['cli'] }), changesRubric({ accept, strict: true })], [false, true]);
+});
+
+test('what is on purpose needs a check, a reason, and a place that is one', () => {
+  const says = (...accept) => customProblems({ accept });
+  const own = [{ id: 'mine', ask: 'a', fail: 'b' }];
+  assert.deepEqual(
+    customProblems({
+      checks: own,
+      accept: [
+        { check: 'mine', why: 'x' },
+        { check: 'license', where: 'src/a.py:3', why: 'x' },
+      ],
+    }),
+    [],
+  );
+  assert.deepEqual(says({ check: 'nope', why: 'x' }), ['accept: no check called "nope"']);
+  assert.deepEqual(says({ check: 'license' }, { check: 'license', why: ' ' }), Array(2).fill('accept: say why "license" is on purpose'));
+  assert.deepEqual(says({ check: 'license', why: 'x', where: 3 }), ['accept: "where" for "license" must be a file, a folder or file:line']);
+  assert.deepEqual(says({ check: 'license', why: 'x', reason: 'y' }), ['accept: unknown field "reason" for "license" (use check, where, why)']);
+  assert.match(says('license')[0], /accept must be a list of findings that are on purpose/);
 });
 
 test('mistakes in code-grade.json are named, whatever shape they take', () => {

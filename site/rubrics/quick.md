@@ -41,10 +41,11 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 - One cause is one problem, however much it breaks. It goes under the first blocker that fits, otherwise the first check that fits; say there what else it does. A check left with only problems told elsewhere is `na | see data-safe`, not `pass`. A check can have many lines: list every problem, also when it has already failed.
 - Never copy a secret into an answer; the file and line are enough. Put a space on each side of the bars between the parts; one inside `backticks` is just text.
 - Several `part`s stay a `part`, unless together they show it's broken in many places.
+- Good programmers can differ on a check marked *judgment*. Report what others can count there, like a function with four jobs or a change that touches nine files, never "I'd write it differently". A choice that the code or docs give a good reason for is a `note` at most.
 - Blockers (⛔) fail the whole grade, so for each one say who does what and what goes wrong. If you can't, it's a `part`.
 - What fails only in your sandbox (no network, running as root) doesn't count.
 
-5. **Score.** Add up the points of every `pass`, plus three quarters for each `part`. Divide by the points of every `pass`, `part` and `fail`, and multiply by 100. **A** 90, **B** 80, **C** 70, **D** 60, **F** below. If a check of 5 points failed, the score is 79 at most, and 89 if a blocker is `part loss`. If any blocker (⛔) failed, the grade is **F**; also say what fixing it would give. With less than three quarters of the points answered, it's not graded yet.
+5. **Score.** Add up the points of every `pass`, plus three quarters for each `part`. Divide by the points of every `pass`, `part` and `fail`, and multiply by 100. **A** 90, **B** 80, **C** 70, **D** 60, **F** below. If a check of 5 points failed that isn't marked *judgment*, the score is 79 at most, and 89 if a blocker is `part loss`. If any blocker (⛔) failed, the grade is **F**; also say what fixing it would give. With less than three quarters of the points answered, it's not graded yet.
 6. **Report** the question with its answer (A "Yes", B "Mostly", C "Partly", D "Barely", F "No") and the grade, then what to fix, the worst first: blockers, then `loss`, `users` and `upkeep`. Or paste your answers at https://gordoncooper.github.io/code-grader/ for the full report.
 
 ## Checks (points in brackets)
@@ -63,7 +64,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 - **errors-surface** (5) Are failures reported instead of swallowed? *Fail:* An error on a main path is ignored, hidden behind a normal-looking result, or shown without its cause. *How:* Make what it relies on fail: a missing file, a folder it can't write to, a refused connection, a senseless reply. Does it say what failed?
 
 **Clear**
-- **readable** (2) Can a newcomer follow a main flow the first time? *Fail:* In one flow you had to stop and go back three times or more: a name that says something else, a hidden step, a tricky part with no reason given. (Part: once or twice.) *How:* Follow one main flow from start to end, and write down each stop.
+- **readable** (2, judgment) Can a newcomer follow a main flow the first time? *Fail:* In one flow you had to stop and go back three times or more: a name that says something else, a hidden step, a tricky part with no reason given. (Part: once or twice.) *How:* Follow one main flow from start to end, and write down each stop.
 
 **Usable**
 - **quickstart** (2) Do the README's first steps work exactly as written? *Fail:* A step fails, or there are no steps. *How:* Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.

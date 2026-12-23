@@ -113,9 +113,23 @@ export class Work {
     this.keep();
   }
 
+  /** Leaves a finding out of the grade, because it's on purpose. */
+  setAside(id, { where: [where] }, why) {
+    this.custom = { ...this.custom, accept: [...(this.custom.accept ?? []), { check: id, ...(where && { where }), why }] };
+    this.keep();
+  }
+
+  /** Lets a finding that was set aside count after all. */
+  countAgain(choice) {
+    const { accept, ...others } = this.custom;
+    const left = accept.filter((other) => other !== choice);
+    this.custom = left.length ? { ...others, accept: left } : others;
+    this.keep();
+  }
+
   /** What the same answers say about a built-in rubric. */
   gradeWith(rubric) {
-    return grade({ facts: this.scanned.facts, answers: this.answers, kinds: this.kinds, custom: { rubric } });
+    return grade({ facts: this.scanned.facts, answers: this.answers, kinds: this.kinds, custom: withRubric(this.custom, { rubric }) });
   }
 
   /** What an agent has to know when it's only a change that is graded. */
@@ -224,6 +238,9 @@ function isSheet(s) {
   const each = (list, fits) => Array.isArray(list) && list.every((x) => x && fits(x));
   const places = (leads) => Object.values(leads ?? {}).every((l) => each(l?.shown, (x) => texts([x.where, x.means, x.line])) && texts(l.rest ?? []));
   const fits = (list) => list === undefined || each(list, (f) => Object.hasOwn(RUBRICS, f.rubric) && typeof f.why === 'string');
+  const files = (list) => each(list, (r) => typeof r.path === 'string' && Number.isFinite(r.out) && Number.isFinite(r.into));
+  const counts = (all) =>
+    !all || (files(all.callers) && files(all.called) && (!all.spread || (Number.isFinite(all.spread.usual) && Number.isFinite(all.spread.wide))));
   const facts = (all) => all && Object.values(all).every((f) => f && texts([f.verdict, f.note]) && texts(f.where));
   return (
     texts([s?.repo, s?.sha]) &&
@@ -243,6 +260,7 @@ function isSheet(s) {
     Number.isFinite(s.scanned.size?.lines) &&
     Number.isFinite(s.scanned.size.testLines) &&
     fits(s.scanned.fits) &&
+    counts(s.scanned.structure) &&
     facts(s.scanned.facts) &&
     places(s.scanned.leads)
   );
