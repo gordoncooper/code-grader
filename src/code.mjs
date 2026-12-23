@@ -378,7 +378,7 @@ function braceFunctions(bare, lang) {
 /** Where a function begins: the line with its name, since code without semicolons can leave other statements before it. */
 function headerStart(bare, name, start, open) {
   const text = bare.slice(start, open);
-  const named = new RegExp(`${name.replace(/[$~]/g, '\\$&')}\\s*(?:<[^<>]*>)?\\s*[(=:]`, 'g');
+  const named = new RegExp(`${name.replace(/[^\w\s]/g, '\\$&')}\\s*(?:<[^<>]*>)?\\s*[(=:]`, 'g');
   const at = name.startsWith('(') ? text.trimEnd().length : ([...text.matchAll(named)].at(-1)?.index ?? 0);
   const from = start + text.lastIndexOf('\n', at) + 1;
   return from + bare.slice(from).search(/\S/);

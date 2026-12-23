@@ -157,6 +157,10 @@ test('no input makes it stall', () => {
   assert.ok(Date.now() - started < 20_000, `took ${Date.now() - started} ms`); // about 1 s; when something stalls, minutes
 });
 
+test('a C++ operator is a function like any other', () => {
+  assert.deepEqual(units('a.cpp', 'struct A {\n  A& operator++() {\n    ++n;\n    return *this;\n  }\n};\n'), ['operator++:2-5']);
+});
+
 test('a long script body counts as one function', () => {
   const script = Array.from({ length: 20 }, (_, i) => `if x == ${i}:\n    y = ${i}`).join('\n');
   assert.deepEqual(units('train.py', script), ['(top-level code):1-40']);
