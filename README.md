@@ -94,7 +94,12 @@ With `strict`, a `part` earns nothing and every blocker needs an answer. The che
 
 ## Is the grade right?
 
-That's tested. [`evals/`](evals/) has two small projects with bugs planted on purpose, and a list of confirmed defects in five real repos. Fresh AI graders that haven't seen the answers grade them, and a script marks what they found. The results are in [`evals/README.md`](evals/README.md).
+That's tested. Fresh AI graders grade code with known bugs, and a script marks what they found:
+
+- **Bugs that maintainers fixed later.** Three libraries as they were a year ago: one grader each found 21 of the 30 bugs fixed since. A plain "review this code" found 19, for the same cost and with no grade.
+- **Bugs planted on purpose:** 33 of 33 with the rubric made for them.
+
+So a good grade isn't proof that there are no bugs. The details, and what they don't show, are in [`evals/README.md`](evals/README.md).
 
 ## Work on it
 

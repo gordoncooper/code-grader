@@ -1,9 +1,12 @@
 # Testing the grader
 
-A grade is an opinion until it's checked against something known. There are two answer keys here:
+A grade is an opinion until it's checked against something known. There are three kinds of answer key here:
 
-- **Planted bugs** (`planted/`): two small, good projects, a notes service in JavaScript and a ledger tool in Python. Each has 8 bugs written as exact edits. The projects' own tests stay green with every bug in place, so a grader has to read the code to find them.
+- **Bugs fixed later** (`history.json`): three libraries as they were at the end of 2025, and 30 bugs that their maintainers fixed in 2026. No grader had a part in this list, so it shows what graders miss. Each bug was reproduced on the old version first.
+- **Planted bugs** (`planted/`): two small, good projects, a notes service in JavaScript and a ledger tool in Python. Each has 8 bugs written as exact edits. The projects' own tests stay green with every bug in place, so a grader has to read the code to find them. Five more sets test one rubric each: `notes-security`, `notes-ai-built`, `notes-launch`, `notes-change` (a branch) and `homework`.
 - **Real defects** (`real.json`): 34 defects in five open-source projects, at pinned commits. Each was reproduced, or found by more than one of the long version 6 grades.
+
+A fourth check needs no grader: `parsers.mjs` compares the scanner's function finder with real parsers in 14 languages. It runs when that code changes.
 
 ## Run one
 
@@ -12,15 +15,46 @@ A grade is an opinion until it's checked against something known. There are two 
 
    > Grade the code in /tmp/try/project. In that folder, run `node /path/to/grader.js scan .` and follow what it prints. Save your answers as /tmp/try/answers.txt. Work only inside /tmp/try.
 
-3. Mark it: `node evals/mark.mjs planted/notes /tmp/try/answers.txt`. For a real repo, use `real/schedule` and so on.
+3. Mark it: `node evals/mark.mjs planted/notes /tmp/try/answers.txt`. For a real repo, use `real/schedule`, `history/tinydb` and so on.
 
 `mark.mjs` counts a defect as found when the right check fails for the right reason. It lists everything else the grader reported. Read that list: some of it is real too.
 
 Do this after changing a check or the brief. A change that helps one model can lose another, so use at least two, one of them small.
 
-## Results, December 2026
+## Bugs that maintainers fixed later
 
-Each row is one fresh agent. Tokens leave out the roughly 64,000 that an agent here uses before it reads anything.
+Version 8, December 2026. Each number is one fresh Sonnet agent. "Plain review" got no rubric, only "review this code thoroughly and find its bugs and other problems".
+
+| Project, end of 2025 | Plain review | First brief | Brief now |
+|---|:-:|:-:|:-:|
+| tinydb (Python) | 7 of 12 | 6 of 12 | 9 of 12 |
+| p-queue (TypeScript) | 6 of 8 | 4 of 8 | 5 of 8 |
+| multer (JavaScript) | 6 of 10 | 3 of 10 | 7 of 10 |
+| **All** | **19 of 30** | **13 of 30** | **21 of 30** |
+| Tokens, together | 192k | 183k | 187k |
+
+- **The rubric used to get in the way.** With the first brief, graders answered the questions and stopped looking: they found fewer bugs than an agent with no rubric. The brief now sends them hunting first, and asks for every problem on a check instead of one. The cost stayed the same.
+- **It's now about as good as a plain review at finding bugs,** and it adds what a plain review doesn't have: a grade that means the same each time, what to fix first, and the checks that aren't about bugs. 21 against 19 is too close to call better.
+- **A third of the bugs still get past any one grader.** Nobody found an option that breaks when it's `undefined`, a callback called twice, or a text treated as a list. For code that matters, run it twice.
+- **What this doesn't show:** the brief was changed after seeing the first round on these same projects, so new ones may go a little worse. The agents were told not to look anything up, but a model may remember some later fixes; that would help all three columns alike.
+
+## One set of faults for each new rubric
+
+Also one fresh Sonnet agent each.
+
+| Rubric | Planted | Found | Grade | Minutes | Tokens |
+|---|---|:-:|:-:|:-:|:-:|
+| `security` | sessions that never end, a server that fetches any address, CI that runs strangers' code, … | 7 of 7 | F | 1 | 24k |
+| `ai-built` | email that is only pretended, a made-up option, a test of its own copy, … | 8 of 8 | F | 2 | 26k |
+| `launch` | no logs or health check, no way back, a path of one machine, … | 5 of 5 | F | 2 | 23k |
+| `change` | a sort that breaks on old data, sessions quietly made longer, … | 5 of 5 | F | 1 | 18k |
+| `learning` | an average of 60 that gets an F, sorting by hand, vague names, … | 8 of 8 | F | 1 | 6k |
+
+Two were found under a check the key didn't expect, and the key now accepts those. `adopt`, `takeover` and `quick` have no set of their own; their checks are mostly shared with the others.
+
+## Version 7
+
+Before the rubrics were split up. Each row is one fresh agent. Tokens leave out the roughly 64,000 that an agent here uses before it reads anything, here and above.
 
 | Project | Model | Known defects found | Grade | Minutes | Tokens |
 |---|---|:-:|:-:|:-:|:-:|
@@ -47,10 +81,10 @@ What they show:
 And what they don't:
 - The rubric changed between rounds, and the runs before a change aren't all repeated. Most of the rows above came before two changes: passes must show proof, and the biggest checks are worth 5 points instead of 3. The grades shown use the new points.
 - The change to passes came from a failure. Under the first wording, Haiku found 2 of 8 defects in `schedule` and gave it an A, because it passed checks it hadn't done.
-- The real defects came from version 6 reports, so a defect that both versions miss doesn't show up here.
+- The real defects came from version 6 reports, so a defect that both versions miss doesn't show up here. That's what the bugs fixed later are for.
 - One run per row is thin evidence. Treat a difference of a few points as noise.
 
-## Its own grade
+## Its own grade, version 7
 
 Four fresh graders took on this project the day it was written, each starting from the answers of the one before:
 

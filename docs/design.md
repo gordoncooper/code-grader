@@ -28,6 +28,8 @@ Where the picks come from:
 
 **A pass has to be shown.** In testing, a small model gave a library an A because it passed checks it hadn't done. Now a pass must say what was run or traced. Without that, not looking is the best way to a good grade.
 
+**Look first, then answer.** A checklist narrows what a grader looks at. Tested on bugs that maintainers fixed later, graders with the checklist found fewer than an agent that was just told to review the code. So the brief now sends them to break the code before they see the checks, and then to file what they found.
+
 **The tool quotes the code.** Graders cite `file:line`, and the report fetches the lines, hiding anything that looks like a secret. Nobody copies code out, so a quote can't be mistyped, and a line that doesn't exist is caught. For saved answers, it fetches the lines from the commit that was graded.
 
 **One plain script.** `site/grader.js` is a classic script with no dependencies. The browser, Node and GitHub Actions all already have what runs it. It's built from `src/` by joining the modules, and a test keeps it current.
@@ -36,7 +38,7 @@ Where the picks come from:
 
 **The project being graded isn't trusted.** Its text is never an instruction, and links aren't followed out of its folder. A project's own git settings can name programs for git to start, so the scanner never asks git for anything that would start one: it compares files itself instead of using `git diff`. Secrets it recognizes are masked wherever code is quoted, in reports, briefs and links.
 
-**Graders are tested against known bugs.** The old calibration asked whether graders agreed with scores that a model had proposed. That measures agreement, not truth. The answer keys in `evals/` are bugs we planted or confirmed, so a grade can be wrong and we can see it.
+**Graders are tested against known bugs.** The old calibration asked whether graders agreed with scores that a model had proposed. That measures agreement, not truth. The answer keys in `evals/` are bugs we planted, confirmed, or took from later fixes, so a grade can be wrong and we can see it.
 
 ## Limits
 - The scanner reads code with patterns, not a compiler. Compared with real parsers on 23,346 functions in 14 languages, it misses or makes up 0.3%, and none of the 548 long ones. A grader can overrule any fact by answering that check.

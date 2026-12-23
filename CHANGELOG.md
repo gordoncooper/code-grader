@@ -9,7 +9,7 @@ Rubrics that each answer one question, and that you can change and share with a 
 - **A new website.** It starts from your question, shows all rubrics side by side, and follows `.gitignore` when you open a folder.
 - **The scanner knows more:** whether anyone still works on a project, how many people do, whether there's a way to report a security hole, and where to look for the new checks.
 - **Function sizes are right in more code.** The function finder is now compared with real parsers in 14 languages. C#, Kotlin, Swift and Ruby had real mistakes: in C#, more than a quarter of the long functions were missed.
-- **Tested on bugs nobody had found yet:** three libraries as they were at the end of 2025, and the 30 bugs their maintainers have fixed since (`evals/`).
+- **Graders look for bugs before they answer questions.** Tested on three libraries as they were at the end of 2025: graders now find 21 of the 30 bugs that the maintainers have fixed since. With the first wording they found 13, fewer than a plain review with no rubric (`evals/`).
 
 To move from version 7: change `@v7` to `@v8`. In `code-grade.json`, `"stakes": "prototype"` is now `"rubric": "quick"`, and `"stakes": "critical"` is `"strict": true`. Saved answers still score, but some checks are new or have new points, so grade again.
 
