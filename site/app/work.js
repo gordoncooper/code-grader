@@ -23,6 +23,7 @@ const {
   scan,
   settingsIn,
   through,
+  whoAnswers,
   withRubric,
 } = codeGrader;
 
@@ -193,6 +194,17 @@ export class Work {
     return { marked: ids.size, wrong };
   }
 
+  /** Who answered a check: `code`, `both`, `hints` or `ai`, as whoAnswers has it, or `you`. Without an answer, who can. */
+  whoFor(check, { by, verdict }) {
+    const { who } = whoAnswers(check);
+    if (verdict === 'open') return who;
+    if (by === 'scan') return 'code';
+    if (this.answers.some((a) => a.id === check.id && a.byHand)) return 'you';
+    const { leads, hinted } = this.scanned;
+    const hadHints = !hinted || hinted.includes(check.id) || Object.hasOwn(leads, check.id);
+    return who === 'code' || (who === 'hints' && !hadHints) ? 'ai' : who; // a fact that somebody overruled, and hints that this project had none of
+  }
+
   /** The commit that the answers to a check are about, when it isn't the one that was read. */
   commitOf(id) {
     return this.answers.find((a) => a.id === id)?.from ?? '';
@@ -257,6 +269,7 @@ function isSheet(s) {
     texts(s.scanned.testCommands ?? []) &&
     texts(s.scanned.idle ?? []) &&
     texts(s.scanned.odd ?? []) &&
+    texts(s.scanned.hinted ?? []) &&
     Number.isFinite(s.scanned.size?.lines) &&
     Number.isFinite(s.scanned.size.testLines) &&
     fits(s.scanned.fits) &&

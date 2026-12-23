@@ -55,6 +55,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node --test tests/browser.mjs
       - run: node tests/live.mjs # the same page, with the real GitHub
+      - run: node tests/live-lookup.mjs # the real lists of known security holes
 
   own-grade:
     name: its own grade

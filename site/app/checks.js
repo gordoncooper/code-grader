@@ -4,6 +4,8 @@ import { icon } from './icons.js';
 import { chosenBox, purposeBox } from './purpose.js';
 import { gist } from './results.js';
 import { letterTile } from './scale.js';
+import { codeDoes } from './table.js';
+import { whoBar, whoMark } from './who.js';
 import { AREA_ASKS, VERDICT, asButtons, count } from './words.js';
 
 const { DECIDES, HARM, PART, harmOf, hideSecrets, isGentle, isJudgment, letterFor, parsePlace } = codeGrader;
@@ -23,7 +25,8 @@ export function checksView(work, act) {
   const bar = h('div', { class: 'toolbar' });
   const rail = h('nav', { class: 'rail', 'aria-label': 'Areas' });
   const list = h('div', { class: 'list' });
-  const el = h('section', { class: 'checks', 'aria-label': 'Checks' }, h('h2', {}, 'All checks'), bar, h('div', { class: 'columns' }, rail, list));
+  const shares = h('div', { class: 'shares' });
+  const el = h('section', { class: 'checks', 'aria-label': 'Checks' }, h('h2', {}, 'All checks'), shares, bar, h('div', { class: 'columns' }, rail, list));
 
   const rowOf = (id) => document.getElementById(`check-${id}`);
   const inOrder = (g) => {
@@ -60,6 +63,7 @@ export function checksView(work, act) {
       unfolded.clear();
       draw();
     };
+    shares.replaceChildren(...sharesView(work, rows));
     bar.replaceChildren(...toolbarView(g, rows, { shown, show, next }));
     rail.replaceChildren(...g.areas.map((area) => areaLink(area, rows)).filter(Boolean));
   }
@@ -92,6 +96,14 @@ export function checksView(work, act) {
     }
   }
   return { el, draw, refresh, focus, goTo };
+}
+
+/** Who answered so far: how much was code's work, and how much took reading. */
+function sharesView(work, rows) {
+  const counts = { code: 0, both: 0, hints: 0, ai: 0, you: 0 };
+  const answered = rows.filter((r) => !isOpen(r.result));
+  for (const { check, result } of answered) counts[work.whoFor(check, result)] += 1;
+  return answered.length ? [h('p', {}, 'Who answered them:'), ...whoBar(counts)] : [];
 }
 
 // ---- around the list -----------------------------------------------------------------------------------------------
@@ -159,6 +171,7 @@ function rowView(work, { check, result }, { unfolded, act, next }) {
                 'Judgment',
               )
             : null,
+          whoMark(work.whoFor(check, result)),
         ),
         h('span', { class: 'word' }, word),
         isTrouble(result) ? h('span', { class: 'gist' }, ...gist(result)) : null,
@@ -235,6 +248,7 @@ function helpView(work, check) {
       'dl',
       {},
       look ? [h('dt', {}, 'How to check'), h('dd', {}, asButtons(look))] : null,
+      check.own ? null : [h('dt', {}, 'What code does'), h('dd', {}, codeDoes(check))],
       h('dt', {}, 'It fails if'),
       h('dd', {}, asButtons(fail)),
       na

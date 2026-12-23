@@ -65,6 +65,21 @@ A line in the answers looks like this, and the report shows the code it cites. `
 errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
 ```
 
+### Who does the work
+
+Every check on [the website](https://gordoncooper.github.io/code-grader/#compare) has a mark that says who answers it. Reading code well takes an AI or a person, and code does what it can before that:
+
+| Who | Checks | What that means |
+|---|---|---|
+| Code | 9 | The scanner answers it: test amount, function size, CI, license |
+| Code and AI | 5 | Code settles the clear cases or drafts the answer: running the tests, known holes in dependencies, copied code |
+| AI with hints | 36 | Code points at lines that may matter, such as SQL built from pieces |
+| AI | 42 | It takes reading: does it give the right result, are the names good |
+
+A graded sheet shows it for that project: how many answers came from code, and how many from the AI.
+
+No linter is built in, because every language needs its own. The `run` command uses the one your project has, or else the one that comes with its language, such as `go vet`.
+
 ### If something is on purpose
 
 Not every finding is a mistake. On the website, tick **This is on purpose** under it and say why. It then counts neither for nor against the code. The report lists it with your reason, and always shows both grades: "B (87), or C (78) with the 2 things set aside on purpose".
@@ -120,6 +135,7 @@ To keep a rubric with a project, save it there as `code-grade.json`:
 |---|---|
 | `$G scan .` | Prints the brief: what to read, what to answer, what's settled |
 | `$G scan . --rubric security` | The same for another question. It also takes a shared link or a `.json` file. |
+| `$G run .` | Runs the project's tests and its linter, looks its dependencies up in [a public list of known security holes](https://osv.dev), and drafts the answers that follow. It installs nothing. It sends the names and versions of your public packages to osv.dev, or to npm's and Python's registries where that can't be reached; `--offline` leaves that out. |
 | `$G score answers.txt` | Turns answers into a report. `--save` keeps them as `code-grade.txt`, and `--page grade.html` writes a page that opens the filled-in sheet on the site. |
 | `$G tests "npm test"` | Tests the tests with small mistakes; `--in src/cart.js` picks the place, `--minutes 5` sets the time, `--after 12` tries others than the first 12, `--env NAME` passes on a setting |
 | `$G scan . --leads outside-calls` | Lists every place the scanner would look at for one check; the brief shows only the first few |
@@ -141,8 +157,9 @@ So a good grade isn't proof that there are no bugs. The details, and what they d
 
 ```
 src/      the source: checks.mjs (every check), rubrics.mjs (which rubric asks what), scan.mjs and what it uses
-          (files, code, ci, facts, leads, shape, reach, drift, secrets, suggest), score, render, link,
-          project (files, history and changes, through git), the tests command (mistakes, swapper, trial), cli
+          (files, code, ci, facts, leads, shape, reach, drift, secrets, suggest), score, who, render, link,
+          project (files, history and changes, through git), the run command (run, deps, holes),
+          the tests command (mistakes, swapper, trial), cli
 site/     the website, and the files built from src/: grader.js, grade.md, rubrics.json, rubrics/
 evals/    answer keys that test graders
 tests/    tests

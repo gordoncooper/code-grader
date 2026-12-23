@@ -33,6 +33,15 @@ export const VERDICT = {
   open: { word: 'Not answered' },
 };
 
+/** Who answers a check, from code alone to a reader alone. */
+export const WHO = {
+  code: { word: 'Code', means: 'Code answers this by itself.' },
+  both: { word: 'Code + AI', means: 'Code settles a part of this or drafts the answer, and an AI does the rest.' },
+  hints: { word: 'AI + hints', means: 'An AI answers this. Code only points at lines that may matter.' },
+  ai: { word: 'AI', means: 'An AI has to read the code for this.' },
+  you: { word: 'You', means: 'You answered this by hand.' },
+};
+
 /** An id as words, for a check somebody wrote themselves. */
 export const nameOf = (check) => check.name ?? check.id.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 

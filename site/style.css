@@ -662,6 +662,7 @@ select {
 
 .choices input,
 .tabs input,
+.filter input,
 .toolbar input,
 .pick input {
   position: absolute;
@@ -1464,18 +1465,21 @@ summary::-webkit-details-marker {
   font-size: 1.3rem;
 }
 
-.toolbar fieldset {
+.toolbar fieldset,
+.filter {
   display: flex;
   min-width: 0;
 }
 
-.toolbar label {
+.toolbar label,
+.filter label {
   position: relative;
   border-radius: var(--round);
   cursor: pointer;
 }
 
-.toolbar label span {
+.toolbar label span,
+.filter label span {
   display: block;
   padding: 7px 13px;
   border-radius: var(--round);
@@ -1485,25 +1489,30 @@ summary::-webkit-details-marker {
   color: var(--soft);
 }
 
-.toolbar label b {
+.toolbar label b,
+.filter label b {
   color: var(--soft);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
-.toolbar label:hover span {
+.toolbar label:hover span,
+.filter label:hover span {
   color: var(--ink);
 }
 
 .toolbar :checked + span,
-.toolbar label:hover :checked + span {
+.toolbar label:hover :checked + span,
+.filter :checked + span,
+.filter label:hover :checked + span {
   border-color: var(--line);
   background: var(--card);
   box-shadow: var(--raised);
   color: var(--ink);
 }
 
-.toolbar :checked + span b {
+.toolbar :checked + span b,
+.filter :checked + span b {
   color: inherit;
 }
 
@@ -1961,6 +1970,141 @@ details[open] > summary > .gist {
   font-size: 0.93rem;
 }
 
+/* who does the work: a dot that is full, half or a quarter full for code, and empty for an AI */
+
+.who {
+  --share: 0%;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--soft);
+  font-size: 0.86rem;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.who::before {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--good);
+  border-radius: 50%;
+  background: conic-gradient(var(--good) var(--share), transparent 0);
+  content: '';
+}
+
+.who.code {
+  --share: 100%;
+}
+
+.who.both {
+  --share: 50%;
+}
+
+.who.hints {
+  --share: 25%;
+}
+
+.who.you::before {
+  border-style: dashed;
+}
+
+.q .who {
+  margin-left: 12px;
+}
+
+.whobar {
+  display: flex;
+  gap: 3px;
+  height: 12px;
+  margin-top: 14px;
+}
+
+.whobar i {
+  --fade: 0%;
+
+  flex: 1 1 0;
+  min-width: 4px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--good), var(--ground) var(--fade));
+}
+
+.whobar i:first-child {
+  border-radius: 6px 3px 3px 6px;
+}
+
+.whobar i:last-child {
+  border-radius: 3px 6px 6px 3px;
+}
+
+.whobar .both {
+  --fade: 35%;
+}
+
+.whobar .hints {
+  --fade: 62%;
+}
+
+.whobar .ai,
+.whobar .you {
+  --fade: 82%;
+}
+
+.wholist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 26px;
+  margin-top: 10px;
+}
+
+.wholist li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.library > p,
+.library .wholist li > span:last-child,
+.shares p {
+  color: var(--soft);
+}
+
+.library .wholist {
+  display: grid;
+  gap: 4px;
+}
+
+.library .wholist li {
+  display: grid;
+  grid-template-columns: 2ch 7.2rem minmax(0, 1fr);
+}
+
+.library .wholist b {
+  text-align: end;
+}
+
+.library > h2 {
+  margin-top: 52px;
+}
+
+.library > p:first-of-type {
+  margin-top: 6px;
+}
+
+.library .filter {
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+
+.shares {
+  margin-top: 10px;
+}
+
+.shares .whobar {
+  margin-top: 8px;
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -2020,8 +2164,29 @@ details[open] > summary > .gist {
 }
 
 .scroll tbody th {
-  min-width: 280px;
+  min-width: 300px;
+  padding: 0;
+}
+
+.scroll summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   padding: 9px 18px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.scroll summary::-webkit-details-marker {
+  display: none;
+}
+
+.scroll details p {
+  max-width: 62ch;
+  padding: 0 18px 10px;
+  color: var(--soft);
+  font-size: 0.95rem;
 }
 
 .scroll td {
@@ -2063,7 +2228,7 @@ details[open] > summary > .gist {
 }
 
 .scroll .area-row th {
-  padding-top: 24px;
+  padding: 24px 18px 9px;
   font-size: 1.1rem;
   font-weight: 680;
   font-stretch: 105%;

@@ -190,6 +190,7 @@ export function brief(
     change = null,
     isChosen = false,
     scoreCommand = `${COMMAND} score answers.txt`,
+    runCommand = `${COMMAND} run .`,
     testsCommand = `${COMMAND} tests "COMMAND"`,
     leadsCommand = `${COMMAND} scan . --leads ID`,
   } = {},
@@ -241,7 +242,7 @@ ${change ? 'Read the diff first, then only what you need around it.' : readingLi
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
 
 ## 2. Run
-Run the tests once${commandsIn(scanned)}, and the README's first steps. Work in a copy, and keep your own tokens and keys out of what you run: \`env -i HOME="$HOME" PATH="$PATH" COMMAND\` does that. If something fails for want of a setting, add that one back, unless it's a key.${canTryTests ? `\n\nDo the tests notice a mistake? In the copy, run \`${testsCommand}\` with the quickest command that runs the tests and nothing else: a check that a build is up to date, or a linter, fails on any change. It puts up to 12 small mistakes into the code, one at a time, and says which got past. That takes 12 test runs, without your keys; \`--minutes N\` stops it sooner. In a big project, take one core part at a time: only the tests for that part, and \`--in\` with its folder or file. Add up what the runs say: 9 of 12 and 5 of 12 make 14 of 24.` : ''}${hunt.length ? `\n\n${hunt.join('\n\n')}` : ' When a check hangs on a doubt, settle it with a five-line script.'}
+Work in a copy, with the project's packages installed. There, \`${runCommand}\` runs the tests${commandsIn(scanned)} and a linter, looks the dependencies up in a list of known security holes, and drafts the answers that follow from that. The project's code sees none of your keys that way. For what you run yourself, leave them out too: \`env -i HOME="$HOME" PATH="$PATH" COMMAND\`, and add a setting back if something fails for want of it, unless it's a key. Then try the README's first steps.${canTryTests ? `\n\nDo the tests notice a mistake? In the copy, run \`${testsCommand}\` with the quickest command that runs the tests and nothing else: a check that a build is up to date, or a linter, fails on any change. It puts up to 12 small mistakes into the code, one at a time, and says which got past. That takes 12 test runs, without your keys; \`--minutes N\` stops it sooner. In a big project, take one core part at a time: only the tests for that part, and \`--in\` with its folder or file. Add up what the runs say: 9 of 12 and 5 of 12 make 14 of 24.` : ''}${hunt.length ? `\n\n${hunt.join('\n\n')}` : ' When a check hangs on a doubt, settle it with a five-line script.'}
 
 ## 3. Answer
 ${hunt.length ? 'First put each problem on your list under the check it fits, then answer the checks that are left. ' : ''}One line per problem: \`id answer${gentle ? '' : ' harm'} file:line | what's wrong | how to fix it\`. One line for a check with none: \`id pass file | what you did and saw\`. Save it as a text file, outside the project if you can:
@@ -345,6 +346,11 @@ function chosenPart({ chosen, idleChoices }) {
   return lines.length || idle.length ? `\n## On purpose\n${intro}${[...lines, ...idle].join('\n')}\n\n` : '';
 }
 
+const byCode = ({ results }) => {
+  const settled = results.filter((r) => r.by === 'scan').length;
+  return settled ? `${settled} of ${results.length} checks answered by code · ` : '';
+};
+
 /** The report, as Markdown. `codeAt(place, check)` returns the cited lines, so nobody has to copy them out. */
 export function report(g, { codeAt = () => '' } = {}) {
   const byId = new Map(g.results.map((r) => [r.id, r]));
@@ -387,7 +393,7 @@ ${g.areas.map((a) => `| ${a.name} | ${bar(a.score)} |`).join('\n')}
 
 ${(RUBRICS[g.rubric].praiseFirst ? [heldUp, toFix] : [toFix, heldUp]).join('\n\n')}
 ${small.length ? `\n## Small things\nTrue, but they cost no points.\n\n${small.join('\n')}\n` : ''}
-${chosenPart(g)}${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · [how grades work](${SITE}${pageOf(g.rubric)})*
+${chosenPart(g)}${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · ${byCode(g)} [how grades work](${SITE}${pageOf(g.rubric)})*
 `;
 }
 

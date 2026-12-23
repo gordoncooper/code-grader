@@ -82,14 +82,15 @@ test('the commands it advises work in a copy of the project, and with a space in
   writeFileSync(join(home, 'grader.js'), PACKED);
   const advice = (cwd, script, dir) => {
     const { stdout } = spawnSync(process.execPath, [script, 'scan', dir], { cwd, encoding: 'utf8' });
-    return ['tests', 'score'].map((c) => new RegExp(`\`node (\\S.*?) ${c} ([^\`]+)\``).exec(stdout)?.slice(1));
+    return ['tests', 'score', 'run'].map((c) => new RegExp(`\`node ([^\`]+?) ${c} ([^\`]+)\``).exec(stdout)?.slice(1));
   };
   const full = process.platform === 'win32' ? /^"[A-Z]:.*the grader .*grader\.js"$/ : /^'\/.*the grader .*grader\.js'$/;
   for (const [cwd, script, dir] of [
     [p.folder, join(home, 'grader.js'), '.'],
     [home, 'grader.js', p.folder],
   ]) {
-    const [[grader, rest], [, score]] = advice(cwd, script, dir);
+    const [[grader, rest], [, score], [, run]] = advice(cwd, script, dir);
+    assert.equal(run, '.');
     assert.match(grader, full);
     assert.equal(rest, '"COMMAND"', 'it tests the copy, not the project that the copy was made from');
     assert.equal(score.replace(/["']/g, ''), dir === '.' ? 'answers.txt' : `answers.txt ${dir}`); // quoted when the folder's name needs it

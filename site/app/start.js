@@ -5,7 +5,7 @@ import { repoIn } from './load.js';
 import { letterTile, scaleView, wordsOf } from './scale.js';
 import { RUBRIC, count, nameOf } from './words.js';
 
-const { KINDS, RUBRICS, SITE, checksFor, pageOf, questionOf, rubricCode, rubricName } = codeGrader;
+const { KINDS, RUBRICS, SITE, checksFor, pageOf, questionOf, rubricCode, rubricName, workShares } = codeGrader;
 
 /** What to paste into a coding agent. */
 export function agentPrompt(custom) {
@@ -37,7 +37,7 @@ function questions(chosen, onpick) {
 function aboutQuestion(custom) {
   const all = checksFor({ kinds: Object.keys(KINDS), custom });
   const always = all.filter((c) => !c.kinds);
-  const scanned = always.filter((c) => c.by === 'scan').length;
+  const scanned = workShares(always).code;
   const amount = `${count(always.length, 'check')}${all.length > always.length ? ', and a few more for some kinds of project' : ''}.${scanned ? ` This page answers ${scanned} of them by itself.` : ''}`;
   return [`${RUBRICS[rubricName(custom)].about} `, h('span', {}, `${amount} `, h('a', { href: `#r=${rubricCode(custom)}` }, 'See or change the checks'))];
 }
