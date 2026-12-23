@@ -74,10 +74,10 @@ test('style, size, copies and license are settled from the files', () => {
 test('upkeep is read from the history, bots left out', () => {
   const now = Date.parse('2026-12-01');
   const facts = (...commits) => {
-    const history = commits.flatMap(([author, daysAgo, n = 1]) =>
+    const list = commits.flatMap(([author, daysAgo, n = 1]) =>
       Array.from({ length: n }, () => ({ author, date: new Date(now - daysAgo * 86_400_000).toISOString() })),
     );
-    const { alive, shared } = scan([{ path: 'a.py', text: 'x = 1' }], { history, now }).facts;
+    const { alive, shared } = scan([{ path: 'a.py', text: 'x = 1' }], { commits: list, now }).facts;
     return [alive?.verdict, shared?.verdict];
   };
   assert.deepEqual(facts(['Ana', 10, 6], ['Bo', 20, 4]), ['pass', 'pass']);

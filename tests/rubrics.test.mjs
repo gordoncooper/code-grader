@@ -32,10 +32,10 @@ test('every rubric asks one question, picks real checks, and stays small enough 
     }
     for (const kind of Object.keys(KINDS)) {
       const asked = checksFor({ kinds: [kind], custom: { rubric: name } }).filter((c) => c.by !== 'scan').length;
-      assert.ok(asked >= 9 && asked <= 28, `${name} asks ${asked} questions of a ${kind}`);
+      assert.ok(asked >= 9 && asked <= 30, `${name} asks ${asked} questions of a ${kind}`);
     }
     const words = handbook(name).split(/\s+/).length;
-    assert.ok(words < 2700, `${name} takes ${words} words`);
+    assert.ok(words < 2800, `${name} takes ${words} words`);
   }
   assert.deepEqual(
     ids(CHECKS).filter((id) => !used.has(id)),

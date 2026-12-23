@@ -5,7 +5,7 @@ import { AREAS, CHECKS, KINDS } from './src/checks.mjs';
 import { RUBRICS, VERSION, picksOf } from './src/rubrics.mjs';
 import { handbook, pageOf } from './src/render.mjs';
 
-const MODULES = ['checks', 'rubrics', 'code', 'secrets', 'scan', 'score', 'render', 'cli'];
+const MODULES = ['checks', 'rubrics', 'code', 'secrets', 'shape', 'drift', 'suggest', 'scan', 'score', 'render', 'cli'];
 const API = [
   'VERSION',
   'AREAS',
@@ -39,6 +39,7 @@ const API = [
   'brief',
   'report',
   'afterBlockers',
+  'partSays',
   'settingsIn',
   'hideSecrets',
   'handbook',

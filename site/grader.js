@@ -451,12 +451,6 @@ const usable = [
     look: "Work out what the code does for each documented example, option and stated result. Don't skim: one wrong result hides among many right ones.",
   },
   {
-    id: 'dev-setup',
-    ask: 'Can a contributor, human or agent, set up and test it with documented commands?',
-    fail: "The commands aren't written down, or one of them fails.",
-    look: 'Run them in a fresh environment on a current version of the language.',
-  },
-  {
     id: 'light',
     ask: 'Is it light to carry?',
     fail: 'It brings many packages for a small job, or runs scripts when it is installed.',
@@ -488,6 +482,12 @@ const usable = [
 ];
 
 const kept = [
+  {
+    id: 'dev-setup',
+    ask: 'Can a contributor, human or agent, set up and test it with documented commands?',
+    fail: "The commands aren't written down, or one of them fails.",
+    look: 'Run them in a fresh environment on a current version of the language.',
+  },
   {
     id: 'deployable',
     kinds: ['service', 'web'],
@@ -588,15 +588,19 @@ const WORDS = { A: 'Yes', B: 'Mostly', C: 'Partly', D: 'Barely', F: 'No' };
 const RUBRICS = {
   overall: {
     asks: 'Is this good code?',
-    about: 'A bit of everything. Start here if you only want one grade.',
+    about: 'Whether it works, and whether it is easy to work on. Start here if you only want one grade.',
+    parts: [
+      { asks: 'Does it work?', areas: ['works', 'secure', 'robust', 'usable'] },
+      { asks: 'Is it easy to work on?', areas: ['tested', 'clear', 'kept'] },
+    ],
     checks: `
       runs 5!  main-paths 5  edge-cases 2  data-safe 5!  races 2  data-access 2  honest-eval 5
       secrets 5!  injection 5!  access 5!  sign-in 2  safe-defaults 2  limits 2  deps-safe 2
       errors-surface 5  bad-input 2  outside-calls 2  recovers 2  api-errors 2  ui-states 2  good-guest 1  exit-codes 2  data-checked 2
       has-tests 5  tests-bite 5  tests-failures 2
-      readable 2  boundaries 5  small-units 2  one-home 2  honest-types 1  small-surface 2  one-style 1
-      quickstart 5  docs-true 2  dev-setup 2  keyboard 2  page-weight 1  help 1  pipes 1
-      settings 1  ci 2  locked-deps 2  deployable 2  versioning 2  reproducible 2  license 1`,
+      readable 5  boundaries 5  easy-to-change 5  small-units 2  one-home 2  no-dead-weight 2  honest-types 1  small-surface 2  one-style 1
+      quickstart 5  docs-true 2  keyboard 2  page-weight 1  help 1  pipes 1
+      dev-setup 2  settings 1  ci 2  locked-deps 2  deployable 2  versioning 2  reproducible 2  license 1`,
   },
   quick: {
     asks: 'Is it basically sound?',
@@ -671,6 +675,9 @@ const RUBRICS = {
       tested-change 5  readable 2  one-thing 2  fits-in 2  no-dead-weight 2  docs-true 2`,
   },
 };
+
+/** The questions that a rubric's own question is made of. Most have only the one. */
+const partsOf = (custom) => RUBRICS[rubricName(custom)].parts ?? [{ asks: questionOf(custom), areas: Object.keys(AREAS) }];
 
 const BANK = new Map(CHECKS.map((c) => [c.id, c]));
 
@@ -1002,7 +1009,9 @@ const NOT_FUNCTIONS = new Set(
 
 const AFTER_ARGUMENTS = { Go: 'map', PHP: 'use' }; // `func(a int) map[string]int {`, `function ($a) use ($b) {`
 /** The keyword, then what may stand before the name (`*`, or Go's receiver), then the name if there is one. */
-const functionWord = (lang) => new RegExp(`(?<![.\\w])(${lang.keyword})\\b\\s*\\*?\\s*(?:\\([^)]*\\)\\s*)?([\\w$]+(?=\\s*[(<[]))?`, 'g');
+const RECEIVER = '(?:<[^>]*>\\s*)?(?:[\\w.<>?*, ]+\\.)?'; // Kotlin: `fun <T> List<T>.second(`
+const functionWord = (lang) =>
+  new RegExp(`(?<![.\\w])(${lang.keyword})\\b\\s*\\*?\\s*(?:\\([^)]*\\)\\s*)?${lang.name === 'Kotlin' ? RECEIVER : ''}([\\w$]+(?=\\s*[(<[]))?`, 'g');
 
 /** Lines that can still belong to a header after its arguments: a return type, a constraint, `throws`. */
 const HEADER_GOES_ON = /^(where|throws|rethrows|async|->|:|=|_|\[|[)>,|&])/;
@@ -1299,25 +1308,742 @@ function hideSecrets(text, { path = '', strict = false } = {}) {
   return strict ? out.replace(/(["'`])[^"'`\n]+\1/g, '$1…$1').replace(/([:=]\s*)\S.*$/gm, '$1…') : out;
 }
 
+// ---------- src/shape.mjs ----------
+// How the code is put together: what uses what, what nothing uses, what is nearly the same twice, what is never tested, and
+// what always changes together. Every rule here rests on names, imports, indents or history, not on one language's or one
+// framework's way of doing things. Nothing here is a verdict: each find is a place for a grader to look.
+
+/** A place to look at: for which check, where, what it might mean, and what stands there. A line of 0 means the whole file. */
+const lead = (check, path, n, means, line = '') => ({ check, path, n, means, line });
+const baseName = (path) => path.split('/').pop();
+const folderOf = (path) => path.split('/').slice(0, -1).join('/');
+const stemOf = (path) => baseName(path).replace(/(\.(blade|html|module|d))?\.\w+$/, ''); // `print.blade.php` is a view called print
+/** So that account_service, AccountService and account.service are one name. */
+const plain = (word) => word.toLowerCase().replace(/[_.$-]/g, '');
+const lineAt = (text, index) => text.slice(0, index).split('\n').length;
+const lineOf = (text, n) => text.split('\n')[n - 1] ?? '';
+
+/** Every word in a text, made plain, both with the dots in names (`user.service`) and without (`pkg.module`). */
+function plainWords(text) {
+  const raw = new Set(text.match(/[\w$][\w$.-]*/g));
+  for (const word of [...raw]) if (word.includes('.')) word.split('.').forEach((part) => raw.add(part));
+  return new Set([...raw].map(plain));
+}
+
+/** How often each word occurs in the project, comments left out. */
+function wordCounts(files, code) {
+  const counts = new Map();
+  const read = new Map(code.map((f) => [f.path, f.code]));
+  for (const f of files) for (const word of (read.get(f.path) ?? f.text ?? '').match(/[A-Za-z_$][\w$]*/g) ?? []) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return counts;
+}
+
+// ---- what imports what ---------------------------------------------------------------------------------------------
+
+const JS = ['JavaScript', 'TypeScript', 'Vue', 'Svelte'];
+const BY_FOLDER = ['Java', 'Kotlin', 'Scala', 'PHP', 'C#']; // files in a folder see each other without imports, so only folders can be compared
+const JS_IMPORT =
+  /^[^\S\n]*(?:import|export)\b(?!\s+type\b)(?:[^'"`;]*?\bfrom\s*|\s*)['"]([^'"\n]+)['"]|^(?:const|let|var)\b[^;\n]*\brequire\(\s*['"]([^'"\n]+)['"]\s*\)/gm;
+const PYTHON_IMPORT = /^from\s+(\.*)([\w.]*)\s+import\s+(\([^)]*\)|[^\n]*)|^import\s+([\w.]+)/gm;
+const NAMED_IMPORT = /^\s*(?:import|use|using)\s+(?:static\s+)?([\w.\\]+)/gm;
+const INCLUDE = /^\s*#\s*include\s+"([^"\n]+)"/gm;
+const RELATIVE_IMPORT = { Ruby: /^\s*require_relative\s*\(?\s*['"]([^'"\n]+)['"]/gm, Dart: /^\s*(?:import|export|part)\s+'(?!dart:|package:)([^'\n]+)'/gm };
+
+/** `a/b/../c` as `a/c`; null when it leads out of the project. */
+function tidy(path) {
+  const out = [];
+  for (const part of path.split('/')) {
+    if (part === '..' && !out.length) return null;
+    if (part === '..') out.pop();
+    else if (part && part !== '.') out.push(part);
+  }
+  return out.join('/');
+}
+
+/** Finds the project's own file that an import means. */
+class Finder {
+  constructor(paths) {
+    this.paths = new Set(paths);
+  }
+
+  first(names) {
+    return names.find((name) => this.paths.has(name)) ?? null;
+  }
+
+  js(from, name) {
+    if (!/^[.~#]|^@\/|^src\//.test(name)) return null;
+    const base = name.startsWith('.') ? tidy(`${folderOf(from)}/${name}`) : '';
+    if (base === null) return null;
+    const endings = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.vue', '.svelte', '/index.ts', '/index.tsx', '/index.js', '/index.mjs'];
+    const tries = (b) => endings.flatMap((e) => [b + e, b.replace(/\.[mc]?jsx?$/, '') + e]);
+    if (base) return this.first(tries(base));
+    const rest = name.replace(/^([~#@]\/|[~#])/, '');
+    return this.first([...tries(rest), ...tries(`src/${rest}`), ...tries(`app/${rest}`)]);
+  }
+
+  python(from, dots, module, names) {
+    const parts = module.split('.').filter(Boolean).join('/');
+    const folder = folderOf(from).split('/').filter(Boolean);
+    const above = (n) => folder.slice(0, folder.length - n).join('/');
+    const above_ = folder.map((_, i) => folder.slice(0, i + 1).join('/')).filter((f) => !this.paths.has(`${f}/__init__.py`)); // Python doesn't look inside a package for its neighbours
+    const roots = dots ? [above(dots.length - 1)] : [...above_.reverse(), '', 'src', 'lib'];
+    for (const root of roots) {
+      const at = [root, parts].filter(Boolean).join('/');
+      const found = names.map((name) => this.first([`${at}/${name}.py`, `${at}/${name}/__init__.py`].map((p) => p.replace(/^\//, ''))));
+      const module = this.first([`${at}.py`, `${at}/__init__.py`]);
+      const targets = [...new Set(found.map((f) => f ?? module))].filter(Boolean);
+      if (targets.length) return targets;
+      if (module && !names.length) return [module];
+    }
+    return [];
+  }
+
+  relative(from, name, ending) {
+    return this.first([tidy(`${folderOf(from)}/${name}`), tidy(`${folderOf(from)}/${name}${ending}`)]);
+  }
+
+  /** C and C++ look in several folders, so a unique file with that ending will do. */
+  include(from, name) {
+    const near = this.relative(from, name, '');
+    if (near) return near;
+    const same = [...this.paths].filter((p) => p.endsWith(`/${name}`));
+    return same.length === 1 ? same[0] : null;
+  }
+}
+
+/** The files that `f` imports: [{ to, index }], where `index` is where in the code it says so. */
+function importsOf(f, finder) {
+  const all = (pattern, resolve) =>
+    [...f.code.matchAll(pattern)].flatMap((m) =>
+      [resolve(m)]
+        .flat()
+        .filter((to) => to && to !== f.path)
+        .map((to) => ({ to, index: m.index + m[0].search(/\S/) })),
+    );
+  const name = f.lang.name;
+  if (JS.includes(name)) return all(JS_IMPORT, (m) => finder.js(f.path, m[1] ?? m[2]));
+  if (name === 'Python')
+    return all(PYTHON_IMPORT, ([, dots, module, names, whole]) =>
+      whole ? finder.python(f.path, '', whole, []) : finder.python(f.path, dots, module, (names.match(/\b\w+\b(?!\s*(,|$|\))\s*as)/g) ?? []).slice(0, 30)),
+    );
+  if (name === 'C' || name === 'C++') return all(INCLUDE, (m) => finder.include(f.path, m[1]));
+  if (RELATIVE_IMPORT[name]) return all(RELATIVE_IMPORT[name], (m) => finder.relative(f.path, m[1], name === 'Ruby' ? '.rb' : ''));
+  return [];
+}
+
+/** Links between folders, for languages where a folder is a package: a name that is imported ends like the folder's path. */
+function folderLinks(source) {
+  const files = source.filter((f) => BY_FOLDER.includes(f.lang.name));
+  const folders = [...new Set(files.map((f) => folderOf(f.path)))].filter((folder) => folder.includes('/'));
+  const spelled = folders.map((folder) => ({ folder, name: folder.split('/').slice(-2).map(plain).join('/') }));
+  return files.flatMap((f) =>
+    [...f.code.matchAll(NAMED_IMPORT)].flatMap((m) => {
+      const parts = m[1].split(/[.\\]/).map(plain);
+      const names = [parts, parts.slice(0, -1)].map((p) => p.slice(-2).join('/'));
+      const to = spelled.filter((s) => names.includes(s.name));
+      return to.length === 1 && to[0].folder !== folderOf(f.path)
+        ? [{ from: folderOf(f.path), to: to[0].folder, path: f.path, index: m.index + m[0].search(/\S/) }]
+        : [];
+    }),
+  );
+}
+
+/** The shortest way from `start` along its links back to itself: [start, …], or null. Places in `done` are passed over. */
+function wayBack(next, start, done) {
+  const cameFrom = new Map([[start, null]]);
+  for (const at of cameFrom.keys()) {
+    if (next.get(at)?.has(start)) {
+      const circle = [];
+      for (let step = at; step !== null; step = cameFrom.get(step)) circle.unshift(step);
+      return circle;
+    }
+    for (const to of next.get(at) ?? []) if (!cameFrom.has(to) && !done.has(to)) cameFrom.set(to, at); // a Map goes on to what is added
+  }
+  return null;
+}
+
+/** Circles in the links, shortest first, with each place in one of them at most: [[a, b, …], …], where the last leads to the first. */
+function circles(links) {
+  const next = new Map();
+  for (const { from, to } of links) next.set(from, (next.get(from) ?? new Set()).add(to));
+  for (let size = Infinity; next.size < size; ) {
+    size = next.size; // what leads nowhere can't be in a circle, and then neither can what leads only there
+    for (const [from, to] of next) {
+      for (const place of to) if (!next.has(place)) to.delete(place);
+      if (!to.size) next.delete(from);
+    }
+  }
+  const done = new Set();
+  const found = [];
+  for (const start of next.keys()) {
+    const circle = done.has(start) ? null : wayBack(next, start, done);
+    if (!circle) continue;
+    circle.forEach((place) => done.add(place));
+    found.push(circle);
+  }
+  return found.sort((a, b) => a.length - b.length);
+}
+
+function importCircles(source, paths) {
+  const finder = new Finder(paths);
+  const byPath = new Map(source.map((f) => [f.path, f]));
+  const unitOf = (path) => (/^(C|C\+\+)$/.test(languageOf(path).name) ? path.replace(/\.\w+$/, '') : path); // a header and its code are one
+  const links = source.flatMap((f) =>
+    importsOf(f, finder)
+      .map(({ to, index }) => ({ from: unitOf(f.path), to: unitOf(to), path: f.path, index }))
+      .filter((l) => l.from !== l.to),
+  );
+  const inside = (a, b) => a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  const between = folderLinks(source).filter((l) => !inside(l.from, l.to)); // a package and its own subpackage are often one thing
+  const say = (kind, all) => (circle) => {
+    const link = all.find((l) => l.from === circle[0] && l.to === (circle[1] ?? circle[0]));
+    const { path, index } = link;
+    const n = lineAt(byPath.get(path).code, index);
+    const names = [...circle, circle[0]].map((p) => (circle.length > 3 ? baseName(p) : p)).join(' → ');
+    return lead('boundaries', path, n, `${kind} that import each other: ${names}`, lineOf(byPath.get(path).text, n));
+  };
+  const isFront = (circle) => circle.some((p) => /(^|\/)(__init__|index)\.\w+$/.test(p)); // a package's front door and its own rooms: common, so shown last
+  const files = circles(links)
+    .filter((c) => c.length > 1)
+    .sort((a, b) => isFront(a) - isFront(b));
+  return [
+    ...files.map(say('files', links)),
+    ...circles(between)
+      .filter((c) => c.length === 2)
+      .map(say('folders', between)),
+  ];
+}
+
+// ---- what nothing uses, and what no test touches -------------------------------------------------------------------
+
+const STARTS_BY_ITSELF =
+  /(^|\/)(index|main|app|application|server|cli|__init__|__main__|program|startup|manage|wsgi|asgi|gulpfile|mod|lib|package|doc|version|types?)\.\w+$|(^|\/)(bin|cmd|scripts?|tools?|pages?|app|routes?|commands?|plugins?|tasks|jobs|hooks|public|static|assets|templates?|views|config|initializers|management|middleware|generators?|stories)\/|\.d\.ts$|[[+(@]|\.(stories|config)\.\w+$/i;
+const RUNS_ALONE =
+  /^#!|__name__\s*==|\bstatic\s+(async\s+)?\w+\s+Main\s*\(|\bvoid main\s*\(|\bfunc main\(\)|\bfn main\(\)|\bint main\s*\(|\bfun main\(|^@main\b/m;
+const FOUND_BY_NAME = ['Go', 'Shell', 'SQL', 'Rust']; // files that other files don't name: a folder is the unit, or a tool runs them
+const DEFINES =
+  /\b(?:class|interface|struct|enum|object|protocol|trait|extension|typedef|type|module|record|mixin|const|let|var|val|def|func|function|fun)\s+([A-Za-z_]\w{3,})/g;
+
+/** The names that a file gives to things, for looking up who uses them. */
+const namesIn = (f, units) => [...new Set([...[...f.bare.matchAll(DEFINES)].map((m) => m[1]), ...units.map((u) => u.name)].filter((n) => /^\w{4,}$/.test(n)))];
+
+/** Whether something is run by a tool or a framework that finds it by its place, so that no other file has to name it. */
+const startsByItself = (f) => STARTS_BY_ITSELF.test(f.path) || RUNS_ALONE.test(f.text);
+
+function unusedFiles(source, files, about) {
+  const writtenIn = new Map(); // a name, and how many files have it
+  const own = new Map();
+  for (const f of files) {
+    own.set(f.path, plainWords(f.text));
+    for (const word of own.get(f.path)) writtenIn.set(word, (writtenIn.get(word) ?? 0) + 1);
+  }
+  const usedElsewhere = (f, name) => (writtenIn.get(plain(name)) ?? 0) > (own.get(f.path)?.has(plain(name)) ? 1 : 0);
+  return source
+    .filter((f) => f.lines > 5 && !FOUND_BY_NAME.includes(f.lang.name) && !startsByItself(f))
+    .filter((f) => ![stemOf(f.path), ...about.get(f).names].some((name) => usedElsewhere(f, name)))
+    .map((f) =>
+      lead('no-dead-weight', f.path, 1, 'nothing else in the project names this file or anything in it: unused, unless its users name it', `${f.lines} lines`),
+    );
+}
+
+const IS_PRIVATE = {
+  Python: (u) => /^_[^_]/.test(u.name),
+  Dart: (u) => /^_[^_]/.test(u.name),
+  Go: (u, head) => /^[a-z]/.test(u.name) && !['main', 'init'].includes(u.name) && /^func\s+\w/.test(head),
+  C: (u, head) => /^static\b/.test(head) && !/\binline\b/.test(head),
+  ...Object.fromEntries(
+    ['Java', 'Kotlin', 'C#', 'Swift', 'PHP', 'Scala'].map((name) => [name, (u, head) => /^\s*private\b/.test(head) && !/\binit$|^__/.test(u.name)]),
+  ),
+  ...Object.fromEntries(JS.map((name) => [name, (u, head) => /^((async )?function\b|const \w+ = )|^\s+(private |#)/.test(head)])),
+};
+const TOLD_FROM_OUTSIDE = /^\s*(@|\[\w|#\[)|^\s*\*\s*@/; // a decorator, an attribute, an annotation in a comment
+
+/** Whether the code puts this name together from pieces, as in `getattr(self, f"_emit_{kind}")`. */
+const isPutTogether = (name, code) =>
+  [...name.matchAll(/_|[a-z](?=[A-Z])/g)].some(
+    ({ index }) => index > 1 && ['{', '%', '"', "'", '`', '$', '#'].some((next) => code.includes(name.slice(0, index + 1) + next)),
+  );
+
+/** Private functions whose name is written once in the whole project: where they are defined. */
+function unusedFunctions(source, about, counts) {
+  return source.flatMap((f) => {
+    const lines = f.text.split('\n');
+    return about
+      .get(f)
+      .units.filter((u) => /^\w+$/.test(u.name) && counts.get(u.name) === 1 && IS_PRIVATE[f.lang.name]?.(u, lines[u.start - 1]))
+      .filter(
+        (u) =>
+          !TOLD_FROM_OUTSIDE.test(lines[u.start - 2] ?? '') &&
+          !/^(readObject|writeObject|readResolve|writeReplace)$/.test(u.name) &&
+          !isPutTogether(u.name, f.code),
+      )
+      .map((u) => lead('no-dead-weight', f.path, u.start, 'a private function that nothing calls', lines[u.start - 1]));
+  });
+}
+
+/** Files where no test names the file or anything in it. A test can still reach them through other code. */
+function untested(source, tests, about) {
+  if (!tests.length) return [];
+  const words = plainWords(tests.map((f) => f.code).join('\n'));
+  return source
+    .filter((f) => f.lines >= 40 && about.get(f).units.length > 1 && !RUNS_ALONE.test(f.text))
+    .filter((f) => ![stemOf(f.path), ...about.get(f).names].some((name) => words.has(plain(name))))
+    .sort((a, b) => b.lines - a.lines)
+    .map((f) => lead('tests-bite', f.path, 1, 'no test names this file or anything in it', `${f.lines} lines`));
+}
+
+// ---- how single functions and files are built ----------------------------------------------------------------------
+
+const DEEP = 5;
+const CONTROL = /^(?:\}\s*)?(?:else if|elif|elsif|if|for|foreach|while|until|unless|switch|match|try|do|loop|select)\b/;
+
+/** The deepest line in a function: { depth, n }. Counted from indents, so it works wherever code is indented. */
+function deepest(lines, { start, end }) {
+  const open = [];
+  let most = { depth: 0, n: start };
+  for (let n = start + 1; n <= end; n++) {
+    const line = lines[n - 1];
+    if (!line?.trim()) continue;
+    const indent = line.search(/\S/);
+    while (open.length && open.at(-1) >= indent) open.pop();
+    if (CONTROL.test(line.trim())) open.push(indent);
+    if (open.length > most.depth) most = { depth: open.length, n };
+  }
+  return most;
+}
+
+function deepNesting(source, about) {
+  const seen = new Set();
+  return source
+    .flatMap((f) => about.get(f).units.map((u) => ({ f, u, ...deepest(about.get(f).bareLines, u) })))
+    .filter(({ f, depth, n }) => depth >= DEEP && !seen.has(`${f.path}:${n}`) && seen.add(`${f.path}:${n}`))
+    .sort((a, b) => b.depth - a.depth)
+    .flatMap(({ f, u, depth, n }) =>
+      ['readable', 'flow'].map((check) => lead(check, f.path, n, `${depth} conditions and loops inside each other, in ${u.name}`, lineOf(f.text, n))),
+    );
+}
+
+const HUGE = 1000;
+
+function hugeFiles(source, about) {
+  const total = source.reduce((n, f) => n + f.lines, 0);
+  return source
+    .filter((f) => f.lines >= HUGE && about.get(f).units.length >= 20)
+    .sort((a, b) => b.lines - a.lines)
+    .map((f) => {
+      const share = Math.round((100 * f.lines) / total);
+      const part = share >= 10 ? `, ${share}% of the code` : '';
+      return lead('boundaries', f.path, 1, 'one very large file', `${f.lines} lines, ${about.get(f).units.length} functions${part}`);
+    });
+}
+
+const ROUTE =
+  /@(\w+\.)?(route|get|post|put|patch|delete|(Get|Post|Put|Patch|Delete|Request)Mapping|Http(Get|Post|Put|Delete))\(|\b(app|router|r|e|api|group|mux)\.(get|post|put|patch|delete|GET|POST|PUT|PATCH|DELETE|HandleFunc)\(/;
+const DRAWS = /<\/(div|span|p|td|li|button|form)>/;
+const ASKS_DATABASE = /["'`]\s*(SELECT\s.+\sFROM|INSERT\s+INTO|UPDATE\s.+\sSET|DELETE\s+FROM)\b/i;
+
+/** Files that ask the database and also answer requests or draw pages. */
+const mixedLayers = (source) =>
+  source.flatMap((f) => {
+    const at = f.code.split('\n').findIndex((l) => ASKS_DATABASE.test(l));
+    if (at < 0) return [];
+    const other = ROUTE.test(f.code) ? 'answers requests' : DRAWS.test(f.code) ? 'writes HTML' : null;
+    return other ? [lead('boundaries', f.path, at + 1, `this file ${other} and also asks the database`, lineOf(f.text, at + 1))] : [];
+  });
+
+const EQUALITY = /^(operator|equals?|hash(Code)?|compareTo|copyWith|__(eq|hash|repr)__)\b/i; // these look alike wherever they are
+const LEAST_TOKENS = 60;
+const GRAM = 5;
+const ALIKE = 0.85;
+const COMMON = 12; // a run of tokens that this many functions share says nothing about any two of them
+
+/** The function as a list of short runs of tokens, with every name and number replaced, so only its steps are left. */
+function stepsOf(text) {
+  const tokens = text.match(/[A-Za-z_$][\w$]*|\d+|[^\s\w]/g) ?? [];
+  if (tokens.length < LEAST_TOKENS) return null;
+  const shape = tokens.map((t) => (/^\d/.test(t) ? '0' : /^[A-Za-z_$]/.test(t) && !KEYWORD.test(t) ? 'x' : t));
+  return new Set(shape.slice(0, -GRAM + 1).map((_, i) => shape.slice(i, i + GRAM).join(' ')));
+}
+const KEYWORD =
+  /^(if|else|elif|elsif|for|foreach|while|until|unless|switch|case|match|when|try|catch|except|finally|rescue|return|yield|await|async|throw|raise|new|in|of|and|or|not|break|continue|do|end|defer|go|select|null|nil|None|true|false|True|False)$/;
+
+/** Pairs of functions with the same steps under other names. */
+function nearCopies(source, about) {
+  const all = source.flatMap((f) =>
+    about.get(f).units.flatMap((u) => {
+      const steps =
+        u.lines >= 8 && u.lines <= 200 && !EQUALITY.test(u.name)
+          ? stepsOf(
+              about
+                .get(f)
+                .bareLines.slice(u.start - 1, u.end)
+                .join('\n'),
+            )
+          : null;
+      return steps ? [{ f, u, steps }] : [];
+    }),
+  );
+  const users = new Map();
+  all.forEach(({ steps }, i) => steps.forEach((s) => (users.get(s) ?? users.set(s, []).get(s)).push(i)));
+  const groups = new Map(); // the first function of each kind, with the later ones like it
+  all.forEach(({ f, u, steps }, i) => {
+    const near = new Set([...steps].flatMap((s) => (users.get(s).length <= COMMON ? users.get(s).filter((j) => j < i) : [])));
+    const twin = [...near]
+      .sort((a, b) => a - b)
+      .find((j) => {
+        const other = all[j];
+        if (other.f === f && other.u.start <= u.end && u.start <= other.u.end) return false; // one inside the other
+        const both = [...steps].filter((s) => other.steps.has(s)).length;
+        return both / (steps.size + other.steps.size - both) >= ALIKE;
+      });
+    if (twin !== undefined) groups.set(twin, [...(groups.get(twin) ?? []), i]);
+  });
+  const where = ({ f, u }) => `${f.path}:${u.start}`;
+  return [...groups]
+    .map(([first, others]) => ({ ...all[first], others: others.map((i) => all[i]) }))
+    .sort((a, b) => b.u.lines * b.others.length - a.u.lines * a.others.length)
+    .map(({ f, u, others }) => {
+      const more = others.length > 1 ? ` and ${others.length - 1} more` : '';
+      return lead('one-home', f.path, u.start, `the same steps under other names as ${others[0].u.name} (${where(others[0])})${more}`, lineOf(f.text, u.start));
+    });
+}
+
+const FEW = 5;
+
+/** Function names in the style that the rest of the language's files don't use. */
+function mixedNames(source, about) {
+  const byLanguage = Map.groupBy
+    ? Map.groupBy(source, (f) => f.lang.name)
+    : source.reduce((map, f) => map.set(f.lang.name, [...(map.get(f.lang.name) ?? []), f]), new Map());
+  return [...byLanguage].flatMap(([language, files]) => {
+    const names = files.flatMap((f) => about.get(f).units.map((u) => ({ f, u })));
+    const snake = names.filter(({ u }) => /^[a-z0-9]+_[a-z0-9_]+$/.test(u.name));
+    const camel = names.filter(({ u }) => /^[a-z]+[a-z0-9]*[A-Z]\w*$/.test(u.name) && !u.name.includes('_'));
+    const [fewer, more] = [snake, camel].sort((a, b) => a.length - b.length);
+    if (fewer.length < FEW || fewer.length * 9 < more.length) return [];
+    const { f, u } = fewer[0];
+    const says = `${snake.length} functions are named like_this and ${camel.length} likeThis in ${language}`;
+    return [lead('consistent', f.path, u.start, says, lineOf(f.text, u.start))];
+  });
+}
+
+// ---- what history shows --------------------------------------------------------------------------------------------
+
+const TOGETHER = 5;
+const SWEEPING = 12; // a commit that touches more source files than this says nothing about any two of them
+
+/** Pairs of source files that nearly always change in the same commit, though neither names the other. */
+function changeTogether(source, commits) {
+  const byPath = new Map(source.map((f) => [f.path, f]));
+  const times = new Map();
+  const pairs = new Map();
+  for (const { files = [] } of commits) {
+    const own = files.filter((name) => byPath.has(name)).sort();
+    if (own.length > SWEEPING) continue;
+    own.forEach((a, i) => {
+      times.set(a, (times.get(a) ?? 0) + 1);
+      for (const b of own.slice(i + 1)) pairs.set(`${a}\n${b}`, (pairs.get(`${a}\n${b}`) ?? 0) + 1);
+    });
+  }
+  const names = (a, b) => plainWords(byPath.get(a).text).has(plain(stemOf(b)));
+  return [...pairs]
+    .map(([key, together]) => ({ pair: key.split('\n'), together }))
+    .map(({ pair: [a, b], together }) => ({ a, b, together, of: Math.max(times.get(a), times.get(b)) }))
+    .filter(({ a, b, together, of }) => together >= TOGETHER && together / of >= 0.6 && plain(stemOf(a)) !== plain(stemOf(b)) && !names(a, b) && !names(b, a))
+    .sort((x, y) => y.together - x.together)
+    .map(({ a, b, together, of }) => lead('easy-to-change', a, 0, `changes together with ${b}, and neither names the other`, `${together} of ${of} changes`));
+}
+
+const FIXES_IT = /\b(fix(e[sd]|ing)?|bug|hotfix|regression|crash(es|ed)?|broken|incorrect(ly)?|wrong(ly)?)\b/i;
+const FIXES_WORDS = /\b(typos?|lint|linter|docs?|documentation|readme|ci|formatting|style|spelling|comments?|warnings?|build)\b/i;
+
+/** How often each file changed lately, and how often in a commit that fixed something: path to { changes, fixes }. */
+function busyFiles(commits) {
+  const busy = {};
+  commits.forEach(({ message = '', files = [] }, i) => {
+    const [subject] = message.split('\n');
+    const isFix = FIXES_IT.test(subject) && !FIXES_WORDS.test(subject) && files.length <= SWEEPING;
+    for (const name of files) {
+      busy[name] ??= { changes: 0, fixes: 0 };
+      if (i < 300) busy[name].changes++;
+      if (isFix) busy[name].fixes++;
+    }
+  });
+  return busy;
+}
+
+/**
+ * All the leads above. `all` is every file, `code` the ones in a known language, and `commits` is [{ message, files }]. A file whose
+ * text is null is too big, binary or not worth reading.
+ */
+function shapeLeads(all, code, commits = []) {
+  const files = all.filter((f) => f.text);
+  const source = code.filter((f) => f.role === 'source');
+  const about = new Map(
+    source.map((f) => {
+      const units = f.units ?? functionsIn(f.bare, f.lang);
+      return [f, { units, names: namesIn(f, units), bareLines: f.bare.split('\n') }];
+    }),
+  );
+  return [
+    ...importCircles(
+      source,
+      all.map((f) => f.path),
+    ),
+    ...hugeFiles(source, about),
+    ...mixedLayers(source),
+    ...unusedFiles(source, files, about),
+    ...unusedFunctions(source, about, wordCounts(files, code)),
+    ...untested(
+      source,
+      code.filter((f) => f.role === 'test'),
+      about,
+    ),
+    ...deepNesting(source, about),
+    ...nearCopies(source, about),
+    ...mixedNames(source, about),
+    ...changeTogether(source, commits),
+  ];
+}
+
+// ---------- src/drift.mjs ----------
+// Where the documents and the project disagree: files, scripts, settings and options that one side names and the other hasn't.
+
+const FIRST_DOC = /^(README|CONTRIBUTING|AGENTS|CLAUDE|DEVELOPMENT|INSTALL)[^/]*\.(md|rst|txt|adoc)$|^(README|CONTRIBUTING)$/i;
+const DOC = /\.(md|mdx|rst|adoc)$/i;
+const OLD_NEWS =
+  /(^|\/)(change(log|s)?|history|news|releases?|migrat\w*|upgrad\w*|todo)[^/]*$|roadmap|(^|\/)(blog|archive|adr|decisions|design|plans?|proposals?|rfcs?|specs?|translations|i18n)\/|\.docc\//i;
+const SETS_UP = /(^|\/)(\.env[^/]*|[^/]*compose[^/]*\.ya?ml|Dockerfile[^/]*|[^/]+\.(ya?ml|toml|ini|cfg|conf|json|tf|service|properties))$/i;
+
+/** Every line of a file with its number. */
+const linesOf = (f) => f.text.split('\n').map((line, i) => ({ line, n: i + 1 }));
+
+/** Where a link in the document `from` leads; null when that is out of the project. */
+const linkedFrom = (from, name) => tidy([...(name.startsWith('/') ? [] : from.split('/').slice(0, -1)), name].join('/'));
+
+/** Links and paths in a document that lead to no file. */
+function missingFiles(docs, all) {
+  const paths = new Set(all.map((f) => f.path));
+  const folders = new Set(
+    all.flatMap((f) =>
+      f.path
+        .split('/')
+        .slice(0, -1)
+        .map((_, i, parts) => parts.slice(0, i + 1).join('/')),
+    ),
+  );
+  const made = all
+    .filter((f) => /(^|\/)\.gitignore$/.test(f.path))
+    .map((f) => f.text ?? '')
+    .join('\n'); // what git ignores is made by a build
+  const isThere = (path) =>
+    paths.has(path) || folders.has(path.replace(/\/$/, '')) || made.includes(path.split('/').pop()) || /(^|\/)(X|your|my|foo|bar|example)\b/i.test(path);
+  const links = (f, line) =>
+    [...line.matchAll(/\]\((?!\w+:|#|\/|<|\{)([^)\s#?]+\.\w{1,5})(?:[#?][^)\s]*)?\)/g)]
+      .map((m) => linkedFrom(f.path, decode(m[1])))
+      .filter((p) => p && !/\.html?$/.test(p));
+  const named = (line) =>
+    [...line.matchAll(/`((?:[\w.-]+\/)+[\w.-]+\.[a-z]\w{0,4})`/g)].map((m) => m[1].replace(/^\.\//, '')).filter((p) => folders.has(p.split('/')[0]));
+  return docs.flatMap((f) => {
+    let inCode = false;
+    return linesOf(f).flatMap(({ line, n }) => {
+      if (/^\s*(```|~~~)/.test(line)) inCode = !inCode;
+      if (inCode) return [];
+      const gone = [...links(f, line), ...named(line).filter((p) => !isThere(linkedFrom(f.path, p) ?? p))].find((p) => !isThere(p));
+      return gone ? [lead('docs-true', f.path, n, `names a file that isn't there: ${gone}`, line)] : [];
+    });
+  });
+}
+
+function decode(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** The names of the scripts in every package.json, and of the targets in every Makefile. */
+function runnables(files) {
+  const scripts = new Set();
+  const targets = new Set();
+  for (const f of files) {
+    if (/(^|\/)package\.json$/.test(f.path)) for (const m of f.text.matchAll(/"([\w:.-]+)"\s*:/g)) scripts.add(m[1]);
+    if (/(^|\/)(GNU)?[Mm]akefile$|\.mk$/.test(f.path))
+      for (const m of f.text.matchAll(/^([^\s:#=][^:#=]*):(?!=)/gm)) m[1].split(/\s+/).forEach((t) => targets.add(t));
+  }
+  return { scripts, targets };
+}
+
+const NPM_ITSELF = /^(install|i|ci|add|test|start|run|init|create|publish|link|audit|outdated|update|login|version|exec|dlx|prune|pack)$/;
+
+/** Commands in a document that call a script or a make target that doesn't exist. */
+function missingScripts(docs, files) {
+  const { scripts, targets } = runnables(files);
+  const has = (names, name) => names.has(name) || [...names].some((t) => t.includes('%') || t.includes('$'));
+  return docs.flatMap((f) =>
+    linesOf(f).flatMap(({ line, n }) => {
+      if (/\b(no|not|never|don.t|isn.t|instead of)\b/i.test(line)) return []; // `there is no "npm run build"`
+      const script = scripts.size && /\b(?:npm|pnpm|yarn|bun) run ([a-z][\w:.-]*\w)/.exec(line)?.[1];
+      if (script && !NPM_ITSELF.test(script) && !has(scripts, script))
+        return [lead('dev-setup', f.path, n, `runs a script that isn't in package.json: ${script}`, line)];
+      const target = targets.size && /(?:^\s*(?:\$ )?|`)make ([a-z][\w-]*)\s*(?:`|$|#|&&)/.exec(line)?.[1];
+      return target && !has(targets, target) ? [lead('dev-setup', f.path, n, `runs a target that isn't in the Makefile: ${target}`, line)] : [];
+    }),
+  );
+}
+
+const READS_SETTING =
+  /process\.env(?:\.|\[["'])([A-Z][A-Z0-9_]+)(?![A-Z0-9_]|["'\]]*\s*=[^=])|import\.meta\.env\.([A-Z][A-Z0-9_]+)|os\.environ(?:\.get\(|\[)\s*["']([A-Z][A-Z0-9_]+)|\b(?:getenv|Getenv|LookupEnv|GetEnvironmentVariable|env::var(?:_os)?)\(\s*["']([A-Z][A-Z0-9_]+)|\bENV(?:\.fetch\(|\[)\s*["']([A-Z][A-Z0-9_]+)(?![A-Z0-9_]|["'\]]*\s*(?:\|\|)?=[^=])|\$_ENV\[["']([A-Z][A-Z0-9_]+)|Platform\.environment\[["']([A-Z][A-Z0-9_]+)|environment\["([A-Z][A-Z0-9_]+)"\]/g;
+/** Set by the system, the shell, CI or a common tool, so a project needn't explain them. */
+const WELL_KNOWN =
+  /^(HOME|PATH|USER|USERNAME|USERPROFILE|SHELL|TERM\w*|TMP|TEMP|TMPDIR|PWD|LANG|LANGUAGE|LC_\w+|EDITOR|VISUAL|PAGER|LESS|NO_COLOR|FORCE_COLOR|CLICOLOR\w*|COLORTERM|COLUMNS|LINES|CI|(GITHUB|GITLAB|CIRCLE|TRAVIS|RUNNER|XDG|WT|VSCODE|CARGO|npm|NPM|VERCEL|HEROKU|KUBERNETES|MSYS|CYGWIN|ANDROID|JAVA|PYTHON|VIRTUAL)_\w+|APPDATA|LOCALAPPDATA|PROGRAM\w+|SYSTEM\w+|WINDIR|COMSPEC|PATHEXT|HOMEDRIVE|HOMEPATH|(LOCAL_)?RANK|WORLD_SIZE|MASTER_(ADDR|PORT)|OS|HOSTNAME|DISPLAY|DESKTOP_SESSION|WAYLAND_DISPLAY|NODE_ENV|DEBUG|(HTTP|HTTPS|NO|ALL)_PROXY|PORT|HOST|OUT_DIR|PROD|DEV|MODE|SSR|BASE_URL|RUST_\w+|GOPATH|GOROOT|GEM_HOME|BUNDLE_\w+|PIDFILE|TZ|RAILS_ENV|RACK_ENV|APP_ENV)$/;
+
+/** Settings read from the environment that no document or set-up file mentions. */
+function unexplainedSettings(files, source) {
+  const explained = files
+    .filter((f) => DOC.test(f.path) || FIRST_DOC.test(f.path) || SETS_UP.test(f.path))
+    .map((f) => f.text)
+    .join('\n');
+  const told = new Set(explained.match(/[A-Z][A-Z0-9_]+/g) ?? []);
+  const seen = new Set();
+  return source.flatMap((f) =>
+    f.code.split('\n').flatMap((line, i) =>
+      [...line.matchAll(READS_SETTING)]
+        .map((m) => m.slice(1).find(Boolean))
+        .filter((name) => !WELL_KNOWN.test(name) && !told.has(name) && !seen.has(name) && seen.add(name))
+        .map((name) => lead('settings', f.path, i + 1, `reads a setting that no document mentions: ${name}`, line)),
+    ),
+  );
+}
+
+/** Options and settings in the first documents that nothing in the code knows. */
+function unknownOptions(docs, files, commands) {
+  const known = new Set(files.filter((f) => !DOC.test(f.path) && !FIRST_DOC.test(f.path)).flatMap((f) => (f.text.match(/[A-Za-z][\w-]*/g) ?? []).map(plain)));
+  const ours = commands.length ? new RegExp(`(?:^\\s*|[\`$>|]\\s*|\\bnpx |&& )(${commands.map((c) => c.replace(/[^\w-]/g, '\\$&')).join('|')})\\s`) : null;
+  return docs
+    .filter((f) => FIRST_DOC.test(f.path))
+    .flatMap((f) =>
+      linesOf(f).flatMap(({ line, n }) => {
+        const flags = ours?.test(line)
+          ? [
+              ...(line
+                .split(/\s\|\s|&&|;|\s#/)
+                .find((part) => ours.test(part) || ours.test(` ${part}`))
+                ?.matchAll(/\s--([a-z][\w-]+)/g) ?? []),
+            ]
+          : [];
+        const gone = flags.map((m) => m[1]).find((flag) => !known.has(plain(flag)) && !known.has(plain(flag.replace(/^no-/, ''))));
+        return gone ? [lead('docs-true', f.path, n, `an option that isn't in the code: --${gone}`, line)] : [];
+      }),
+    );
+}
+
+/** The commands a project installs: its own name when it has a command line, and the names in its manifests. */
+function commandNames(files) {
+  const manifest = (name) => files.find((f) => f.path === name)?.text ?? '';
+  const names = [];
+  try {
+    const { bin, name } = JSON.parse(manifest('package.json') || '{}');
+    if (typeof bin === 'string') names.push(name?.split('/').pop());
+    else names.push(...Object.keys(bin ?? {}));
+  } catch {
+    /* unreadable: nothing to learn from it */
+  }
+  names.push(
+    ...[...(/^\[project\.scripts\]\n((?:[^[\n].*\n?)*)/m.exec(manifest('pyproject.toml'))?.[1].matchAll(/^"?([\w-]+)"?\s*=/gm) ?? [])].map((m) => m[1]),
+  );
+  names.push(...[...manifest('Cargo.toml').matchAll(/^\[\[bin\]\][^[]*?^name\s*=\s*"([\w-]+)"/gm)].map((m) => m[1]));
+  if (files.some((f) => f.path === 'src/main.rs')) names.push(/^name\s*=\s*"([\w-]+)"/m.exec(manifest('Cargo.toml'))?.[1]);
+  return names.filter(Boolean);
+}
+
+/** Leads about documents. `all` is every path, `files` the ones with text, `source` the project's own code. */
+function driftLeads(all, files, source) {
+  const docs = files.filter((f) => (DOC.test(f.path) || FIRST_DOC.test(f.path)) && !OLD_NEWS.test(f.path));
+  return [
+    ...missingFiles(docs, all),
+    ...unknownOptions(docs, files, commandNames(files)),
+    ...missingScripts(docs, files),
+    ...unexplainedSettings(files, source),
+  ];
+}
+
+// ---------- src/suggest.mjs ----------
+// Which question fits this project? Signs that a rubric was made for something like it, each with the sign in words.
+const TASK =
+  /(^|\/)(assignment|homework|exercise|coursework|problem[-_ ]?set|pset|kata|instructions?|take[-_ ]?home)[^/]*\.(md|txt|pdf|rst|docx?)$|(^|\/)\.exercism\//i;
+const TASK_WORDS =
+  /\b(homework|coursework|assignment \d|(this|our|the) assignment|problem set|code kata|take-home (test|assignment|exercise|challenge)|coding challenge|for (my|a|the) (course|class)|cs50|exercism|advent of code)\b/i;
+const AI_NOTES =
+  /(^|\/)(AGENTS|CLAUDE|GEMINI)\.md$|(^|\/)\.(cursorrules|windsurfrules|clinerules)$|(^|\/)\.(cursor|claude|windsurf|kiro)\/|(^|\/)copilot-instructions\.md$/;
+const AI_WROTE =
+  /^co-authored-by:.*\b(claude|cursor|copilot|codex|gemini|devin|aider|windsurf|amp)\b|\bgenerated (with|by) \[?(claude|cursor|copilot|codex|gemini|devin|aider|lovable|v0|bolt)\b/im;
+const AI_AUTHOR = /\b(claude|copilot|cursor|codex|devin|lovable|gemini)\b.*(\[bot\]|agent|ai\b)|^(claude|lovable-dev|devin-ai|cursor agent|copilot)\b/i;
+const GOES_LIVE =
+  /(^|\/)(Dockerfile|Containerfile|Procfile|fly\.toml|vercel\.json|netlify\.toml|render\.ya?ml|railway\.(json|toml)|app\.ya?ml|serverless\.ya?ml|wrangler\.(toml|jsonc?)|Chart\.yaml)$|(^|\/)(k8s|kubernetes|helm|terraform|deploy(ment)?)\//i;
+const YEARS = 365 * 24 * 3600 * 1000;
+
+/** The share of the latest changes, up to 100, that an AI wrote or helped to write. */
+function aiShare(commits) {
+  const latest = commits.slice(0, 100);
+  if (latest.length < 5) return 0;
+  return latest.filter((c) => AI_WROTE.test(c.message ?? '') || AI_AUTHOR.test(c.author)).length / latest.length;
+}
+
+/**
+ * The rubrics worth pointing out, best first: [{ rubric, why }]. `branch` is { name, base, ahead } when this is a branch with
+ * changes of its own. One sign is enough to mention a question, never to choose it.
+ */
+function suggest({ files, kinds = [], facts = {}, commits = [], branch = null, now = Date.now() }) {
+  const find = (re) => files.find((f) => re.test(f.path))?.path;
+  const readme = files.find((f) => /^README/i.test(f.path))?.text ?? '';
+  const [task, live, notes] = [find(TASK), find(GOES_LIVE), find(AI_NOTES)];
+  const share = aiShare(commits);
+  const isRun = kinds.includes('service') || kinds.includes('web');
+  const age = commits.length ? now - Date.parse(commits[0].date) : 0;
+  const alone = facts.shared?.verdict === 'fail';
+  return [
+    branch?.ahead && {
+      rubric: 'change',
+      why: `the branch ${branch.name} has ${branch.ahead} ${branch.ahead === 1 ? 'commit' : 'commits'} that ${branch.base} doesn't`,
+    },
+    task && { rubric: 'learning', why: `there is a task to compare it with (${task})` },
+    !task && TASK_WORDS.test(readme.slice(0, 3000)) && { rubric: 'learning', why: 'the README talks about a course or a challenge' },
+    share >= 0.3 && { rubric: 'ai-built', why: `an AI had a hand in ${Math.round(100 * share)}% of the latest changes` },
+    share < 0.3 && notes && { rubric: 'ai-built', why: `it has instructions for AI tools (${notes})` },
+    isRun && live && { rubric: 'launch', why: `it is set up to go live (${live})` },
+    kinds.includes('service') && { rubric: 'security', why: 'others can reach it over a network' },
+    kinds.includes('library') && { rubric: 'adopt', why: 'it is made for others to build on' },
+    age > 2 * YEARS && { rubric: 'takeover', why: 'nobody has changed it in two years' },
+    age <= 2 * YEARS && alone && { rubric: 'takeover', why: 'one person makes nearly all the changes' },
+  ].filter(Boolean);
+}
+
 // ---------- src/scan.mjs ----------
 // The scanner. Takes a list of files and returns what a machine can settle (facts), what it can only point at (leads),
 // and where a grader should read first. It never calls a lead a problem: that takes judgement.
 
 const IGNORED =
   /(^|\/)(node_modules|bower_components|vendor|third_party|dist|build|target|out|coverage|\.git|\.venv|venv|__pycache__|\.next|\.tox|site-packages)\//;
-const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g)\.\w+$|_pb2\.py$/;
+const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g|gen|freezed|designer)\.\w+$|_pb2\.py$/i;
 const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|go\.sum)$/;
 const TEST_PATH =
-  /(^|\/)(tests?|__tests__|specs?|e2e|testdata|fixtures?|testing)\/|(_test|_spec|\.test|\.spec|\.cy|-test)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
-const ASIDE = /(^|\/)(examples?|samples?|docs?|benchmarks?|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$/;
-const SOURCE_LANGS_WITHOUT_FUNCTIONS = new Set(['SQL', 'Shell']);
+  /(^|\/)(tests?|test-d|__tests__|specs?|e2e|testdata|fixtures?|testing|features\/(steps|support|step_definitions))\/|(^|\/)[\w.-]*Tests?\/|(_test|_spec|\.test|\.spec|\.cy|-test)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
+const ASIDE =
+  /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|Bench(mark)?s?\.\w+$/i;
 
 /** Whether a file is the project's own: not installed, built or generated. */
 const isOwn = (path) => !IGNORED.test(path) && !GENERATED.test(path);
 
 const worthReading = (path) => isOwn(path) && !LOCKFILE.test(path);
 
-const isSource = (path) => worthReading(path) && !TEST_PATH.test(path) && !ASIDE.test(path);
+/** The path without Java's package folders: `org/springframework/samples/petclinic` holds no samples. */
+const placeOf = (path) => path.replace(/((^|\/)src\/\w+\/(java|kotlin|scala|groovy)\/).*\//, '$1');
+const isTest = (path) => TEST_PATH.test(placeOf(path));
+const isAside = (path) => ASIDE.test(placeOf(path));
+
+const isSource = (path) => worthReading(path) && !isTest(path) && !isAside(path);
 
 const has = (files, re) => files.find((f) => re.test(f.path));
 const pct = (n, of) => (of ? Math.round((1000 * n) / of) / 10 : 0);
@@ -1336,15 +2062,18 @@ function splitInlineTests(file) {
 
 /** Every file that holds code, with its role (source, test or aside), stripped text and line count. */
 function readCode(files) {
-  return files
+  const code = files
     .filter((f) => f.text && worthReading(f.path))
-    .map((f) => ({ ...f, lang: languageOf(f.path) }))
-    .filter((f) => f.lang)
-    .map((f) => ({ ...f, role: TEST_PATH.test(f.path) ? 'test' : ASIDE.test(f.path) ? 'aside' : 'source' }))
+    .map((f) => ({ ...f, lang: languageOf(f.path), role: isTest(f.path) ? 'test' : isAside(f.path) ? 'aside' : 'source' }))
+    .filter((f) => f.lang);
+  const isAllAside = !code.some((f) => f.role === 'source'); // a project of examples: they are what there is to grade
+  return code
+    .map((f) => (isAllAside && f.role === 'aside' ? { ...f, role: 'source' } : f))
     .flatMap(splitInlineTests)
     .map((f) => {
       const stripped = strip(f.text, f.lang);
-      return { ...f, ...stripped, lines: stripped.code.split('\n').filter((l) => l.trim()).length };
+      const units = f.role === 'source' ? functionsIn(stripped.bare, f.lang) : [];
+      return { ...f, ...stripped, units, lines: stripped.code.split('\n').filter((l) => l.trim()).length };
     });
 }
 
@@ -1371,9 +2100,7 @@ const LONG = 60;
 const BRANCHY = 15;
 
 function unitSizes(source) {
-  const units = source
-    .filter((f) => !SOURCE_LANGS_WITHOUT_FUNCTIONS.has(f.lang.name))
-    .flatMap((f) => functionsIn(f.bare, f.lang).map((u) => ({ ...u, path: f.path })));
+  const units = source.flatMap((f) => f.units.map((u) => ({ ...u, path: f.path })));
   const big = units.filter((u) => u.lines > LONG || u.branches > BRANCHY).sort((a, b) => b.lines + 3 * b.branches - a.lines - 3 * a.branches);
   if (!units.length) return verdict('na', 'No functions found to measure');
   const share = pct(big.length, units.length);
@@ -1566,9 +2293,9 @@ function holesReportable(files) {
 const YEAR = 365 * 24 * 3600 * 1000;
 const BOT = /\[bot\]|\bbot\b|dependabot|renovate/i;
 
-/** Upkeep, from the project's history: [{ date, author }], newest first. */
-function upkeep(history, now) {
-  const byPeople = history.filter((c) => !BOT.test(c.author));
+/** Upkeep, from the project's commits, newest first. */
+function upkeep(commits, now) {
+  const byPeople = commits.filter((c) => !BOT.test(c.author));
   if (!byPeople.length) return {};
   const age = now - Date.parse(byPeople[0].date);
   const last = `Last changed on ${byPeople[0].date.slice(0, 10)}`;
@@ -1759,15 +2486,17 @@ const LEADS = [
 const MARKUP = /\.(html?|jsx|tsx|vue|svelte|ts|js)$/;
 const PER_CHECK = 4;
 
-function placesToLook(files, code, changed) {
+/** The leads for each check: how many there are, and the few to show. `others` are the ones that come from more than one line. */
+function placesToLook(files, code, changed, others) {
   const roles = {
     source: code.filter((f) => f.role === 'source'),
     test: code.filter((f) => f.role === 'test'),
     all: files.filter((f) => f.text && worthReading(f.path)),
     manifest: files.filter((f) => f.text && /(^|\/)package\.json$/.test(f.path) && worthReading(f.path)),
-    markup: files.filter((f) => f.text && MARKUP.test(f.path) && worthReading(f.path) && !TEST_PATH.test(f.path)),
+    markup: files.filter((f) => f.text && MARKUP.test(f.path) && worthReading(f.path) && !isTest(f.path)),
   };
   const found = {};
+  for (const { check, ...place } of others) if (!changed || changed.includes(place.path)) (found[check] ??= []).push(place);
   for (const [check, pattern, means, languages, role = 'source', unless, field = 'code'] of LEADS) {
     for (const f of roles[role]) {
       if ((languages && !languages.includes(f.lang.name)) || (changed && !changed.includes(f.path))) continue;
@@ -1778,7 +2507,7 @@ function placesToLook(files, code, changed) {
     }
   }
   const shown = (check, { path, n, means, line }) => ({
-    where: `${path}:${n}`,
+    where: n ? `${path}:${n}` : path,
     means,
     line: hideSecrets(line, { path, strict: check === 'secrets' })
       .trim()
@@ -1829,13 +2558,13 @@ const OWN_NAME = /^\s*"name"\s*:.*$|^\s*<artifactId>.*$|^module .*$/gm; // a pac
 
 function guessKinds(files, code) {
   const manifests = files
-    .filter((f) => ECOSYSTEMS.some((e) => e.manifest.test(f.path)) && worthReading(f.path) && !TEST_PATH.test(f.path))
+    .filter((f) => ECOSYSTEMS.some((e) => e.manifest.test(f.path)) && worthReading(f.path) && !isTest(f.path))
     .map((f) => f.text ?? '')
     .join('\n');
   const named = manifests.replace(OWN_NAME, '');
   const shipped = named.replace(/"devDependencies"\s*:\s*\{[^}]*\}/g, ''); // a server used only in tests doesn't make a service
   const source = code.filter((f) => f.role === 'source');
-  const own = files.filter((f) => worthReading(f.path) && !TEST_PATH.test(f.path) && !ASIDE.test(f.path));
+  const own = files.filter((f) => worthReading(f.path) && !isTest(f.path) && !isAside(f.path));
   const kinds = Object.entries(KIND_SIGNS)
     .filter(
       ([k, s]) =>
@@ -1853,7 +2582,7 @@ function guessKinds(files, code) {
 }
 
 /** Source files, most worth reading first: big, used by others, often changed. */
-function readingOrder(source, churn) {
+function readingOrder(source, busy) {
   const imports = source.map((f) =>
     f.text
       .split('\n')
@@ -1871,7 +2600,8 @@ function readingOrder(source, churn) {
         path: f.path,
         lines: f.text.split('\n').length,
         usedBy,
-        score: f.lines * (1 + Math.log2(1 + usedBy)) * (1 + Math.log2(1 + (churn[f.path] ?? 0)) / 4),
+        fixes: busy[f.path]?.fixes ?? 0,
+        score: f.lines * (1 + Math.log2(1 + usedBy)) * (1 + Math.log2(1 + (busy[f.path]?.changes ?? 0)) / 4),
       };
     })
     .sort((a, b) => b.score - a.score);
@@ -1918,9 +2648,11 @@ function isGenerated(text) {
 
 /**
  * Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left
- * out. With `changed`, a list of paths, only those files are searched for leads. `history` is [{ date, author }], newest first.
+ * out. With `changed`, a list of paths, only those files are searched for leads. `commits` is [{ date, author, message, files }],
+ * newest first; what isn't known can be left out. `isCut` says that older ones are missing, so nobody can tell who did how much.
+ * `branch` is { name, base, ahead }.
  */
-function scan(all, { kinds, churn = {}, ignore = [], changed = null, history = [], now = Date.now() } = {}) {
+function scan(all, { kinds, ignore = [], changed = null, commits = [], isCut = false, branch = null, now = Date.now() } = {}) {
   const files = all
     .filter((f) => !ignore.some((folder) => f.path === folder || f.path.startsWith(`${folder.replace(/\/$/, '')}/`)))
     .map((f) => (f.text && isGenerated(f.text) ? { ...f, text: null, generated: true } : f));
@@ -1930,6 +2662,26 @@ function scan(all, { kinds, churn = {}, ignore = [], changed = null, history = [
   const found = kinds ?? guessKinds(files, code);
   const languages = {};
   for (const f of source) languages[f.lang.name] = (languages[f.lang.name] ?? 0) + f.lines;
+  const facts = {
+    'has-tests': testAmount(code),
+    'small-units': unitSizes(source),
+    'one-home': duplication(source),
+    'one-style': styleKept(files),
+    ci: continuousTests(files),
+    'locked-deps': lockedVersions(files, code),
+    license: licensed(files),
+    'report-holes': holesReportable(files),
+    ...upkeep(isCut ? commits.slice(0, 1) : commits, now),
+  };
+  const worth = files.filter((f) => worthReading(f.path));
+  const others = [
+    ...shapeLeads(worth, code, commits),
+    ...driftLeads(
+      files,
+      worth.filter((f) => f.text),
+      source,
+    ),
+  ];
   return {
     kinds: found,
     generated: files.filter((f) => f.generated).map((f) => f.path),
@@ -1937,20 +2689,11 @@ function scan(all, { kinds, churn = {}, ignore = [], changed = null, history = [
       .sort((a, b) => b[1] - a[1])
       .map(([name, lines]) => ({ name, lines })),
     size: { files: source.length, lines: sum(source), testLines: sum(code.filter((f) => f.role === 'test')) },
-    facts: {
-      'has-tests': testAmount(code),
-      'small-units': unitSizes(source),
-      'one-home': duplication(source),
-      'one-style': styleKept(files),
-      ci: continuousTests(files),
-      'locked-deps': lockedVersions(files, code),
-      license: licensed(files),
-      'report-holes': holesReportable(files),
-      ...upkeep(history, now),
-    },
-    leads: placesToLook(files, code, changed),
-    read: readingOrder(source, churn),
+    facts,
+    leads: placesToLook(files, code, changed, others),
+    read: readingOrder(source, busyFiles(commits)),
     commands: commandsFound(files),
+    fits: suggest({ files, kinds: found, facts, commits, branch, now }),
   };
 }
 
@@ -2072,15 +2815,17 @@ function sheetProblems(answers, checks, lineCount, asked = askedOf(checks, {}, [
   return out;
 }
 
-const letterFor = (score) => (score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F');
+const letterFor = (score) => (score === null ? null : score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F');
 
 const worth = (verdict, strict) => ({ pass: 1, part: strict ? 0 : 0.5, fail: 0 })[verdict];
 const counts = (r) => r.verdict in { pass: 1, part: 1, fail: 1 };
+const points = (list) => list.reduce((n, r) => n + r.weight, 0);
 
-function percent(results, strict, lift = () => false) {
-  const total = results.reduce((n, r) => n + r.weight, 0);
-  if (!total) return null;
-  return Math.round((100 * results.reduce((n, r) => n + r.weight * (lift(r) ? 1 : worth(r.verdict, strict)), 0)) / total);
+/** The points earned, as a share of the points there were. Checks in `fixed` count as passed. */
+function percent(results, strict, fixed = []) {
+  const counted = results.filter(counts);
+  if (!counted.length) return null;
+  return Math.round((100 * counted.reduce((n, r) => n + r.weight * (fixed.includes(r) ? 1 : worth(r.verdict, strict)), 0)) / points(counted));
 }
 
 /** One result per check: the worse of its answers, a fact when nobody answered, or unanswered. */
@@ -2098,29 +2843,37 @@ function resolve(check, answers, facts, kinds) {
   return { ...base, verdict: fact.verdict, by: 'scan', where: fact.where, note: fact.note, problems };
 }
 
+const isBroken = (r) => r.blocker && r.verdict === 'fail';
+
+/**
+ * How one part of a rubric stands with `fixed` counting as passed: { score, letter, blocked }. A failed blocker is an F. Without enough
+ * answers there is no letter.
+ */
+function standing(results, strict, fixed = []) {
+  const applicable = results.filter((r) => r.verdict !== 'na');
+  const enough = points(applicable.filter(counts)) >= NEEDED * points(applicable) && !(strict && applicable.some((r) => r.blocker && !counts(r)));
+  const score = percent(results, strict, fixed);
+  const blocked = results.some((r) => isBroken(r) && !fixed.includes(r));
+  return { score, letter: !enough ? null : blocked ? 'F' : letterFor(score), blocked };
+}
+
+/** The lowest of several standings, which is what the whole is worth: a strong part doesn't make up for a weak one. */
+function lowest(standings) {
+  const there = standings.filter((s) => s.score !== null);
+  if (!there.length || there.some((s) => !s.letter)) return { score: there.length ? Math.min(...there.map((s) => s.score)) : null, letter: null };
+  return there.reduce((worst, s) => (s.letter > worst.letter || (s.letter === worst.letter && s.score < worst.score) ? s : worst));
+}
+
 /** The grade. `facts` come from the scanner, `answers` from a grader, and `custom` says which rubric it is. */
 function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo = '' }) {
   const strict = Boolean(custom.strict);
-  const checks = checksFor({ kinds, custom });
-  const results = checks.map((c) => resolve(c, answers, facts, kinds));
-  const counted = results.filter(counts);
+  const results = checksFor({ kinds, custom }).map((c) => resolve(c, answers, facts, kinds));
+  const parts = partsOf(custom).map(({ asks, areas }) => ({ asks, results: results.filter((r) => areas.includes(r.area)) }));
+  const whole = (fixed) => lowest(parts.map((p) => standing(p.results, strict, fixed)));
+  const blockers = results.filter(isBroken);
+  const pick = ({ score, letter }) => ({ score, letter });
+  const { score, letter } = whole([]);
   const applicable = results.filter((r) => r.verdict !== 'na');
-  const points = (list) => list.reduce((n, r) => n + r.weight, 0);
-  const answered = points(counted) / (points(applicable) || 1);
-  const blockers = counted.filter((r) => r.blocker && r.verdict === 'fail');
-  const openBlockers = strict ? applicable.filter((r) => r.blocker && !counts(r)) : [];
-  const complete = answered >= NEEDED && !openBlockers.length;
-  const score = percent(counted, strict);
-  const cleared = percent(counted, strict, (r) => blockers.includes(r));
-  const letter = !complete ? null : blockers.length ? 'F' : letterFor(score);
-  const areas = Object.entries(AREAS).map(([id, name]) => ({
-    id,
-    name,
-    score: percent(
-      counted.filter((r) => r.area === id),
-      strict,
-    ),
-  }));
   return {
     repo,
     kinds,
@@ -2128,15 +2881,23 @@ function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo = '' })
     asks: questionOf(custom),
     strict,
     score,
-    areas,
+    parts: parts.map((p) => ({ asks: p.asks, ...standing(p.results, strict) })),
+    areas: Object.entries(AREAS).map(([id, name]) => ({
+      id,
+      name,
+      score: percent(
+        results.filter((r) => r.area === id),
+        strict,
+      ),
+    })),
     results,
-    complete,
+    complete: letter !== null,
     letter,
     word: letter && wordFor(letter, custom),
     blockers: blockers.map((r) => r.id),
-    withoutBlockers: blockers.length ? { score: cleared, letter: letterFor(cleared) } : null,
-    answered: Math.round(answered * 100),
-    fixFirst: fixFirst(counted, strict),
+    withoutBlockers: blockers.length ? pick(whole(blockers)) : null,
+    answered: Math.round((100 * points(applicable.filter(counts))) / (points(applicable) || 1)),
+    fixFirst: fixFirst(parts, strict).map(({ id, fixed }) => ({ id, then: pick(whole(fixed)) })),
     changes: {
       ignored: custom.ignore ?? [],
       skipped: Object.keys(custom.skip ?? {}),
@@ -2146,19 +2907,18 @@ function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo = '' })
   };
 }
 
-/** What to fix, most valuable first: blockers, then the points each would earn; with the grade after each step. */
-function fixFirst(counted, strict) {
+/** What to fix, most valuable first, with what is fixed by then: blockers, then whatever adds most to the part that is lowest. */
+function fixFirst(parts, strict) {
   const lost = (r) => r.weight * (1 - worth(r.verdict, strict));
-  const order = counted
-    .filter((r) => lost(r) > 0)
-    .sort((a, b) => Number(b.blocker && b.verdict === 'fail') - Number(a.blocker && a.verdict === 'fail') || lost(b) - lost(a));
-  const done = new Set();
-  return order.map((r) => {
-    done.add(r);
-    const score = percent(counted, strict, (x) => done.has(x));
-    const blocked = counted.some((x) => x.blocker && x.verdict === 'fail' && !done.has(x));
-    return { id: r.id, then: { score, letter: blocked ? 'F' : letterFor(score) } };
-  });
+  const byLoss = (list) => list.filter((r) => counts(r) && lost(r) > 0).sort((a, b) => lost(b) - lost(a));
+  const blockers = byLoss(parts.flatMap((p) => p.results).filter(isBroken));
+  const left = parts.map((p) => ({ ...p, todo: byLoss(p.results.filter((r) => !isBroken(r))) }));
+  const fixed = [...blockers];
+  while (left.some((p) => p.todo.length)) {
+    const [next] = left.filter((p) => p.todo.length).sort((a, b) => percent(a.results, strict, fixed) - percent(b.results, strict, fixed));
+    fixed.push(next.todo.shift());
+  }
+  return fixed.map((r, i) => ({ id: r.id, fixed: fixed.slice(0, i + 1) }));
 }
 
 // ---------- src/render.mjs ----------
@@ -2227,15 +2987,16 @@ const byArea = (checks) =>
     .map(([name, list]) => `**${name}**\n${list.map(checkLine).join('\n')}`)
     .join('\n\n');
 
+/** The scanner's leads for these checks, one per line. */
 function leadLines(leads, checks) {
   const lines = checks
     .filter((c) => leads[c.id])
     .map((c) => {
       const { total, shown } = leads[c.id];
       const more = total > shown.length ? ` (+${total - shown.length} more)` : '';
-      return shown.map((l) => `- ${c.id}: ${l.where} ${l.means}: \`${l.line.replace(/`/g, "'")}\``).join('\n') + more;
+      return shown.map((l) => `- ${c.id}: ${l.where} ${l.means}${l.line && `: \`${l.line.replace(/`/g, "'")}\``}`).join('\n') + more;
     });
-  return lines.length ? lines.join('\n') : '- None';
+  return lines.join('\n');
 }
 
 function readingList(read) {
@@ -2247,7 +3008,7 @@ function readingList(read) {
     lines += f.lines;
   }
   const total = read.reduce((n, f) => n + f.lines, 0);
-  const files = list.map((f) => `${f.path} (${f.lines})`).join(', ');
+  const files = list.map((f) => `${f.path} (${f.lines}${f.fixes > 2 ? `, fixed ${f.fixes} times` : ''})`).join(', ');
   return total <= BUDGET
     ? `Read all the source, ${total} lines: ${files}`
     : `Read about ${BUDGET.toLocaleString('en-US')} lines, starting with the files that matter most: ${files}`;
@@ -2259,7 +3020,14 @@ function readingList(read) {
  */
 function brief(
   scanned,
-  { repo = 'NAME @ COMMIT', custom = {}, sheetRubric = rubricCode(custom), change = null, scoreCommand = `${COMMAND} score answers.txt` } = {},
+  {
+    repo = 'NAME @ COMMIT',
+    custom = {},
+    sheetRubric = rubricCode(custom),
+    change = null,
+    isChosen = false,
+    scoreCommand = `${COMMAND} score answers.txt`,
+  } = {},
 ) {
   const checks = checksFor({ kinds: scanned.kinds, custom });
   const open = askedOf(checks, scanned.facts, scanned.kinds);
@@ -2267,9 +3035,17 @@ function brief(
     .filter((c) => !open.includes(c))
     .map((c) => [c.id, factFor(scanned.facts, c.id, scanned.kinds)])
     .map(([id, fact]) => `- ${id} ${fact.verdict}: ${fact.note}`);
+  const doubts = leadLines(
+    scanned.leads,
+    checks.filter((c) => !open.includes(c)),
+  );
   const settled = facts.length
-    ? `\n### Already settled by the scanner\nLeave these out, unless one is wrong; then answer it yourself and say why.\n${facts.join('\n')}\n`
+    ? `\n### Already settled by the scanner\nLeave these out, unless one is wrong; then answer it yourself and say why.\n${facts.join('\n')}\n${doubts && `\nLook here before you agree:\n${doubts}\n`}`
     : '';
+  const fits = isChosen ? [] : (scanned.fits ?? []).filter((f) => f.rubric !== rubricName(custom)).slice(0, 2);
+  const others = fits.map(
+    ({ rubric, why }) => `\`${RUBRICS[rubric].onlyChange ? '--since BASE' : `--rubric ${rubric}`}\` asks "${RUBRICS[rubric].asks}" (${why})`,
+  );
   const kind = scanned.kinds.join(', ') || 'none';
   const { size } = scanned;
   return `# ${questionOf(custom)} (Code Grader ${VERSION})
@@ -2277,7 +3053,7 @@ function brief(
 Grade this project's code, to answer that question with a letter from A to F.${custom.strict ? ' This one is strict: `part` earns nothing, and every blocker needs an answer.' : ''}
 
 **${repo}** · rubric: ${rubricName(custom)} · kind: ${kind} · ${size.lines.toLocaleString('en-US')} lines of source in ${size.files} ${size.files === 1 ? 'file' : 'files'}, ${size.testLines.toLocaleString('en-US')} of tests · ${scanned.languages.map((l) => l.name).join(', ')}
-${change ? `\n${change}\n` : ''}
+${change ? `\n${change}\n` : ''}${others.length ? `\nAnother question may fit too, if you were asked for no particular one: ${others.join('; ')}.\n` : ''}
 ## 1. Read
 ${change ? 'Read the diff first, then only what you need around it.' : readingList(scanned.read)}
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
@@ -2295,7 +3071,7 @@ ${byArea(open)}
 
 ### Worth a look
 The scanner found these lines. Each is a maybe, not a problem.
-${leadLines(scanned.leads, open)}
+${leadLines(scanned.leads, open) || '- None'}
 ${settled}
 ## 4. Score
 First take the three passes you're least sure of and try to break each one. Then, in the project's folder, run \`${scoreCommand}\`, with the path to your answers. Fix anything it asks about, then reply with the report it prints. Can't run it? Reply with just the answers; pasting them at ${SITE} makes the report.
@@ -2313,10 +3089,22 @@ function afterBlockers({ blockers, withoutBlockers: { letter, score } }, bold = 
 }
 
 function headline(g) {
-  if (!g.letter) return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.strict ? ' and every blocker' : ''}.`;
+  if (!g.letter)
+    return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.parts.length > 1 ? ' of each half' : ''}${g.strict ? ' and every blocker' : ''}.`;
   if (!g.blockers.length) return `**${g.letter}** · ${g.score}/100`;
   return `**F** · blocked by ${g.blockers.map((b) => `**${b}**`).join(' and ')}. ${afterBlockers(g)}`;
 }
+
+/** How one part of the question stands, in a few words: "Mostly: B (85/100)". */
+function partSays({ letter, score, blocked }) {
+  if (!letter) return score === null ? 'Not answered yet' : 'Not enough answers yet';
+  return `${WORDS[letter]}: ${letter} (${blocked ? 'a blocker failed' : `${score}/100`})`;
+}
+
+const partLines = ({ parts }) =>
+  parts.length > 1
+    ? `\n${parts.map((p) => `- ${p.asks} **${partSays(p)}**`).join('\n')}\n\nThe grade is the lower one: being good at one doesn't make up for the other.\n`
+    : '';
 
 const bar = (score) => (score === null ? '–' : `${'█'.repeat(Math.round(score / 10))}${'░'.repeat(10 - Math.round(score / 10))} ${score}`);
 
@@ -2361,7 +3149,7 @@ function report(g, { codeAt = () => '' } = {}) {
   return `# ${g.asks} ${g.word ? `${g.word}.` : ''}
 
 ${headline(g)} · ${g.repo || 'this project'}
-${customNote(g.changes)}
+${partLines(g)}${customNote(g.changes)}
 | Area | Score |
 |---|---|
 ${g.areas.map((a) => `| ${a.name} | ${bar(a.score)} |`).join('\n')}
@@ -2414,7 +3202,7 @@ ${sampleSheet(checks, { rubric: name })}
 
 ${RULES}
 
-5. **Score.** Add up the points of every check you answered \`pass\`, plus half for \`part\`. Divide by the points of every check you answered \`pass\`, \`part\` or \`fail\`, and multiply by 100. **A** is 90 or more, **B** 80, **C** 70, **D** 60, and **F** below that.${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what it would be with the blocker fixed.' : ''} If you answered less than three quarters of the points, say it's not graded yet.
+5. **Score.** ${rubric.parts ? `Do this twice, for the two halves of the question: ${rubric.parts.map((p) => `"${p.asks}" (${p.areas.map((a) => AREAS[a]).join(', ')})`).join(' and ')}. The grade is the lower of the two. ` : ''}Add up the points of every check you answered \`pass\`, plus half for \`part\`. Divide by the points of every check you answered \`pass\`, \`part\` or \`fail\`, and multiply by 100. **A** is 90 or more, **B** 80, **C** 70, **D** 60, and **F** below that.${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what it would be with the blocker fixed.' : ''} If you answered less than three quarters of the points, say it's not graded yet.
 6. **Report** the question with its answer (${words}) and the grade, then ${rubric.praiseFirst ? 'what went well, then what to work on' : 'what to fix first: blockers, then the failed checks with the most points'}. Or paste your answers at ${SITE} to get the full report.
 
 ## Checks
@@ -2640,22 +3428,31 @@ function settle(project, flags, node, head = {}) {
   return { custom: flags.strict ? { ...custom, strict: true } : custom, kinds: named.kinds ?? own.kinds, isOwn: !asked && !flags.strict };
 }
 
-/** The last changes, newest first. An incomplete clone can't say who did how much, so there it's only the last one. */
+/** The latest changes, newest first, with the files each one touched; and whether this clone lacks the older ones. */
 function historyOf(project) {
-  const log = (project.git('log', '-n', '3000', '--no-merges', '--format=%aI%x09%aN') ?? '').split('\n').filter(Boolean);
-  const cut = project.git('rev-parse', '--is-shallow-repository')?.trim() === 'true';
-  return log.slice(0, cut ? 1 : undefined).map((line) => ({ date: line.split('\t')[0], author: line.split('\t')[1] ?? '' }));
+  const log = project.git('log', '-n', '3000', '--no-merges', '--no-renames', '--relative', '--name-only', '--format=%x01%aI%x02%aN%x02%B%x02') ?? '';
+  const commits = log
+    .split('\x01')
+    .slice(1)
+    .map((entry) => entry.split('\x02'))
+    .map(([date, author, message, names = '']) => ({ date, author, message, files: names.split('\n').filter(Boolean) }));
+  return { commits, isCut: project.git('rev-parse', '--is-shallow-repository')?.trim() === 'true' };
 }
 
-function churnOf(project) {
-  const churn = {};
-  for (const name of (project.git('log', '-n', '300', '--format=', '--name-only', '--no-renames', '--relative') ?? '').split('\n'))
-    if (name) churn[name] = (churn[name] ?? 0) + 1;
-  return churn;
+/** The branch this is and how many commits it has of its own; null on the main one. */
+function branchOf(project) {
+  const name = project.git('rev-parse', '--abbrev-ref', 'HEAD')?.trim();
+  const main = project.git('rev-parse', '--abbrev-ref', 'origin/HEAD')?.trim();
+  const base = [main, 'origin/main', 'origin/master', 'main', 'master'].find(
+    (ref) => ref && ref !== name && project.git('rev-parse', '--verify', '-q', `${ref}^{commit}`),
+  );
+  if (!base || !name || ['main', 'master', 'HEAD', base.replace(/^origin\//, '')].includes(name)) return null;
+  const ahead = Number(project.git('rev-list', '--count', `${base}..HEAD`)?.trim() ?? 0);
+  return ahead ? { name, base, ahead } : null;
 }
 
 const scanProject = (project, kinds, { ignore } = {}, changed = null) => {
-  const scanned = scan(project.files, { kinds, ignore, changed, churn: churnOf(project), history: historyOf(project) });
+  const scanned = scan(project.files, { kinds, ignore, changed, ...historyOf(project), branch: branchOf(project) });
   if (!scanned.size.lines) refuse(`No source code found in ${project.dir}.`);
   const gone = scanned.kinds.includes('library') ? removedNames(project) : [];
   if (gone.length) scanned.leads.versioning = { total: gone.length, shown: gone.slice(0, 6) };
@@ -2750,7 +3547,8 @@ function runScan([dir = '.'], flags, node) {
   }
   const repo = `${project.name} @ ${project.commit || 'no commit'}`;
   const sheetRubric = own && Object.keys(custom).some((k) => !['kinds', 'ignore'].includes(k)) ? 'own (code-grade.json)' : rubricCode(custom);
-  return { text: brief(scanned, { repo, custom, sheetRubric, change: note, scoreCommand: `${node.command} score answers.txt${where}` }) };
+  const isChosen = Boolean(custom.rubric || custom.asks || flags.since || sheet);
+  return { text: brief(scanned, { repo, custom, sheetRubric, change: note, isChosen, scoreCommand: `${node.command} score answers.txt${where}` }) };
 }
 
 function gradeSheet(project, text, flags, node) {
@@ -2880,6 +3678,6 @@ async function main(argv) {
   if (summary && text && argv[0] === 'check') tools.fs.appendFileSync(summary, `${text}\n${note}`);
 }
 
-globalThis.codeGrader = { VERSION, AREAS, KINDS, RUBRICS, WORDS, WEIGHTS, CHECKS, checksFor, customProblems, picksOf, questionOf, readRubric, rubricCode, rubricName, withRubric, askedOf, pageOf, scan, isOwn, worthReading, grade, parseAnswers, parsePlace, excerpt, answerProblems, commitIn, lineCounter, placesIn, letterFor, brief, report, afterBlockers, settingsIn, hideSecrets, handbook, SITE };
+globalThis.codeGrader = { VERSION, AREAS, KINDS, RUBRICS, WORDS, WEIGHTS, CHECKS, checksFor, customProblems, picksOf, questionOf, readRubric, rubricCode, rubricName, withRubric, askedOf, pageOf, scan, isOwn, worthReading, grade, parseAnswers, parsePlace, excerpt, answerProblems, commitIn, lineCounter, placesIn, letterFor, brief, report, afterBlockers, partSays, settingsIn, hideSecrets, handbook, SITE };
 if (typeof document === 'undefined' && typeof process !== 'undefined' && !globalThis.codeGraderNoMain) main(process.argv.slice(2));
 })();

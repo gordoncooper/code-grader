@@ -7,7 +7,7 @@
 //
 // Two lines for the same check mean two problems, and the worse answer counts.
 import { AREAS, KINDS } from './checks.mjs';
-import { checksFor, questionOf, readRubric, rubricName, wordFor } from './rubrics.mjs';
+import { checksFor, partsOf, questionOf, readRubric, rubricName, wordFor } from './rubrics.mjs';
 import { factFor } from './scan.mjs';
 
 const RANK = { fail: 4, part: 3, pass: 2, skip: 1, na: 0 };
@@ -118,15 +118,17 @@ export function sheetProblems(answers, checks, lineCount, asked = askedOf(checks
   return out;
 }
 
-export const letterFor = (score) => (score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F');
+export const letterFor = (score) => (score === null ? null : score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F');
 
 const worth = (verdict, strict) => ({ pass: 1, part: strict ? 0 : 0.5, fail: 0 })[verdict];
 const counts = (r) => r.verdict in { pass: 1, part: 1, fail: 1 };
+const points = (list) => list.reduce((n, r) => n + r.weight, 0);
 
-function percent(results, strict, lift = () => false) {
-  const total = results.reduce((n, r) => n + r.weight, 0);
-  if (!total) return null;
-  return Math.round((100 * results.reduce((n, r) => n + r.weight * (lift(r) ? 1 : worth(r.verdict, strict)), 0)) / total);
+/** The points earned, as a share of the points there were. Checks in `fixed` count as passed. */
+function percent(results, strict, fixed = []) {
+  const counted = results.filter(counts);
+  if (!counted.length) return null;
+  return Math.round((100 * counted.reduce((n, r) => n + r.weight * (fixed.includes(r) ? 1 : worth(r.verdict, strict)), 0)) / points(counted));
 }
 
 /** One result per check: the worse of its answers, a fact when nobody answered, or unanswered. */
@@ -144,29 +146,37 @@ function resolve(check, answers, facts, kinds) {
   return { ...base, verdict: fact.verdict, by: 'scan', where: fact.where, note: fact.note, problems };
 }
 
+const isBroken = (r) => r.blocker && r.verdict === 'fail';
+
+/**
+ * How one part of a rubric stands with `fixed` counting as passed: { score, letter, blocked }. A failed blocker is an F. Without enough
+ * answers there is no letter.
+ */
+function standing(results, strict, fixed = []) {
+  const applicable = results.filter((r) => r.verdict !== 'na');
+  const enough = points(applicable.filter(counts)) >= NEEDED * points(applicable) && !(strict && applicable.some((r) => r.blocker && !counts(r)));
+  const score = percent(results, strict, fixed);
+  const blocked = results.some((r) => isBroken(r) && !fixed.includes(r));
+  return { score, letter: !enough ? null : blocked ? 'F' : letterFor(score), blocked };
+}
+
+/** The lowest of several standings, which is what the whole is worth: a strong part doesn't make up for a weak one. */
+function lowest(standings) {
+  const there = standings.filter((s) => s.score !== null);
+  if (!there.length || there.some((s) => !s.letter)) return { score: there.length ? Math.min(...there.map((s) => s.score)) : null, letter: null };
+  return there.reduce((worst, s) => (s.letter > worst.letter || (s.letter === worst.letter && s.score < worst.score) ? s : worst));
+}
+
 /** The grade. `facts` come from the scanner, `answers` from a grader, and `custom` says which rubric it is. */
 export function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo = '' }) {
   const strict = Boolean(custom.strict);
-  const checks = checksFor({ kinds, custom });
-  const results = checks.map((c) => resolve(c, answers, facts, kinds));
-  const counted = results.filter(counts);
+  const results = checksFor({ kinds, custom }).map((c) => resolve(c, answers, facts, kinds));
+  const parts = partsOf(custom).map(({ asks, areas }) => ({ asks, results: results.filter((r) => areas.includes(r.area)) }));
+  const whole = (fixed) => lowest(parts.map((p) => standing(p.results, strict, fixed)));
+  const blockers = results.filter(isBroken);
+  const pick = ({ score, letter }) => ({ score, letter });
+  const { score, letter } = whole([]);
   const applicable = results.filter((r) => r.verdict !== 'na');
-  const points = (list) => list.reduce((n, r) => n + r.weight, 0);
-  const answered = points(counted) / (points(applicable) || 1);
-  const blockers = counted.filter((r) => r.blocker && r.verdict === 'fail');
-  const openBlockers = strict ? applicable.filter((r) => r.blocker && !counts(r)) : [];
-  const complete = answered >= NEEDED && !openBlockers.length;
-  const score = percent(counted, strict);
-  const cleared = percent(counted, strict, (r) => blockers.includes(r));
-  const letter = !complete ? null : blockers.length ? 'F' : letterFor(score);
-  const areas = Object.entries(AREAS).map(([id, name]) => ({
-    id,
-    name,
-    score: percent(
-      counted.filter((r) => r.area === id),
-      strict,
-    ),
-  }));
   return {
     repo,
     kinds,
@@ -174,15 +184,23 @@ export function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo 
     asks: questionOf(custom),
     strict,
     score,
-    areas,
+    parts: parts.map((p) => ({ asks: p.asks, ...standing(p.results, strict) })),
+    areas: Object.entries(AREAS).map(([id, name]) => ({
+      id,
+      name,
+      score: percent(
+        results.filter((r) => r.area === id),
+        strict,
+      ),
+    })),
     results,
-    complete,
+    complete: letter !== null,
     letter,
     word: letter && wordFor(letter, custom),
     blockers: blockers.map((r) => r.id),
-    withoutBlockers: blockers.length ? { score: cleared, letter: letterFor(cleared) } : null,
-    answered: Math.round(answered * 100),
-    fixFirst: fixFirst(counted, strict),
+    withoutBlockers: blockers.length ? pick(whole(blockers)) : null,
+    answered: Math.round((100 * points(applicable.filter(counts))) / (points(applicable) || 1)),
+    fixFirst: fixFirst(parts, strict).map(({ id, fixed }) => ({ id, then: pick(whole(fixed)) })),
     changes: {
       ignored: custom.ignore ?? [],
       skipped: Object.keys(custom.skip ?? {}),
@@ -192,17 +210,16 @@ export function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo 
   };
 }
 
-/** What to fix, most valuable first: blockers, then the points each would earn; with the grade after each step. */
-function fixFirst(counted, strict) {
+/** What to fix, most valuable first, with what is fixed by then: blockers, then whatever adds most to the part that is lowest. */
+function fixFirst(parts, strict) {
   const lost = (r) => r.weight * (1 - worth(r.verdict, strict));
-  const order = counted
-    .filter((r) => lost(r) > 0)
-    .sort((a, b) => Number(b.blocker && b.verdict === 'fail') - Number(a.blocker && a.verdict === 'fail') || lost(b) - lost(a));
-  const done = new Set();
-  return order.map((r) => {
-    done.add(r);
-    const score = percent(counted, strict, (x) => done.has(x));
-    const blocked = counted.some((x) => x.blocker && x.verdict === 'fail' && !done.has(x));
-    return { id: r.id, then: { score, letter: blocked ? 'F' : letterFor(score) } };
-  });
+  const byLoss = (list) => list.filter((r) => counts(r) && lost(r) > 0).sort((a, b) => lost(b) - lost(a));
+  const blockers = byLoss(parts.flatMap((p) => p.results).filter(isBroken));
+  const left = parts.map((p) => ({ ...p, todo: byLoss(p.results.filter((r) => !isBroken(r))) }));
+  const fixed = [...blockers];
+  while (left.some((p) => p.todo.length)) {
+    const [next] = left.filter((p) => p.todo.length).sort((a, b) => percent(a.results, strict, fixed) - percent(b.results, strict, fixed));
+    fixed.push(next.todo.shift());
+  }
+  return fixed.map((r, i) => ({ id: r.id, fixed: fixed.slice(0, i + 1) }));
 }

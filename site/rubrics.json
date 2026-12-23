@@ -19,7 +19,7 @@
  "rubrics": {
   "overall": {
    "asks": "Is this good code?",
-   "about": "A bit of everything. Start here if you only want one grade.",
+   "about": "Whether it works, and whether it is easy to work on. Start here if you only want one grade.",
    "checks": {
     "runs": {
      "weight": 5,
@@ -126,10 +126,14 @@
      "blocker": false
     },
     "readable": {
-     "weight": 2,
+     "weight": 5,
      "blocker": false
     },
     "boundaries": {
+     "weight": 5,
+     "blocker": false
+    },
+    "easy-to-change": {
      "weight": 5,
      "blocker": false
     },
@@ -138,6 +142,10 @@
      "blocker": false
     },
     "one-home": {
+     "weight": 2,
+     "blocker": false
+    },
+    "no-dead-weight": {
      "weight": 2,
      "blocker": false
     },
@@ -161,10 +169,6 @@
      "weight": 2,
      "blocker": false
     },
-    "dev-setup": {
-     "weight": 2,
-     "blocker": false
-    },
     "keyboard": {
      "weight": 2,
      "blocker": false
@@ -179,6 +183,10 @@
     },
     "pipes": {
      "weight": 1,
+     "blocker": false
+    },
+    "dev-setup": {
+     "weight": 2,
      "blocker": false
     },
     "settings": {
@@ -1406,13 +1414,6 @@
    "area": "usable"
   },
   {
-   "id": "dev-setup",
-   "ask": "Can a contributor, human or agent, set up and test it with documented commands?",
-   "fail": "The commands aren't written down, or one of them fails.",
-   "look": "Run them in a fresh environment on a current version of the language.",
-   "area": "usable"
-  },
-  {
    "id": "light",
    "ask": "Is it light to carry?",
    "fail": "It brings many packages for a small job, or runs scripts when it is installed.",
@@ -1453,6 +1454,13 @@
    "ask": "Does it behave in a script or a pipe?",
    "fail": "It prompts, colors or draws progress bars when the output isn't a terminal, or crashes when the pipe closes.",
    "area": "usable"
+  },
+  {
+   "id": "dev-setup",
+   "ask": "Can a contributor, human or agent, set up and test it with documented commands?",
+   "fail": "The commands aren't written down, or one of them fails.",
+   "look": "Run them in a fresh environment on a current version of the language.",
+   "area": "kept"
   },
   {
    "id": "deployable",

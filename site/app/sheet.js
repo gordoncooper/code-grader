@@ -2,7 +2,7 @@
 import { copy, download, h, openDialog, prose, say } from './dom.js';
 import { ring, tick } from './marks.js';
 
-const { KINDS, RUBRICS, afterBlockers, brief, hideSecrets, parsePlace, questionOf, report, rubricCode, rubricName } = codeGrader;
+const { KINDS, RUBRICS, afterBlockers, brief, hideSecrets, parsePlace, partSays, questionOf, report, rubricCode, rubricName } = codeGrader;
 
 const WORDS = { pass: 'Pass', part: 'Part', fail: 'Fail', na: 'N/A', skip: 'Skip' };
 const plainLetter = (letter) => `${'AF'.includes(letter) ? 'an' : 'a'} ${letter}`;
@@ -67,7 +67,22 @@ function aboutView(work, draw) {
       ? h('p', { class: 'wrong' }, `Some answers are about commit ${work.answersFrom}. The code here is from ${work.sha}, so they may be out of date.`)
       : null,
     h('div', { class: 'dials' }, questionPicker(work, draw), h('fieldset', {}, h('legend', {}, 'Kind'), kinds)),
+    fitsView(work, draw),
   );
+}
+
+/** Other questions that this project shows signs of. Only next to the general one: whoever picked another has made up their mind. */
+function fitsView(work, draw) {
+  const fits = rubricCode(work.custom) === 'overall' ? (work.scanned.fits ?? []).filter((f) => f.rubric !== 'change').slice(0, 2) : [];
+  const change = (rubric) => () => {
+    work.useRubric({ rubric });
+    draw();
+    document.querySelector('.question select').value = rubric;
+  };
+  const items = fits.map(({ rubric, why }) =>
+    h('li', {}, h('button', { class: 'link', type: 'button', onclick: change(rubric) }, RUBRICS[rubric].asks), ` Because ${why}.`),
+  );
+  return items.length ? h('div', { class: 'fits' }, h('p', {}, 'Other questions that fit this project:'), h('ul', {}, items)) : null;
 }
 
 /** Another question for the same code. The answers that both ask for stay. */
@@ -189,6 +204,21 @@ function stampView(g) {
   return h('div', { class: 'stamp' }, h('div', { class: 'ring' }, ring(), h('b', {}, g.letter ?? '?')), h('p', { role: 'status' }, ...words));
 }
 
+/** The two halves of the grade, when the question has two. The lower one is the grade. */
+const partsView = ({ parts }) =>
+  parts.length > 1
+    ? h(
+        'div',
+        { class: 'parts' },
+        h(
+          'dl',
+          {},
+          parts.map((p) => h('div', {}, h('dt', {}, p.asks), h('dd', {}, partSays(p)))),
+        ),
+        h('p', {}, 'The grade is the lower of the two.'),
+      )
+    : null;
+
 function barView({ name, score }) {
   const fill = h('b');
   fill.style.width = `${score ?? 0}%`;
@@ -229,6 +259,7 @@ function gradeView(work, g) {
     { class: 'sheet grade', 'aria-label': 'Grade' },
     h('h2', { class: 'asks' }, g.asks),
     stampView(g),
+    partsView(g),
     h('div', { class: 'bars' }, g.areas.flatMap(barView)),
     g.fixFirst.length ? fixesView(g.fixFirst) : null,
     alsoView(work, () => replaceSheet(work)),

@@ -213,22 +213,31 @@ function settle(project, flags, node, head = {}) {
   return { custom: flags.strict ? { ...custom, strict: true } : custom, kinds: named.kinds ?? own.kinds, isOwn: !asked && !flags.strict };
 }
 
-/** The last changes, newest first. An incomplete clone can't say who did how much, so there it's only the last one. */
+/** The latest changes, newest first, with the files each one touched; and whether this clone lacks the older ones. */
 function historyOf(project) {
-  const log = (project.git('log', '-n', '3000', '--no-merges', '--format=%aI%x09%aN') ?? '').split('\n').filter(Boolean);
-  const cut = project.git('rev-parse', '--is-shallow-repository')?.trim() === 'true';
-  return log.slice(0, cut ? 1 : undefined).map((line) => ({ date: line.split('\t')[0], author: line.split('\t')[1] ?? '' }));
+  const log = project.git('log', '-n', '3000', '--no-merges', '--no-renames', '--relative', '--name-only', '--format=%x01%aI%x02%aN%x02%B%x02') ?? '';
+  const commits = log
+    .split('\x01')
+    .slice(1)
+    .map((entry) => entry.split('\x02'))
+    .map(([date, author, message, names = '']) => ({ date, author, message, files: names.split('\n').filter(Boolean) }));
+  return { commits, isCut: project.git('rev-parse', '--is-shallow-repository')?.trim() === 'true' };
 }
 
-function churnOf(project) {
-  const churn = {};
-  for (const name of (project.git('log', '-n', '300', '--format=', '--name-only', '--no-renames', '--relative') ?? '').split('\n'))
-    if (name) churn[name] = (churn[name] ?? 0) + 1;
-  return churn;
+/** The branch this is and how many commits it has of its own; null on the main one. */
+function branchOf(project) {
+  const name = project.git('rev-parse', '--abbrev-ref', 'HEAD')?.trim();
+  const main = project.git('rev-parse', '--abbrev-ref', 'origin/HEAD')?.trim();
+  const base = [main, 'origin/main', 'origin/master', 'main', 'master'].find(
+    (ref) => ref && ref !== name && project.git('rev-parse', '--verify', '-q', `${ref}^{commit}`),
+  );
+  if (!base || !name || ['main', 'master', 'HEAD', base.replace(/^origin\//, '')].includes(name)) return null;
+  const ahead = Number(project.git('rev-list', '--count', `${base}..HEAD`)?.trim() ?? 0);
+  return ahead ? { name, base, ahead } : null;
 }
 
 const scanProject = (project, kinds, { ignore } = {}, changed = null) => {
-  const scanned = scan(project.files, { kinds, ignore, changed, churn: churnOf(project), history: historyOf(project) });
+  const scanned = scan(project.files, { kinds, ignore, changed, ...historyOf(project), branch: branchOf(project) });
   if (!scanned.size.lines) refuse(`No source code found in ${project.dir}.`);
   const gone = scanned.kinds.includes('library') ? removedNames(project) : [];
   if (gone.length) scanned.leads.versioning = { total: gone.length, shown: gone.slice(0, 6) };
@@ -323,7 +332,8 @@ function runScan([dir = '.'], flags, node) {
   }
   const repo = `${project.name} @ ${project.commit || 'no commit'}`;
   const sheetRubric = own && Object.keys(custom).some((k) => !['kinds', 'ignore'].includes(k)) ? 'own (code-grade.json)' : rubricCode(custom);
-  return { text: brief(scanned, { repo, custom, sheetRubric, change: note, scoreCommand: `${node.command} score answers.txt${where}` }) };
+  const isChosen = Boolean(custom.rubric || custom.asks || flags.since || sheet);
+  return { text: brief(scanned, { repo, custom, sheetRubric, change: note, isChosen, scoreCommand: `${node.command} score answers.txt${where}` }) };
 }
 
 function gradeSheet(project, text, flags, node) {

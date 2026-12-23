@@ -70,9 +70,9 @@ Points are in brackets.
 **Usable**
 - **quickstart** (2) Do the README's first steps work exactly as written? *Fail:* A step fails, or there are no steps. *How:* Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.
 - **docs-true** (2) Do the docs match the code? *Fail:* A documented option, default, example or result is wrong. (When the code is fine and only the docs are wrong, it goes here.) *How:* Work out what the code does for each documented example, option and stated result. Don't skim: one wrong result hides among many right ones.
-- **dev-setup** (5) Can a contributor, human or agent, set up and test it with documented commands? *Fail:* The commands aren't written down, or one of them fails. *How:* Run them in a fresh environment on a current version of the language.
 
 **Looked after**
+- **dev-setup** (5) Can a contributor, human or agent, set up and test it with documented commands? *Fail:* The commands aren't written down, or one of them fails. *How:* Run them in a fresh environment on a current version of the language.
 - **traceable** (2) When it goes wrong in use, does its output say what failed and where? *Fail:* It logs nothing, or its messages don't say which item or step failed.
 - **settings** (2) Is whatever differs between machines set outside the code, and documented? *Fail:* An address, path or credential that varies is written into the code, or a setting it needs is mentioned nowhere. *How:* Doesn't apply when: nothing varies between machines.
 - **ci** (2) Do tests run automatically on every change? *Fail:* No CI. (Part: CI that runs no tests, or not on every change.)

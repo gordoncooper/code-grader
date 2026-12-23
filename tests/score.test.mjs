@@ -4,7 +4,8 @@ import { checksFor } from '../src/rubrics.mjs';
 import { excerpt, grade, letterFor, lineCounter, parseAnswers, placesIn, settingsIn, sheetProblems } from '../src/score.mjs';
 import { report } from '../src/render.mjs';
 
-const all = (verdict, changes = {}) => checksFor().map(({ id }) => ({ id, verdict: changes[id] ?? verdict, where: ['a.py:1'], problem: 'p', fix: 'f' }));
+const all = (verdict, changes = {}, custom = {}) =>
+  checksFor({ custom }).map(({ id }) => ({ id, verdict: changes[id] ?? verdict, where: ['a.py:1'], problem: 'p', fix: 'f' }));
 const graded = (changes, more = {}) => grade({ answers: all('pass', changes), ...more });
 
 test('answers are read out of whatever a grader wraps them in', () => {
@@ -51,10 +52,36 @@ test('any file can be cited, whatever its name', () => {
 
 test('the score is points earned out of points that apply', () => {
   assert.equal(graded().score, 100);
-  const total = checksFor().reduce((n, c) => n + c.weight, 0);
-  assert.equal(graded({ 'main-paths': 'fail', 'bad-input': 'part' }).score, Math.round((100 * (total - 5 - 1)) / total));
-  assert.equal(graded({ 'main-paths': 'fail', races: 'na' }).score, Math.round((100 * (total - 2 - 5)) / (total - 2)));
+  const custom = { rubric: 'change' };
+  const total = checksFor({ custom }).reduce((n, c) => n + c.weight, 0);
+  const score = (changes) => graded(changes, { custom, answers: all('pass', changes, custom) }).score;
+  assert.equal(score({ 'as-described': 'fail', readable: 'part' }), Math.round((100 * (total - 5 - 1)) / total));
+  assert.equal(score({ 'as-described': 'fail', races: 'na' }), Math.round((100 * (total - 2 - 5)) / (total - 2)));
   assert.deepEqual([90, 89, 80, 70, 60, 59].map(letterFor), ['A', 'B', 'B', 'C', 'D', 'F']);
+});
+
+test('good code has to work and be easy to work on: the grade is the lower of the two', () => {
+  const messy = graded({ readable: 'fail', boundaries: 'fail', 'easy-to-change': 'fail', 'one-home': 'fail' });
+  const [works, workable] = messy.parts;
+  assert.deepEqual([works.letter, workable.letter, messy.letter, messy.score], ['A', 'D', 'D', workable.score]);
+  const buggy = graded({ 'main-paths': 'fail', 'edge-cases': 'fail', 'errors-surface': 'fail' });
+  assert.equal(buggy.parts[1].score, 100);
+  assert.equal(buggy.letter, buggy.parts[0].letter);
+  assert.match(report(messy), /Does it work\? \*\*Yes: A \(100\/100\)\*\*\n- Is it easy to work on\? \*\*Barely: D/);
+  assert.equal(graded({ secrets: 'fail' }).parts[1].letter, 'A', 'a blocker fails its own half');
+  const half = grade({ answers: all('pass').filter((a) => !['readable', 'boundaries', 'easy-to-change'].includes(a.id)) });
+  assert.deepEqual([half.parts[0].letter, half.parts[1].letter, half.letter], ['A', null, null], 'both halves need answers');
+  assert.equal(grade({ answers: all('pass', {}, { rubric: 'security' }), custom: { rubric: 'security' } }).parts.length, 1);
+});
+
+test('what to fix first is what raises the lower half', () => {
+  const g = graded({ 'main-paths': 'fail', readable: 'fail', 'easy-to-change': 'fail', 'tests-bite': 'fail' });
+  assert.notEqual(g.fixFirst[0].id, 'main-paths', 'it scores as much, but the other half is lower');
+  const scores = g.fixFirst.map((f) => f.then.score);
+  assert.deepEqual(
+    scores,
+    [...scores].sort((a, b) => a - b),
+  );
 });
 
 test('a failed blocker is an F that says what fixing it gives; a partial one is not', () => {
@@ -77,11 +104,12 @@ test('a strict rubric gives nothing for "part", and wants every blocker answered
 });
 
 test('there is no letter until three quarters of the points are answered', () => {
+  const custom = { rubric: 'takeover' };
   const answered = (share) => {
-    const total = checksFor().reduce((n, c) => n + c.weight, 0);
+    const total = checksFor({ custom }).reduce((n, c) => n + c.weight, 0);
     let points = 0;
-    const some = checksFor().filter((c) => (points + c.weight <= total * share ? (points += c.weight) : false));
-    return grade({ answers: some.map(({ id }) => ({ id, verdict: 'pass', where: [], problem: '', fix: '' })) });
+    const some = checksFor({ custom }).filter((c) => (points + c.weight <= total * share ? (points += c.weight) : false));
+    return grade({ answers: some.map(({ id }) => ({ id, verdict: 'pass', where: [], problem: '', fix: '' })), custom });
   };
   const [short, enough] = [answered(0.74), answered(0.77)];
   assert.ok(short.answered >= 70 && enough.answered <= 78, `${short.answered}, ${enough.answered}`);

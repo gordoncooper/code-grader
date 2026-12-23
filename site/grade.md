@@ -1,6 +1,6 @@
 # Is this good code?
 
-A bit of everything. Start here if you only want one grade. This page is everything you need to answer that question about a project's code.
+Whether it works, and whether it is easy to work on. Start here if you only want one grade. This page is everything you need to answer that question about a project's code.
 
 Another question? [Is it basically sound?](https://gordoncooper.github.io/code-grader/rubrics/quick.md) · [Is it safe from attackers?](https://gordoncooper.github.io/code-grader/rubrics/security.md) · [Is it ready for real users?](https://gordoncooper.github.io/code-grader/rubrics/launch.md) · [Can I depend on it?](https://gordoncooper.github.io/code-grader/rubrics/adopt.md) · [Could someone new take it over?](https://gordoncooper.github.io/code-grader/rubrics/takeover.md) · [Did the AI do the job properly?](https://gordoncooper.github.io/code-grader/rubrics/ai-built.md) · [Is it good work for someone learning?](https://gordoncooper.github.io/code-grader/rubrics/learning.md) · [Is this change safe to merge?](https://gordoncooper.github.io/code-grader/rubrics/change.md)
 
@@ -38,7 +38,7 @@ races na
 - Blockers (⛔) fail the whole grade, so for each one say who does what and what goes wrong. If you can't, it's a `part`.
 - Something that fails only because of your sandbox (no network, running as root) doesn't count against the code.
 
-5. **Score.** Add up the points of every check you answered `pass`, plus half for `part`. Divide by the points of every check you answered `pass`, `part` or `fail`, and multiply by 100. **A** is 90 or more, **B** 80, **C** 70, **D** 60, and **F** below that. If any blocker (⛔) failed, the grade is **F**; also say what it would be with the blocker fixed. If you answered less than three quarters of the points, say it's not graded yet.
+5. **Score.** Do this twice, for the two halves of the question: "Does it work?" (Works, Secure, Robust, Usable) and "Is it easy to work on?" (Tested, Clear, Looked after). The grade is the lower of the two. Add up the points of every check you answered `pass`, plus half for `part`. Divide by the points of every check you answered `pass`, `part` or `fail`, and multiply by 100. **A** is 90 or more, **B** 80, **C** 70, **D** 60, and **F** below that. If any blocker (⛔) failed, the grade is **F**; also say what it would be with the blocker fixed. If you answered less than three quarters of the points, say it's not graded yet.
 6. **Report** the question with its answer (A "Yes", B "Mostly", C "Partly", D "Barely", F "No") and the grade, then what to fix first: blockers, then the failed checks with the most points. Or paste your answers at https://gordoncooper.github.io/code-grader/ to get the full report.
 
 ## Checks
@@ -71,19 +71,21 @@ Points are in brackets.
 - **tests-failures** (2) Do tests cover errors and edge cases? *Fail:* Nothing tests bad input, a failing dependency or an edge case.
 
 **Clear**
-- **readable** (2) Can a newcomer follow a main flow the first time? *Fail:* A name says something the code doesn't do, or a tricky part gives no reason why it is that way.
+- **readable** (5) Can a newcomer follow a main flow the first time? *Fail:* A name says something the code doesn't do, or a tricky part gives no reason why it is that way.
 - **boundaries** (5) Does each module have one job, with dependencies pointing one way? *Fail:* Core rules are tangled with I/O, UI or database code, modules import each other in a circle, or one large file does several jobs.
+- **easy-to-change** (5) Can a likely change be made in one place? *Fail:* It takes matching edits in more than three places, and nothing tells you when you missed one. *How:* Pick a small, likely feature, such as a new field, option or format. List every place you would edit, and what would warn you.
 - **small-units** (2) Are functions short and simple? *Fail:* More than 10% of functions are over 60 lines or have over 15 branches. (Part: more than 3%.)
 - **one-home** (2) Does each piece of logic live in one place? *Fail:* More than 10% of source lines are copies of other lines. (Part: more than 4%.)
+- **no-dead-weight** (2) Is everything there used and needed? *Fail:* Unused functions, files, dependencies or options, or layers built for a need that isn't there.
 - **honest-types** (1) Do interfaces say what they take and return? *Fail:* Most public functions have neither types nor docs, or type checking is switched off where data crosses a boundary.
 - **one-style** (1) Does a formatter or linter keep the style? *Fail:* None is set up. (Part: set up, but nothing runs it automatically.)
 
 **Usable**
 - **quickstart** (5) Do the README's first steps work exactly as written? *Fail:* A step fails, or there are no steps. *How:* Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.
 - **docs-true** (2) Do the docs match the code? *Fail:* A documented option, default, example or result is wrong. (When the code is fine and only the docs are wrong, it goes here.) *How:* Work out what the code does for each documented example, option and stated result. Don't skim: one wrong result hides among many right ones.
-- **dev-setup** (2) Can a contributor, human or agent, set up and test it with documented commands? *Fail:* The commands aren't written down, or one of them fails. *How:* Run them in a fresh environment on a current version of the language.
 
 **Looked after**
+- **dev-setup** (2) Can a contributor, human or agent, set up and test it with documented commands? *Fail:* The commands aren't written down, or one of them fails. *How:* Run them in a fresh environment on a current version of the language.
 - **settings** (1) Is whatever differs between machines set outside the code, and documented? *Fail:* An address, path or credential that varies is written into the code, or a setting it needs is mentioned nowhere. *How:* Doesn't apply when: nothing varies between machines.
 - **ci** (2) Do tests run automatically on every change? *Fail:* No CI. (Part: CI that runs no tests, or not on every change.)
 - **locked-deps** (2) Does everyone who installs it get the same versions? *Fail:* Dependencies aren't declared. (Part: declared but not locked, where a lockfile is expected.) *How:* Doesn't apply when: it has no dependencies.

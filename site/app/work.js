@@ -2,6 +2,7 @@
 import { LoadProblem } from './load.js';
 
 const {
+  RUBRICS,
   answerProblems,
   checksFor,
   commitIn,
@@ -31,12 +32,12 @@ export class Work {
   }
 
   /** `rubric` is the one the reader chose. Without a choice, the project's own counts. */
-  static fromFiles({ files, repo, sha, change = null, history }, rubric) {
+  static fromFiles({ files, repo, sha, change = null, commits }, rubric) {
     const textOf = (path) => files.find((f) => f.path === path)?.text;
     const own = customFrom(textOf('code-grade.json'));
     const asked = rubric ?? (change ? { rubric: 'change' } : null);
     const custom = asked ? withRubric(own, asked) : own;
-    const scanned = scan(files, { kinds: own.kinds, ignore: own.ignore, changed: change?.files, history });
+    const scanned = scan(files, { kinds: own.kinds, ignore: own.ignore, changed: change?.files, commits });
     if (!scanned.size.lines) throw new LoadProblem('There is no source code in there that this can read.');
     scanned.read = scanned.read.slice(0, 25);
     const texts = new Map(files.map((f) => [f.path, f.text]));
@@ -209,6 +210,7 @@ function isSheet(s) {
   const texts = (list) => Array.isArray(list) && list.every((x) => typeof x === 'string');
   const each = (list, fits) => Array.isArray(list) && list.every((x) => x && fits(x));
   const places = (leads) => Object.values(leads ?? {}).every((l) => each(l?.shown, (x) => texts([x.where, x.means, x.line])));
+  const fits = (list) => list === undefined || each(list, (f) => Object.hasOwn(RUBRICS, f.rubric) && typeof f.why === 'string');
   const facts = (all) => all && Object.values(all).every((f) => f && texts([f.verdict, f.note]) && texts(f.where));
   return (
     texts([s?.repo, s?.sha]) &&
@@ -221,6 +223,7 @@ function isSheet(s) {
     texts(s.scanned.commands) &&
     Number.isFinite(s.scanned.size?.lines) &&
     Number.isFinite(s.scanned.size.testLines) &&
+    fits(s.scanned.fits) &&
     facts(s.scanned.facts) &&
     places(s.scanned.leads)
   );

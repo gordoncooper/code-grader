@@ -445,12 +445,6 @@ const usable = [
     look: "Work out what the code does for each documented example, option and stated result. Don't skim: one wrong result hides among many right ones.",
   },
   {
-    id: 'dev-setup',
-    ask: 'Can a contributor, human or agent, set up and test it with documented commands?',
-    fail: "The commands aren't written down, or one of them fails.",
-    look: 'Run them in a fresh environment on a current version of the language.',
-  },
-  {
     id: 'light',
     ask: 'Is it light to carry?',
     fail: 'It brings many packages for a small job, or runs scripts when it is installed.',
@@ -482,6 +476,12 @@ const usable = [
 ];
 
 const kept = [
+  {
+    id: 'dev-setup',
+    ask: 'Can a contributor, human or agent, set up and test it with documented commands?',
+    fail: "The commands aren't written down, or one of them fails.",
+    look: 'Run them in a fresh environment on a current version of the language.',
+  },
   {
     id: 'deployable',
     kinds: ['service', 'web'],

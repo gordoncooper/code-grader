@@ -68,15 +68,16 @@ const byArea = (checks) =>
     .map(([name, list]) => `**${name}**\n${list.map(checkLine).join('\n')}`)
     .join('\n\n');
 
+/** The scanner's leads for these checks, one per line. */
 function leadLines(leads, checks) {
   const lines = checks
     .filter((c) => leads[c.id])
     .map((c) => {
       const { total, shown } = leads[c.id];
       const more = total > shown.length ? ` (+${total - shown.length} more)` : '';
-      return shown.map((l) => `- ${c.id}: ${l.where} ${l.means}: \`${l.line.replace(/`/g, "'")}\``).join('\n') + more;
+      return shown.map((l) => `- ${c.id}: ${l.where} ${l.means}${l.line && `: \`${l.line.replace(/`/g, "'")}\``}`).join('\n') + more;
     });
-  return lines.length ? lines.join('\n') : '- None';
+  return lines.join('\n');
 }
 
 function readingList(read) {
@@ -88,7 +89,7 @@ function readingList(read) {
     lines += f.lines;
   }
   const total = read.reduce((n, f) => n + f.lines, 0);
-  const files = list.map((f) => `${f.path} (${f.lines})`).join(', ');
+  const files = list.map((f) => `${f.path} (${f.lines}${f.fixes > 2 ? `, fixed ${f.fixes} times` : ''})`).join(', ');
   return total <= BUDGET
     ? `Read all the source, ${total} lines: ${files}`
     : `Read about ${BUDGET.toLocaleString('en-US')} lines, starting with the files that matter most: ${files}`;
@@ -100,7 +101,14 @@ function readingList(read) {
  */
 export function brief(
   scanned,
-  { repo = 'NAME @ COMMIT', custom = {}, sheetRubric = rubricCode(custom), change = null, scoreCommand = `${COMMAND} score answers.txt` } = {},
+  {
+    repo = 'NAME @ COMMIT',
+    custom = {},
+    sheetRubric = rubricCode(custom),
+    change = null,
+    isChosen = false,
+    scoreCommand = `${COMMAND} score answers.txt`,
+  } = {},
 ) {
   const checks = checksFor({ kinds: scanned.kinds, custom });
   const open = askedOf(checks, scanned.facts, scanned.kinds);
@@ -108,9 +116,17 @@ export function brief(
     .filter((c) => !open.includes(c))
     .map((c) => [c.id, factFor(scanned.facts, c.id, scanned.kinds)])
     .map(([id, fact]) => `- ${id} ${fact.verdict}: ${fact.note}`);
+  const doubts = leadLines(
+    scanned.leads,
+    checks.filter((c) => !open.includes(c)),
+  );
   const settled = facts.length
-    ? `\n### Already settled by the scanner\nLeave these out, unless one is wrong; then answer it yourself and say why.\n${facts.join('\n')}\n`
+    ? `\n### Already settled by the scanner\nLeave these out, unless one is wrong; then answer it yourself and say why.\n${facts.join('\n')}\n${doubts && `\nLook here before you agree:\n${doubts}\n`}`
     : '';
+  const fits = isChosen ? [] : (scanned.fits ?? []).filter((f) => f.rubric !== rubricName(custom)).slice(0, 2);
+  const others = fits.map(
+    ({ rubric, why }) => `\`${RUBRICS[rubric].onlyChange ? '--since BASE' : `--rubric ${rubric}`}\` asks "${RUBRICS[rubric].asks}" (${why})`,
+  );
   const kind = scanned.kinds.join(', ') || 'none';
   const { size } = scanned;
   return `# ${questionOf(custom)} (Code Grader ${VERSION})
@@ -118,7 +134,7 @@ export function brief(
 Grade this project's code, to answer that question with a letter from A to F.${custom.strict ? ' This one is strict: `part` earns nothing, and every blocker needs an answer.' : ''}
 
 **${repo}** · rubric: ${rubricName(custom)} · kind: ${kind} · ${size.lines.toLocaleString('en-US')} lines of source in ${size.files} ${size.files === 1 ? 'file' : 'files'}, ${size.testLines.toLocaleString('en-US')} of tests · ${scanned.languages.map((l) => l.name).join(', ')}
-${change ? `\n${change}\n` : ''}
+${change ? `\n${change}\n` : ''}${others.length ? `\nAnother question may fit too, if you were asked for no particular one: ${others.join('; ')}.\n` : ''}
 ## 1. Read
 ${change ? 'Read the diff first, then only what you need around it.' : readingList(scanned.read)}
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
@@ -136,7 +152,7 @@ ${byArea(open)}
 
 ### Worth a look
 The scanner found these lines. Each is a maybe, not a problem.
-${leadLines(scanned.leads, open)}
+${leadLines(scanned.leads, open) || '- None'}
 ${settled}
 ## 4. Score
 First take the three passes you're least sure of and try to break each one. Then, in the project's folder, run \`${scoreCommand}\`, with the path to your answers. Fix anything it asks about, then reply with the report it prints. Can't run it? Reply with just the answers; pasting them at ${SITE} makes the report.
@@ -154,10 +170,22 @@ export function afterBlockers({ blockers, withoutBlockers: { letter, score } }, 
 }
 
 function headline(g) {
-  if (!g.letter) return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.strict ? ' and every blocker' : ''}.`;
+  if (!g.letter)
+    return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.parts.length > 1 ? ' of each half' : ''}${g.strict ? ' and every blocker' : ''}.`;
   if (!g.blockers.length) return `**${g.letter}** · ${g.score}/100`;
   return `**F** · blocked by ${g.blockers.map((b) => `**${b}**`).join(' and ')}. ${afterBlockers(g)}`;
 }
+
+/** How one part of the question stands, in a few words: "Mostly: B (85/100)". */
+export function partSays({ letter, score, blocked }) {
+  if (!letter) return score === null ? 'Not answered yet' : 'Not enough answers yet';
+  return `${WORDS[letter]}: ${letter} (${blocked ? 'a blocker failed' : `${score}/100`})`;
+}
+
+const partLines = ({ parts }) =>
+  parts.length > 1
+    ? `\n${parts.map((p) => `- ${p.asks} **${partSays(p)}**`).join('\n')}\n\nThe grade is the lower one: being good at one doesn't make up for the other.\n`
+    : '';
 
 const bar = (score) => (score === null ? '–' : `${'█'.repeat(Math.round(score / 10))}${'░'.repeat(10 - Math.round(score / 10))} ${score}`);
 
@@ -202,7 +230,7 @@ export function report(g, { codeAt = () => '' } = {}) {
   return `# ${g.asks} ${g.word ? `${g.word}.` : ''}
 
 ${headline(g)} · ${g.repo || 'this project'}
-${customNote(g.changes)}
+${partLines(g)}${customNote(g.changes)}
 | Area | Score |
 |---|---|
 ${g.areas.map((a) => `| ${a.name} | ${bar(a.score)} |`).join('\n')}
@@ -255,7 +283,7 @@ ${sampleSheet(checks, { rubric: name })}
 
 ${RULES}
 
-5. **Score.** Add up the points of every check you answered \`pass\`, plus half for \`part\`. Divide by the points of every check you answered \`pass\`, \`part\` or \`fail\`, and multiply by 100. **A** is 90 or more, **B** 80, **C** 70, **D** 60, and **F** below that.${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what it would be with the blocker fixed.' : ''} If you answered less than three quarters of the points, say it's not graded yet.
+5. **Score.** ${rubric.parts ? `Do this twice, for the two halves of the question: ${rubric.parts.map((p) => `"${p.asks}" (${p.areas.map((a) => AREAS[a]).join(', ')})`).join(' and ')}. The grade is the lower of the two. ` : ''}Add up the points of every check you answered \`pass\`, plus half for \`part\`. Divide by the points of every check you answered \`pass\`, \`part\` or \`fail\`, and multiply by 100. **A** is 90 or more, **B** 80, **C** 70, **D** 60, and **F** below that.${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what it would be with the blocker fixed.' : ''} If you answered less than three quarters of the points, say it's not graded yet.
 6. **Report** the question with its answer (${words}) and the grade, then ${rubric.praiseFirst ? 'what went well, then what to work on' : 'what to fix first: blockers, then the failed checks with the most points'}. Or paste your answers at ${SITE} to get the full report.
 
 ## Checks

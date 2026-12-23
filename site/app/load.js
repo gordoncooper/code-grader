@@ -106,7 +106,9 @@ export async function readGitHub({ name, ref, pull }, signal, tell) {
     repo: name,
     sha: commit.sha.slice(0, 10),
     change,
-    history: commits.filter((c) => c.parents.length < 2).map((c) => ({ date: c.commit.author.date, author: c.author?.login ?? c.commit.author.name })),
+    commits: commits
+      .filter((c) => c.parents.length < 2)
+      .map((c) => ({ date: c.commit.author.date, author: c.author?.login ?? c.commit.author.name, message: c.commit.message })),
     note: notes.filter(Boolean).join(' '),
   };
 }

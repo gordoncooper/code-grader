@@ -186,7 +186,9 @@ const NOT_FUNCTIONS = new Set(
 
 const AFTER_ARGUMENTS = { Go: 'map', PHP: 'use' }; // `func(a int) map[string]int {`, `function ($a) use ($b) {`
 /** The keyword, then what may stand before the name (`*`, or Go's receiver), then the name if there is one. */
-const functionWord = (lang) => new RegExp(`(?<![.\\w])(${lang.keyword})\\b\\s*\\*?\\s*(?:\\([^)]*\\)\\s*)?([\\w$]+(?=\\s*[(<[]))?`, 'g');
+const RECEIVER = '(?:<[^>]*>\\s*)?(?:[\\w.<>?*, ]+\\.)?'; // Kotlin: `fun <T> List<T>.second(`
+const functionWord = (lang) =>
+  new RegExp(`(?<![.\\w])(${lang.keyword})\\b\\s*\\*?\\s*(?:\\([^)]*\\)\\s*)?${lang.name === 'Kotlin' ? RECEIVER : ''}([\\w$]+(?=\\s*[(<[]))?`, 'g');
 
 /** Lines that can still belong to a header after its arguments: a return type, a constraint, `throws`. */
 const HEADER_GOES_ON = /^(where|throws|rethrows|async|->|:|=|_|\[|[)>,|&])/;
