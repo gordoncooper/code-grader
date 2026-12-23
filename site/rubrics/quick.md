@@ -65,4 +65,4 @@ Points are in brackets.
 - **readable** (2) Can a newcomer follow a main flow the first time? *Fail:* In one flow you had to stop and go back three times or more: a name that says something else, a hidden step, a tricky part with no reason given. (Part: once or twice.) *How:* Follow one main flow from start to end, and write down each stop.
 
 **Usable**
-- **quickstart** (5) Do the README's first steps work exactly as written? *Fail:* A step fails, or there are no steps. *How:* Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.
+- **quickstart** (2) Do the README's first steps work exactly as written? *Fail:* A step fails, or there are no steps. *How:* Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.

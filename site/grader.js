@@ -718,13 +718,13 @@ const RUBRICS = {
       errors-surface 5  bad-input 2  outside-calls 2  recovers 2  api-errors 2  ui-states 2  good-guest 1  exit-codes 2  data-checked 2
       has-tests 5  tests-bite 5  tests-failures 2
       readable 5  boundaries 5  easy-to-change 5  small-units 2  one-home 2  no-dead-weight 2  small-surface 2  one-style 1
-      quickstart 5  docs-true 2  keyboard 2  page-weight 1  help 1  pipes 1
+      quickstart 2  docs-true 2  keyboard 2  page-weight 1  help 1  pipes 1
       dev-setup 2  settings 1  ci 2  locked-deps 2  deployable 2  versioning 2  reproducible 2  license 1`,
   },
   quick: {
     asks: 'Is it basically sound?',
     about: 'A few minutes, and only what matters most. For a prototype, or a first look.',
-    checks: 'runs 5!  main-paths 5  data-safe 5!  secrets 5!  injection 5!  access 5!  errors-surface 5  readable 2  quickstart 5',
+    checks: 'runs 5!  main-paths 5  data-safe 5!  secrets 5!  injection 5!  access 5!  errors-surface 5  readable 2  quickstart 2',
   },
   security: {
     asks: 'Is it safe from attackers?',
@@ -3902,6 +3902,150 @@ function mistakesFor(source, read, most) {
   });
 }
 
+// ---------- src/swapper.mjs ----------
+// One small change at a time in somebody's code, and a way back that holds: when a second run starts, when this one is killed, and when
+// the file is edited meanwhile. A note outside the project says who is at work and what is changed right now.
+
+const FRESH = 10_000; // milliseconds in which a file that looks forgotten may still be in use
+
+const linesLike = (lines, line) => lines.filter((l) => l.trim() === line.trim()).length;
+
+/** The text with the mistake taken out. Whatever else was edited stays. Null when nobody can tell which line it was. */
+function withoutMistake(text, { before, after, was, now }) {
+  if (text === after) return before;
+  const [lines, old] = [text.split('\n'), before.split('\n')];
+  const [there, usual] = [linesLike(lines, now), linesLike(old, now)];
+  if (there <= usual) return linesLike(lines, was) >= linesLike(old, was) ? text : null; // gone already, if the right line is there
+  if (there > 1) return null;
+  return lines.map((l) => (l.trim() === now.trim() ? l.replace(now.trim(), () => was.trim()) : l)).join('\n');
+}
+
+class Swapper {
+  #fs;
+  #note;
+  #isRunning;
+  #uid;
+  #claim = null; // { pid, ends }, while this run has the project
+  #change = null; // { file, n, was, now, before, after }
+  #clock = 0;
+
+  constructor({ fs, isRunning, uid }, note) {
+    this.#fs = fs;
+    this.#note = note;
+    this.#isRunning = isRunning;
+    this.#uid = uid;
+  }
+
+  /**
+   * Claims the project for this process, until `ends` at the latest. Returns { busy } when another run has it, and { foreign }
+   * with the note's name when that isn't ours. When an earlier run was killed, it returns { repaired }, the place that is right again, or { stuck }, a sentence about the line that somebody has to look at.
+   */
+  begin(pid, ends) {
+    const gate = `${this.#note}.gate`; // one at a time from here on, so nobody starts while a line is still being repaired
+    if (!this.#enter(gate)) return { busy: true };
+    try {
+      const left = this.#readNote();
+      if (left?.isForeign) return { foreign: this.#note };
+      if (left && this.#isAtWork(left)) return { busy: true };
+      const found = left ? this.#repair(left.change) : {};
+      this.#claim = { pid, ends };
+      this.#remember();
+      return found;
+    } finally {
+      this.#fs.rmSync(gate, { force: true });
+    }
+  }
+
+  /** Makes a file that only one can make. One that has been there for long was left by a run that was killed in passing. */
+  #enter(gate) {
+    const age = Date.now() - (this.#fs.statSync(gate, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+    if (age > FRESH) this.#fs.rmSync(gate, { force: true });
+    try {
+      this.#fs.writeFileSync(gate, '', { flag: 'wx' });
+      return true;
+    } catch (error) {
+      if (error.code === 'EEXIST') return false;
+      throw error;
+    }
+  }
+
+  /** What is written down: { pid, ends, change }; null when there is no note. */
+  #readNote() {
+    const found = this.#fs.lstatSync(this.#note, { throwIfNoEntry: false });
+    if (!found) return null;
+    // The folder for temporary files can be shared. A note from somebody else could make us "repair" a file of their choice.
+    if (!found.isFile() || (this.#uid !== undefined && found.uid !== this.#uid)) return { isForeign: true };
+    return JSON.parse(this.#fs.readFileSync(this.#note, 'utf8'));
+  }
+
+  /** After `ends`, the number may belong to any other program. */
+  #isAtWork({ pid, ends }) {
+    return Date.now() < ends && this.#isRunning(pid);
+  }
+
+  #repair(change) {
+    if (!change) return {};
+    this.#change = change;
+    const text = this.#fs.existsSync(change.file) ? this.#fs.readFileSync(change.file, 'utf8') : null;
+    const isChanged = text !== null && withoutMistake(text, change) !== text;
+    const stuck = this.#putBack();
+    return stuck ? { stuck } : { repaired: isChanged ? `${change.file}:${change.n}` : '' };
+  }
+
+  /** Changes one line. False when that line isn't there any more. */
+  put(file, { n, was, now }) {
+    const before = this.#fs.readFileSync(file, 'utf8');
+    const lines = before.split('\n');
+    if (lines[n - 1]?.trimEnd() !== was.trimEnd()) return false;
+    lines[n - 1] = now.trimEnd() + (lines[n - 1].endsWith('\r') ? '\r' : '');
+    this.#change = { file, n, was, now, before, after: lines.join('\n') };
+    this.#remember(); // before the code is touched, so there is no moment without a way back
+    this.#write(file, this.#change.after);
+    return true;
+  }
+
+  /** Takes the change out again. Returns a sentence when somebody has to look at the line. */
+  undo() {
+    if (!this.#change) return '';
+    const stuck = this.#putBack();
+    this.#remember();
+    return stuck;
+  }
+
+  /** Lets go of the project. */
+  end() {
+    if (this.#claim) this.#fs.rmSync(this.#note, { force: true });
+    this.#claim = null;
+  }
+
+  #putBack() {
+    const { file, n, was, ...change } = this.#change;
+    this.#change = null;
+    if (!this.#fs.existsSync(file)) return '';
+    const text = this.#fs.readFileSync(file, 'utf8');
+    const right = withoutMistake(text, { was, ...change });
+    if (right === null)
+      return `${file} was edited while line ${n} was changed for a test, and now it's not clear which line that is. It should say: ${was.trim()}`;
+    if (right !== text) this.#write(file, right);
+    return '';
+  }
+
+  #remember() {
+    if (!this.#claim) return;
+    const draft = `${this.#note}.${this.#claim.pid}`;
+    this.#fs.rmSync(draft, { force: true });
+    this.#fs.writeFileSync(draft, JSON.stringify({ ...this.#claim, change: this.#change }), { flag: 'wx', mode: 0o600 }); // it holds code
+    this.#fs.renameSync(draft, this.#note); // all of it at once, and never through a link
+  }
+
+  /** Every write gets a later time than the one before, in whole seconds: some tools tell by the time whether to build a file again. */
+  #write(file, text) {
+    this.#fs.writeFileSync(file, text);
+    this.#clock = Math.max(Math.ceil(Date.now() / 1000), this.#clock + 1);
+    this.#fs.utimesSync(file, this.#clock, this.#clock);
+  }
+}
+
 // ---------- src/trial.mjs ----------
 // Tests a project's tests: puts one small mistake into the code, runs the tests, takes it out again, and says which ones got past.
 const DIDNT_BUILD =
@@ -3947,60 +4091,10 @@ function runTests(command, dir, limit, { spawn, platform }, running = {}) {
   });
 }
 
-/** Changes one line at a time and always puts the file back, also when it's interrupted. */
-class Swapper {
-  #fs;
-  #note;
-  #clock = 0;
-  #now = null; // { file, was, now }
-
-  /** `note` is a file outside the project that remembers what is changed, in case this program is stopped the hard way. */
-  constructor(fs, note) {
-    this.#fs = fs;
-    this.#note = note;
-  }
-
-  /** Puts back what an earlier run had to leave behind. */
-  recover() {
-    if (!this.#fs.existsSync(this.#note)) return '';
-    const left = JSON.parse(this.#fs.readFileSync(this.#note, 'utf8'));
-    const isStill = this.#fs.existsSync(left.file) && this.#fs.readFileSync(left.file, 'utf8') === left.now;
-    this.#now = left;
-    if (isStill) this.undo();
-    else this.#fs.unlinkSync(this.#note);
-    return isStill ? left.file : '';
-  }
-
-  put(file, { n, was, now }) {
-    const text = this.#fs.readFileSync(file, 'utf8');
-    const lines = text.split('\n');
-    const end = lines[n - 1]?.endsWith('\r') ? '\r' : '';
-    if (lines[n - 1]?.trimEnd() !== was.trimEnd()) return false;
-    lines[n - 1] = now.trimEnd() + end;
-    this.#now = { file, was: text, now: lines.join('\n') };
-    this.#fs.writeFileSync(this.#note, JSON.stringify(this.#now));
-    this.#write(file, this.#now.now);
-    return true;
-  }
-
-  undo() {
-    if (!this.#now) return;
-    this.#write(this.#now.file, this.#now.was);
-    this.#now = null;
-    this.#fs.unlinkSync(this.#note);
-  }
-
-  /** Every write gets a later time than the one before, in whole seconds: some tools tell by the time whether to build a file again. */
-  #write(file, text) {
-    this.#fs.writeFileSync(file, text);
-    this.#clock = Math.max(Math.ceil(Date.now() / 1000), this.#clock + 1);
-    this.#fs.utimesSync(file, this.#clock, this.#clock);
-  }
-}
-
 /**
  * Tries the mistakes one by one until `most` of them have counted or the time is up. Returns { first, tried }, where `first` is the run with nothing changed and each
- * one tried has `result`: caught, missed or unbuilt (the mistake didn't compile, so it says nothing about the tests).
+ * one tried has `result`: caught, missed or unbuilt (the mistake didn't compile, so it says nothing about the tests). `stuck` is a
+ * sentence about a line that couldn't be put back, because somebody edited the file at the same time.
  */
 async function tryMistakes({ command, dir, mistakes, most, minutes, swapper, node, say, running }) {
   const until = Date.now() + minutes * 60_000;
@@ -4014,11 +4108,13 @@ async function tryMistakes({ command, dir, mistakes, most, minutes, swapper, nod
     if (counted === most || Date.now() + first.ms > until || running.isOver) break;
     if (!swapper.put(node.path.join(dir, mistake.path), mistake)) continue;
     let run;
+    let stuck;
     try {
       run = await runTests(command, dir, limit, node, running);
     } finally {
-      swapper.undo();
+      stuck = swapper.undo();
     }
+    if (stuck) return { first, tried, stuck };
     if (running.isOver) break;
     const result = run.ok ? 'missed' : !run.late && DIDNT_BUILD.test(run.output) ? 'unbuilt' : 'caught';
     tried.push({ ...mistake, result });
@@ -4032,7 +4128,7 @@ const seconds = (ms) => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} se
 const change = ({ path, n, unit, was, now }) => `- \`${path}:${n}\` in ${unit.name}\n  - was: \`${was.trim()}\`\n  - now: \`${now.trim()}\``;
 
 /** What came out, in words, with a line for the answer sheet. */
-function trialReport({ tried, command, ms }) {
+function trialReport({ tried, command, ms, unsaved }) {
   const [missed, caught, unbuilt] = ['missed', 'caught', 'unbuilt'].map((r) => tried.filter((t) => t.result === r));
   const all = missed.length + caught.length;
   if (!all)
@@ -4048,7 +4144,7 @@ function trialReport({ tried, command, ms }) {
 
 **${caught.length} of ${all}** small mistakes were noticed. Each was put into the code on its own, then \`${command}\` ran, then it was taken out again (${seconds(ms)} in all).
 ${none}
-${kinds}${seen ? `\n**Noticed:** ${seen}\n` : ''}${unbuilt.length ? `\n**Not counted,** since the code no longer compiled: ${unbuilt.length}\n` : ''}
+${kinds}${seen ? `\n**Noticed:** ${seen}\n` : ''}${unbuilt.length ? `\n**Not counted,** since the code no longer compiled: ${unbuilt.length}\n` : ''}${unsaved.length ? `\n**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}\n` : ''}
 For the answer sheet, once you've looked: \`tests-bite … | ${caught.length} of ${all} small mistakes made the tests fail${
     missed.length
       ? `; not noticed: ${missed
@@ -4488,43 +4584,62 @@ async function runTrial([command, dir = '.'], flags, node) {
   if (!command) refuse('Which command runs the tests? For example: tests "npm test"');
   const minutes = Number(flags.minutes ?? 10);
   if (!(minutes > 0)) refuse('--minutes takes a number above 0.');
-  const project = openProject(dir, node);
-  const swapper = new Swapper(node.fs, node.path.join(node.tmp, `code-grader-${node.hash('sha1', node.fs.realpathSync(dir)).slice(0, 12)}.json`));
-  const left = swapper.recover();
-  if (left) return runTrial([command, dir], flags, node); // read it again as it should be
-  const at = flags.in?.replace(/^\.\//, '').replace(/\/$/, '');
-  const { ignore } = settingsOf(project);
-  const { source } = readProject(project.files, ignore);
-  const { read } = scanProject(project, undefined, { ignore });
-  const mistakes = mistakesFor(
-    source.filter((f) => !at || f.path === at || f.path.startsWith(`${at}/`)),
-    read,
-    MISTAKES * 2,
-  );
-  if (!mistakes.length) refuse(`Found nothing to break in ${flags.in ?? dir}. It looks for functions with conditions, limits and yes/no answers.`);
+  const root = openProject(dir, node).git('rev-parse', '--show-toplevel')?.trim() || node.fs.realpathSync(dir);
+  const swapper = new Swapper(node, node.path.join(node.tmp, `code-grader-${node.hash('sha1', root).slice(0, 12)}.json`));
+  const longest = minutes * 60_000 * 4 + 60_000; // the first run may take all the minutes, and the last one three times as long as the first
+  const { busy, foreign, stuck, repaired } = swapper.begin(process.pid, Date.now() + longest);
+  if (busy) refuse('Another run is trying mistakes in this project right now. Two at once would trip over each other, so wait for it or stop it.');
+  if (foreign) refuse(`${foreign} should be this command's own note, but somebody else put it there. Remove it, or set TMPDIR to a folder of your own.`);
+  const before = repaired ? `An earlier run was killed halfway. The line it had changed is right again: ${repaired}\n` : '';
   const running = {};
   const stop = () => {
     running.isOver = true;
     running.stop?.();
-    swapper.undo();
+    running.stuck = swapper.undo();
+    swapper.end();
   };
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   signals.forEach((name) => process.on(name, stop));
-  const began = Date.now();
   try {
-    const { first, tried } = await tryMistakes({ command, dir, mistakes, most: MISTAKES, minutes, swapper, node, say: node.say, running });
-    if (running.isOver) return { note: 'Stopped. The code is as it was.\n', code: 1 };
-    if (!first.ok) {
-      const why = first.late
-        ? `They were still running after ${seconds(first.ms)}.`
-        : `The last thing it printed:\n\n${first.output.trim().split('\n').slice(-12).join('\n')}`;
-      return { note: `\`${command}\` doesn't pass before anything is broken, so it can't show what the tests notice. ${why}\n`, code: 2 };
-    }
-    return { text: trialReport({ tried, command, ms: Date.now() - began }) };
+    if (stuck) refuse(`An earlier run was killed halfway. ${stuck}\nPut it right, then run this again.`);
+    const { text = '', note = '', code = 0 } = await trial({ command, dir, minutes, flags, swapper, running }, node);
+    return { text, note: before + note, code };
+  } catch (error) {
+    if (error instanceof Refusal) error.message = before + error.message;
+    throw error;
   } finally {
     swapper.undo();
+    swapper.end();
     signals.forEach((name) => process.off(name, stop));
   }
+}
+
+async function trial({ command, dir, minutes, flags, swapper, running }, node) {
+  const project = openProject(dir, node);
+  const { ignore } = settingsOf(project);
+  const at = flags.in?.replace(/^\.\//, '').replace(/\/$/, '');
+  const isMeant = (f) => !at || f.path === at || f.path.startsWith(`${at}/`);
+  const edited = new Set(changedSince(project, 'HEAD') ?? []); // only git knows how these were, so they are left alone
+  const source = readProject(project.files, ignore).source.filter(isMeant);
+  const { read } = scanProject(project, undefined, { ignore });
+  const find = (files) => mistakesFor(files, read, MISTAKES * 3); // more than needed, since some won't compile
+  const mistakes = find(source.filter((f) => !edited.has(f.path)));
+  const unsaved = [...new Set(find(source.filter((f) => edited.has(f.path))).map((m) => m.path))];
+  if (!mistakes.length && unsaved.length)
+    refuse(
+      `These files have changes that aren't committed, so they are left alone: ${unsaved.join(', ')}. Commit them first, or use a copy without its .git folder.`,
+    );
+  if (!mistakes.length) refuse(`Found nothing to break in ${flags.in ?? dir}. It looks for functions with conditions, limits and yes/no answers.`);
+  const began = Date.now();
+  const { first, tried, stuck } = await tryMistakes({ command, dir, mistakes, most: MISTAKES, minutes, swapper, node, say: node.say, running });
+  if (stuck || running.stuck) return { note: `Stopped. ${stuck || running.stuck}\n`, code: 1 };
+  if (running.isOver) return { note: 'Stopped. The code is as it was.\n', code: 1 };
+  if (!first.ok) {
+    const said = first.output.trim().split('\n').slice(-12).join('\n');
+    const why = first.late ? `It was still running after ${seconds(first.ms)}.` : said ? `The last thing it printed:\n\n${said}` : 'It printed nothing.';
+    return { note: `\`${command}\` doesn't pass before anything is broken, so it can't show what the tests notice. ${why}\n`, code: 2 };
+  }
+  return { text: trialReport({ tried, command, ms: Date.now() - began, unsaved }) };
 }
 
 /** Each command, how many words it takes, and its options. */
@@ -4577,7 +4692,14 @@ async function nodeTools() {
   const script = process.argv[1];
   const command = !script || script === '-' ? COMMAND : `node ${path.relative('.', script) || script}`;
   const say = (line) => process.stderr.isTTY && process.stderr.write(`${line}\n`);
-  return { fs, path, run, hash, command, spawn, say, tmp: os.tmpdir(), platform: process.platform };
+  const isRunning = (pid) => {
+    try {
+      return process.kill(pid, 0); // asks, and stops nothing
+    } catch (error) {
+      return error.code === 'EPERM'; // it's there, but it's somebody else's
+    }
+  };
+  return { fs, path, run, hash, command, spawn, say, isRunning, uid: process.getuid?.(), tmp: os.tmpdir(), platform: process.platform };
 }
 
 async function main(argv) {

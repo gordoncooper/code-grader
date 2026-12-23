@@ -8,7 +8,8 @@ import { mistakesFor } from './mistakes.mjs';
 import { readProject, scan } from './scan.mjs';
 import { askedOf, commitIn, excerpt, grade, lineCounter, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
 import { sheetPage } from './link.mjs';
-import { Swapper, seconds, trialReport, tryMistakes } from './trial.mjs';
+import { Swapper } from './swapper.mjs';
+import { seconds, trialReport, tryMistakes } from './trial.mjs';
 import { COMMAND, brief, handbook, report, rubricList } from './render.mjs';
 
 const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
@@ -436,43 +437,62 @@ async function runTrial([command, dir = '.'], flags, node) {
   if (!command) refuse('Which command runs the tests? For example: tests "npm test"');
   const minutes = Number(flags.minutes ?? 10);
   if (!(minutes > 0)) refuse('--minutes takes a number above 0.');
-  const project = openProject(dir, node);
-  const swapper = new Swapper(node.fs, node.path.join(node.tmp, `code-grader-${node.hash('sha1', node.fs.realpathSync(dir)).slice(0, 12)}.json`));
-  const left = swapper.recover();
-  if (left) return runTrial([command, dir], flags, node); // read it again as it should be
-  const at = flags.in?.replace(/^\.\//, '').replace(/\/$/, '');
-  const { ignore } = settingsOf(project);
-  const { source } = readProject(project.files, ignore);
-  const { read } = scanProject(project, undefined, { ignore });
-  const mistakes = mistakesFor(
-    source.filter((f) => !at || f.path === at || f.path.startsWith(`${at}/`)),
-    read,
-    MISTAKES * 2,
-  );
-  if (!mistakes.length) refuse(`Found nothing to break in ${flags.in ?? dir}. It looks for functions with conditions, limits and yes/no answers.`);
+  const root = openProject(dir, node).git('rev-parse', '--show-toplevel')?.trim() || node.fs.realpathSync(dir);
+  const swapper = new Swapper(node, node.path.join(node.tmp, `code-grader-${node.hash('sha1', root).slice(0, 12)}.json`));
+  const longest = minutes * 60_000 * 4 + 60_000; // the first run may take all the minutes, and the last one three times as long as the first
+  const { busy, foreign, stuck, repaired } = swapper.begin(process.pid, Date.now() + longest);
+  if (busy) refuse('Another run is trying mistakes in this project right now. Two at once would trip over each other, so wait for it or stop it.');
+  if (foreign) refuse(`${foreign} should be this command's own note, but somebody else put it there. Remove it, or set TMPDIR to a folder of your own.`);
+  const before = repaired ? `An earlier run was killed halfway. The line it had changed is right again: ${repaired}\n` : '';
   const running = {};
   const stop = () => {
     running.isOver = true;
     running.stop?.();
-    swapper.undo();
+    running.stuck = swapper.undo();
+    swapper.end();
   };
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   signals.forEach((name) => process.on(name, stop));
-  const began = Date.now();
   try {
-    const { first, tried } = await tryMistakes({ command, dir, mistakes, most: MISTAKES, minutes, swapper, node, say: node.say, running });
-    if (running.isOver) return { note: 'Stopped. The code is as it was.\n', code: 1 };
-    if (!first.ok) {
-      const why = first.late
-        ? `They were still running after ${seconds(first.ms)}.`
-        : `The last thing it printed:\n\n${first.output.trim().split('\n').slice(-12).join('\n')}`;
-      return { note: `\`${command}\` doesn't pass before anything is broken, so it can't show what the tests notice. ${why}\n`, code: 2 };
-    }
-    return { text: trialReport({ tried, command, ms: Date.now() - began }) };
+    if (stuck) refuse(`An earlier run was killed halfway. ${stuck}\nPut it right, then run this again.`);
+    const { text = '', note = '', code = 0 } = await trial({ command, dir, minutes, flags, swapper, running }, node);
+    return { text, note: before + note, code };
+  } catch (error) {
+    if (error instanceof Refusal) error.message = before + error.message;
+    throw error;
   } finally {
     swapper.undo();
+    swapper.end();
     signals.forEach((name) => process.off(name, stop));
   }
+}
+
+async function trial({ command, dir, minutes, flags, swapper, running }, node) {
+  const project = openProject(dir, node);
+  const { ignore } = settingsOf(project);
+  const at = flags.in?.replace(/^\.\//, '').replace(/\/$/, '');
+  const isMeant = (f) => !at || f.path === at || f.path.startsWith(`${at}/`);
+  const edited = new Set(changedSince(project, 'HEAD') ?? []); // only git knows how these were, so they are left alone
+  const source = readProject(project.files, ignore).source.filter(isMeant);
+  const { read } = scanProject(project, undefined, { ignore });
+  const find = (files) => mistakesFor(files, read, MISTAKES * 3); // more than needed, since some won't compile
+  const mistakes = find(source.filter((f) => !edited.has(f.path)));
+  const unsaved = [...new Set(find(source.filter((f) => edited.has(f.path))).map((m) => m.path))];
+  if (!mistakes.length && unsaved.length)
+    refuse(
+      `These files have changes that aren't committed, so they are left alone: ${unsaved.join(', ')}. Commit them first, or use a copy without its .git folder.`,
+    );
+  if (!mistakes.length) refuse(`Found nothing to break in ${flags.in ?? dir}. It looks for functions with conditions, limits and yes/no answers.`);
+  const began = Date.now();
+  const { first, tried, stuck } = await tryMistakes({ command, dir, mistakes, most: MISTAKES, minutes, swapper, node, say: node.say, running });
+  if (stuck || running.stuck) return { note: `Stopped. ${stuck || running.stuck}\n`, code: 1 };
+  if (running.isOver) return { note: 'Stopped. The code is as it was.\n', code: 1 };
+  if (!first.ok) {
+    const said = first.output.trim().split('\n').slice(-12).join('\n');
+    const why = first.late ? `It was still running after ${seconds(first.ms)}.` : said ? `The last thing it printed:\n\n${said}` : 'It printed nothing.';
+    return { note: `\`${command}\` doesn't pass before anything is broken, so it can't show what the tests notice. ${why}\n`, code: 2 };
+  }
+  return { text: trialReport({ tried, command, ms: Date.now() - began, unsaved }) };
 }
 
 /** Each command, how many words it takes, and its options. */
@@ -525,7 +545,14 @@ export async function nodeTools() {
   const script = process.argv[1];
   const command = !script || script === '-' ? COMMAND : `node ${path.relative('.', script) || script}`;
   const say = (line) => process.stderr.isTTY && process.stderr.write(`${line}\n`);
-  return { fs, path, run, hash, command, spawn, say, tmp: os.tmpdir(), platform: process.platform };
+  const isRunning = (pid) => {
+    try {
+      return process.kill(pid, 0); // asks, and stops nothing
+    } catch (error) {
+      return error.code === 'EPERM'; // it's there, but it's somebody else's
+    }
+  };
+  return { fs, path, run, hash, command, spawn, say, isRunning, uid: process.getuid?.(), tmp: os.tmpdir(), platform: process.platform };
 }
 
 export async function main(argv) {

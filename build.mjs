@@ -22,6 +22,7 @@ const MODULES = [
   'render',
   'link',
   'mistakes',
+  'swapper',
   'trial',
   'cli',
 ];

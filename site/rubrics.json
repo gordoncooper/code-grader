@@ -162,7 +162,7 @@
      "blocker": false
     },
     "quickstart": {
-     "weight": 5,
+     "weight": 2,
      "blocker": false
     },
     "docs-true": {
@@ -256,7 +256,7 @@
      "blocker": false
     },
     "quickstart": {
-     "weight": 5,
+     "weight": 2,
      "blocker": false
     }
    }

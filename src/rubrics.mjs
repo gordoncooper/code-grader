@@ -22,13 +22,13 @@ export const RUBRICS = {
       errors-surface 5  bad-input 2  outside-calls 2  recovers 2  api-errors 2  ui-states 2  good-guest 1  exit-codes 2  data-checked 2
       has-tests 5  tests-bite 5  tests-failures 2
       readable 5  boundaries 5  easy-to-change 5  small-units 2  one-home 2  no-dead-weight 2  small-surface 2  one-style 1
-      quickstart 5  docs-true 2  keyboard 2  page-weight 1  help 1  pipes 1
+      quickstart 2  docs-true 2  keyboard 2  page-weight 1  help 1  pipes 1
       dev-setup 2  settings 1  ci 2  locked-deps 2  deployable 2  versioning 2  reproducible 2  license 1`,
   },
   quick: {
     asks: 'Is it basically sound?',
     about: 'A few minutes, and only what matters most. For a prototype, or a first look.',
-    checks: 'runs 5!  main-paths 5  data-safe 5!  secrets 5!  injection 5!  access 5!  errors-surface 5  readable 2  quickstart 5',
+    checks: 'runs 5!  main-paths 5  data-safe 5!  secrets 5!  injection 5!  access 5!  errors-surface 5  readable 2  quickstart 2',
   },
   security: {
     asks: 'Is it safe from attackers?',

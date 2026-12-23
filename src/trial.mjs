@@ -42,60 +42,10 @@ export function runTests(command, dir, limit, { spawn, platform }, running = {})
   });
 }
 
-/** Changes one line at a time and always puts the file back, also when it's interrupted. */
-export class Swapper {
-  #fs;
-  #note;
-  #clock = 0;
-  #now = null; // { file, was, now }
-
-  /** `note` is a file outside the project that remembers what is changed, in case this program is stopped the hard way. */
-  constructor(fs, note) {
-    this.#fs = fs;
-    this.#note = note;
-  }
-
-  /** Puts back what an earlier run had to leave behind. */
-  recover() {
-    if (!this.#fs.existsSync(this.#note)) return '';
-    const left = JSON.parse(this.#fs.readFileSync(this.#note, 'utf8'));
-    const isStill = this.#fs.existsSync(left.file) && this.#fs.readFileSync(left.file, 'utf8') === left.now;
-    this.#now = left;
-    if (isStill) this.undo();
-    else this.#fs.unlinkSync(this.#note);
-    return isStill ? left.file : '';
-  }
-
-  put(file, { n, was, now }) {
-    const text = this.#fs.readFileSync(file, 'utf8');
-    const lines = text.split('\n');
-    const end = lines[n - 1]?.endsWith('\r') ? '\r' : '';
-    if (lines[n - 1]?.trimEnd() !== was.trimEnd()) return false;
-    lines[n - 1] = now.trimEnd() + end;
-    this.#now = { file, was: text, now: lines.join('\n') };
-    this.#fs.writeFileSync(this.#note, JSON.stringify(this.#now));
-    this.#write(file, this.#now.now);
-    return true;
-  }
-
-  undo() {
-    if (!this.#now) return;
-    this.#write(this.#now.file, this.#now.was);
-    this.#now = null;
-    this.#fs.unlinkSync(this.#note);
-  }
-
-  /** Every write gets a later time than the one before, in whole seconds: some tools tell by the time whether to build a file again. */
-  #write(file, text) {
-    this.#fs.writeFileSync(file, text);
-    this.#clock = Math.max(Math.ceil(Date.now() / 1000), this.#clock + 1);
-    this.#fs.utimesSync(file, this.#clock, this.#clock);
-  }
-}
-
 /**
  * Tries the mistakes one by one until `most` of them have counted or the time is up. Returns { first, tried }, where `first` is the run with nothing changed and each
- * one tried has `result`: caught, missed or unbuilt (the mistake didn't compile, so it says nothing about the tests).
+ * one tried has `result`: caught, missed or unbuilt (the mistake didn't compile, so it says nothing about the tests). `stuck` is a
+ * sentence about a line that couldn't be put back, because somebody edited the file at the same time.
  */
 export async function tryMistakes({ command, dir, mistakes, most, minutes, swapper, node, say, running }) {
   const until = Date.now() + minutes * 60_000;
@@ -109,11 +59,13 @@ export async function tryMistakes({ command, dir, mistakes, most, minutes, swapp
     if (counted === most || Date.now() + first.ms > until || running.isOver) break;
     if (!swapper.put(node.path.join(dir, mistake.path), mistake)) continue;
     let run;
+    let stuck;
     try {
       run = await runTests(command, dir, limit, node, running);
     } finally {
-      swapper.undo();
+      stuck = swapper.undo();
     }
+    if (stuck) return { first, tried, stuck };
     if (running.isOver) break;
     const result = run.ok ? 'missed' : !run.late && DIDNT_BUILD.test(run.output) ? 'unbuilt' : 'caught';
     tried.push({ ...mistake, result });
@@ -127,7 +79,7 @@ export const seconds = (ms) => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 100
 const change = ({ path, n, unit, was, now }) => `- \`${path}:${n}\` in ${unit.name}\n  - was: \`${was.trim()}\`\n  - now: \`${now.trim()}\``;
 
 /** What came out, in words, with a line for the answer sheet. */
-export function trialReport({ tried, command, ms }) {
+export function trialReport({ tried, command, ms, unsaved }) {
   const [missed, caught, unbuilt] = ['missed', 'caught', 'unbuilt'].map((r) => tried.filter((t) => t.result === r));
   const all = missed.length + caught.length;
   if (!all)
@@ -143,7 +95,7 @@ export function trialReport({ tried, command, ms }) {
 
 **${caught.length} of ${all}** small mistakes were noticed. Each was put into the code on its own, then \`${command}\` ran, then it was taken out again (${seconds(ms)} in all).
 ${none}
-${kinds}${seen ? `\n**Noticed:** ${seen}\n` : ''}${unbuilt.length ? `\n**Not counted,** since the code no longer compiled: ${unbuilt.length}\n` : ''}
+${kinds}${seen ? `\n**Noticed:** ${seen}\n` : ''}${unbuilt.length ? `\n**Not counted,** since the code no longer compiled: ${unbuilt.length}\n` : ''}${unsaved.length ? `\n**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}\n` : ''}
 For the answer sheet, once you've looked: \`tests-bite … | ${caught.length} of ${all} small mistakes made the tests fail${
     missed.length
       ? `; not noticed: ${missed

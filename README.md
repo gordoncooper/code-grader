@@ -70,7 +70,7 @@ Lots of tests don't mean good tests. This command finds out, in any language wit
 $G tests "npm test"
 ```
 
-It puts a small mistake into the code (a limit off by one, a check switched off, `and` for `or`), runs your command, takes the mistake out again, and goes on to the next one. After up to 12 of them it lists the ones that got past, with the line. It changes files while it runs, so work in a copy or commit first; it always puts them back, also after Ctrl-C.
+It puts a small mistake into the code (a limit off by one, a check switched off, `and` for `or`), runs your command, takes the mistake out again, and goes on to the next one. After up to 12 of them it lists the ones that got past, with the line. It changes your files while it runs, so it leaves the ones alone that have changes you haven't committed. It puts every line back, also after Ctrl-C and next to edits you make meanwhile. After a hard kill, the next run does that first.
 
 [`site/grade.md`](site/grade.md) is the `overall` rubric on one page, with everything a grader needs.
 
@@ -123,7 +123,7 @@ So a good grade isn't proof that there are no bugs. The details, and what they d
 ```
 src/      the source: checks.mjs (every check), rubrics.mjs (which rubric asks what), scan.mjs and what it uses
           (files, code, ci, facts, leads, shape, drift, secrets, suggest), score, render, link,
-          the tests command (mistakes, trial), cli
+          the tests command (mistakes, swapper, trial), cli
 site/     the website, and the files built from src/: grader.js, grade.md, rubrics.json, rubrics/
 evals/    answer keys that test graders
 tests/    tests

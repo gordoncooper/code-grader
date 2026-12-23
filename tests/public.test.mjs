@@ -1,4 +1,5 @@
-// This repo is public. Nothing private may get into its files, or into a branch's commit messages or pull request text.
+// This repo is public. Nothing private may get into its files, or into a branch's commit messages or pull request text. And what is
+// released from it needs its notes.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -36,4 +37,10 @@ test('it would notice', () => {
   assert.throws(() => assertPublic('x', 'Fix it\n\nhttps://claude.ai/code/example'), /a link to an AI session/);
   assert.throws(() => assertPublic('x', 'cd /home/claude/project'), /a path/);
   assertPublic('x', 'Works with Claude Code. Save it in /tmp/try or /home/ann.');
+});
+
+test('the version has its notes, without which it is not released', () => {
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const [, notes = ''] = readFileSync(join(root, 'CHANGELOG.md'), 'utf8').split(`\n## ${version}\n`);
+  assert.ok(notes.split('\n## ')[0].trim(), `CHANGELOG.md says nothing about ${version}`);
 });

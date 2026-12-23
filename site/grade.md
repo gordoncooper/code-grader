@@ -86,7 +86,7 @@ Points are in brackets.
 - **one-style** (1) Does a formatter or linter keep the style? *Fail:* None is set up. (Part: set up, but nothing runs it automatically.)
 
 **Usable**
-- **quickstart** (5) Do the README's first steps work exactly as written? *Fail:* A step fails, or there are no steps. *How:* Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.
+- **quickstart** (2) Do the README's first steps work exactly as written? *Fail:* A step fails, or there are no steps. *How:* Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.
 - **docs-true** (2) Do the docs match the code? *Fail:* A documented option, default, example or result is wrong. (When the code is fine and only the docs are wrong, it goes here.) *How:* Work out what the code does for each documented example, option and stated result. Don't skim: one wrong result hides among many right ones.
 
 **Looked after**
