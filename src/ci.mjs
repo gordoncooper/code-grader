@@ -7,11 +7,15 @@ const RUNS_TESTS =
   /\b(py\.?test|tox|nox|unittest|jest|vitest|mocha|ctest|rspec|phpunit)\b|\b(cargo|cross|go|dotnet|mix|flutter|dart|swift|bun|deno|zig|sbt|mill|gradlew?|mvnw?|make|just|poe|npm|pnpm|yarn|composer|command:)( run)?(\s+-\S+)* +(\S+ )?((\S*[.:])?test|verify|check)\b|\bgradlew? (.* )?build\b|\bmvnw? (.* )?(package|install)\b|\brake\b|node --test|playwright test/;
 const INSTALLS = /\b(pipx?|uv|npm|pnpm|yarn|bun|apt(-get)?|brew|gem|cargo|go) (\S+ )?(install|add|i|sync)\b/;
 
+/** `$CARGO test`, `${{ env.NPM }} test`, `$(MAKE) test`: a variable that is named after the tool it holds. */
+const TOOL_IN_VARIABLE =
+  /\$(?:\{\{\s*env\.|[({])?(CARGO|CROSS|GO|DOTNET|NPM|PNPM|YARN|BUN|DENO|MAKE|MVN|GRADLE|COMPOSER|MIX|FLUTTER|DART|SWIFT|SBT|ZIG)\b\s*[)}]{0,2}(?=\s)/g;
+
 /** The lines of a CI file that do something: no comments, and no names of steps. */
 const workLines = (text) =>
   text
     .split('\n')
-    .map((l) => l.replace(/(^|\s)#.*$/, ''))
+    .map((l) => l.replace(/(^|\s)#.*$/, '').replace(TOOL_IN_VARIABLE, (_, tool) => tool.toLowerCase()))
     .filter((l) => l.trim() && !/^\s*(- )?name:/.test(l));
 /** Without a script of its own, Travis runs the usual tests for these languages. */
 const isTravisDefault = (f) =>

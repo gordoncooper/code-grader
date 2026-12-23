@@ -39,6 +39,38 @@ Version 8, December 2026. Each number is one fresh Sonnet agent. "Plain review" 
 - **A third of the bugs still get past any one grader.** Nobody found an option that breaks when it's `undefined`, a callback called twice, or a text treated as a list. For code that matters, run it twice.
 - **What this doesn't show:** the brief was changed after seeing the first round on these same projects, so new ones may go a little worse. The agents were told not to look anything up, but a model may remember some later fixes; that would help all three columns alike.
 
+## Version 8.3: how much a `part` costs
+
+December 2026. A grade fell with the time somebody spent on it: two graders gave one project of 10,000 lines 83 and 76, and the one who looked for longer gave the 76. So `part` and `note` now go by how often people meet a problem, and `part` earns three quarters instead of half. The same answers, with both ways of counting:
+
+| Project | Grader | 8.2 | 8.3 |
+|---|---|---|---|
+| a tool of 10,000 lines | the first | B (83) | B (89) |
+| the same | the second, more thorough | C (76) | B (85) |
+| Code Grader 8.2 | thorough | C (74) | B (87) |
+| `ledger` and `notes`, bugs planted | three graders | F | F |
+
+The last row matters as much: every failed check costs what it did.
+
+Three fresh agents used the new wording. Haiku found 8 of 8 in `ledger`, and Sonnet 8 of 8 in `notes`, but called a wrong second page a `part`, although every page after the first was wrong. The check now says that a `part` takes unusual input. With that, another Sonnet agent found 8 of 8 in `notes` and failed the page.
+
+### A quick and a thorough grader for the same project
+
+One pair is thin evidence, so three more projects, none of them graded before, got two fresh Sonnet agents each. One was told to be quick, the other to take all the time it needed. The thorough ones found 1.4 to 1.7 times as many problems.
+
+| Project | Quick, 8.2 | Thorough, 8.2 | Apart | Quick, 8.3 | Thorough, 8.3 | Apart |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| express-session (JavaScript library) | C (78) | C (73) | 5 | B (87) | B (87) | 0 |
+| sd (Rust command line) | C (78) | F (70 without its blocker) | 8 | C (79) | F (77 without its blocker) | 2 |
+| microblog (Python web app) | F (50 without its blockers) | F (32) | 18 | F (61) | F (42) | 19 |
+
+- **In a decent project, looking longer no longer costs a letter.** The thorough grader of express-session found 19 problems against 14, and gave the same 87.
+- **In a poor one it still costs points.** microblog has real holes, and the thorough grader found more that fail outright. Both gave it an F, for the same built-in key, there for all to read, that signs its password resets.
+- **`sd` got two letters for one problem.** Editing another user's file as root changes its owner. One grader called that partly right, the other lost data, and that alone is an F. The other also filed a wrong count of replacements under lost data. The check now says that a rare setup makes it a `part`, and that doing the asked-for change wrongly is a wrong result. A fresh agent put seven findings of this kind where they belong, these two among them. With both moved, the thorough grade would be a C (74).
+- **The line check earned its place.** The thorough grader of `sd` first cited five empty lines and one after the end of a file. It was sent back and corrected them.
+- **The test turned up four flaws of ours,** all fixed: tests that CI starts through a variable (`$CARGO test`) weren't seen, small mistakes were tried in helper scripts that no test is for, a package that lists its files wasn't taken for a library, and the wording above.
+- **What this doesn't show:** three pairs with one model. About 500,000 tokens in all.
+
 ## Version 8.2: a new question, shorter wording, and what a problem can do
 
 December 2026. `keeps-secrets` is new, and the brief says several things in fewer words. One fresh Sonnet agent each: 8 of 8 in `ledger`, and 8 of 8 with the `security` rubric, where the leaked password was found under the new question. For the ledger, which handles no secrets, the agent set the question aside in one line. Two runs can show that nothing broke, not that it got better.

@@ -2,14 +2,8 @@
 import { h } from './dom.js';
 import { count } from './words.js';
 
-const { HELD_AT, RUBRICS, WORDS, afterBlockers, rubricName } = codeGrader;
-const RUNGS = [
-  { letter: 'F', from: 0, to: 60 },
-  { letter: 'D', from: 60, to: 70 },
-  { letter: 'C', from: 70, to: 80 },
-  { letter: 'B', from: 80, to: 90 },
-  { letter: 'A', from: 90, to: 100 },
-];
+const { CAPS, RUBRICS, RUNGS, WORDS, afterBlockers, rubricName } = codeGrader;
+const TRACK = RUNGS.toReversed().map((rung, i, all) => ({ ...rung, to: all[i + 1]?.from ?? 100 })); // from F to A
 
 export const wordsOf = (custom) => RUBRICS[rubricName(custom)].words ?? WORDS;
 const toneOf = (letter) => (letter ? `is-${letter.toLowerCase()}` : 'is-none');
@@ -22,11 +16,15 @@ export const letterTile = (letter) => h('b', { class: `tile ${toneOf(letter)}` }
 export function meanings(custom) {
   const words = wordsOf(custom);
   const row = ({ letter, from, to }) => h('li', {}, letterTile(letter), h('b', {}, words[letter]), h('span', {}, from ? `${from} and up` : `under ${to}`));
-  return h('ol', { class: 'meanings' }, RUNGS.toReversed().map(row));
+  return h('ol', { class: 'meanings' }, TRACK.toReversed().map(row));
 }
 
 /** How many of the fixes, in order, bring the grade to `letter`. */
 const fixesTo = (letter, fixFirst) => fixFirst.findIndex((f) => f.then.letter && f.then.letter <= letter) + 1;
+
+/** What the grade would be if nothing was left out on purpose. */
+const asFoundWords = ({ asFound }) =>
+  asFound?.letter ? ` With what is left out on purpose, it would be ${withArticle(asFound.letter)} (${asFound.score}).` : '';
 
 function verdictWords(g, nameOfId) {
   if (!g.letter) {
@@ -35,11 +33,12 @@ function verdictWords(g, nameOfId) {
   }
   const named = (ids) => ids.map((id) => `"${nameOfId(id)}"`).join(' and ');
   if (!g.blockers.length) {
-    const held = g.held?.length && g.score === HELD_AT ? ` It can't be more while ${named(g.held)} ${g.held.length > 1 ? 'fail' : 'fails'}.` : '';
-    return [`${g.word}.`, `${g.score} out of 100${g.answered < 100 ? `, with ${g.answered}% answered` : ''}.${held}`];
+    const does = g.score === CAPS.fail ? ['fails', 'fail'] : ['is only partly right', 'are only partly right'];
+    const held = g.held.length ? ` It can't be more while ${named(g.held)} ${does[Number(g.held.length > 1)]}.` : '';
+    return [`${g.word}.`, `${g.score} out of 100${g.answered < 100 ? `, with ${g.answered}% answered` : ''}.${held}${asFoundWords(g)}`];
   }
   const names = named(g.blockers);
-  return [`${g.word}.`, `${names} failed, and that alone makes it an F. ${afterBlockers(g, withArticle)}`];
+  return [`${g.word}.`, `${names} failed, and that alone makes it an F. ${afterBlockers(g, withArticle)}${asFoundWords(g)}`];
 }
 
 /** A ring that fills up around the letter. */
@@ -87,7 +86,7 @@ function rungView({ letter, from, to }, onclimb) {
 export function scaleView(onclimb) {
   const says = h('div', { class: 'says', role: 'status' });
   const dial = dialView();
-  const rungs = RUNGS.map((rung) => rungView(rung, onclimb));
+  const rungs = TRACK.map((rung) => rungView(rung, onclimb));
   const track = h(
     'ol',
     { class: 'track' },

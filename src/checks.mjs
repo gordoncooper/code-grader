@@ -33,12 +33,39 @@ const HARM_OF = {
 /** What a problem with this check usually does: as its area says, or as noted for the check itself. An answer can say otherwise. */
 export const harmOf = ({ id, area }) => HARM_OF[id] ?? HARM_IN[area];
 
+/** Where good programmers can differ. A fail here costs its points, but one such opinion never decides the grade by itself. */
+const JUDGMENT = new Set(
+  'readable names one-job flow idiom comments tidy boundaries big-picture easy-to-change one-thing fits-in consistent small-surface'.split(' '),
+);
+export const isJudgment = ({ id }) => JUDGMENT.has(id);
+
+/** The kinds of project: what people call one, what it is, and what breaks most often in it and is quick to try. scan.mjs knows the signs. */
 export const KINDS = {
-  service: 'A server or API that others call',
-  web: 'A site or app people use in a browser',
-  library: 'Code other programs import',
-  cli: 'A command people or scripts run',
-  ml: 'Data processing, training or evaluation',
+  service: {
+    name: 'server or API',
+    about: 'A server or API that others call',
+    tries: 'Open a connection and send nothing. Send the same request twice at the same moment. Let what it relies on hang.',
+  },
+  web: {
+    name: 'website or web app',
+    about: 'A site or app people use in a browser',
+    tries: 'Click twice, quickly. Go back, refresh, and open a link to a page in the middle. Use only the keyboard.',
+  },
+  library: {
+    name: 'library',
+    about: 'Code other programs import',
+    tries: 'Give each option nothing, 0, empty, and the wrong type. Use an object twice, and see whether it changed what you passed in. Let a callback throw.',
+  },
+  cli: {
+    name: 'command-line tool',
+    about: 'A command people or scripts run',
+    tries: 'Stop it halfway and run it again. Leave out each option, and give it an empty one. Pipe its output into `head`. Run it from another folder.',
+  },
+  ml: {
+    name: 'data or machine learning project',
+    about: 'Data processing, training or evaluation',
+    tries: 'Run it twice with one seed and compare. Feed it one row, no rows and a missing value. Stop it and resume.',
+  },
 };
 
 const works = [
@@ -46,7 +73,7 @@ const works = [
     id: 'runs',
     name: 'Builds and runs',
     ask: 'Does it build or start, and do its own tests pass?',
-    fail: 'The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart).',
+    fail: 'The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.)',
     look: "Run the documented build and test commands once. Can't run code? Answer skip.",
   },
   {
@@ -81,7 +108,7 @@ const works = [
     id: 'main-paths',
     name: 'Main features',
     ask: 'Do the main things it does give the right result?',
-    fail: 'An ordinary, documented use gives a wrong result.',
+    fail: 'An ordinary, documented use gives a wrong result. (Part: only with unusual input.)',
     look: 'Trace the 2-3 main flows line by line. Write down what should come out before you run one, then compare. Check any table of constants against the standard it names.',
   },
   {
@@ -102,7 +129,7 @@ const works = [
     id: 'data-safe',
     name: 'Data kept safe',
     ask: 'Does it keep the data people trust it with?',
-    fail: 'A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word.',
+    fail: 'A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word. (Part: only in an unusual setup. Doing the change that was asked for wrongly is a wrong result, not lost data.)',
     look: 'Find every write and delete: what does it replace, and what happens on a second run? Try it with each option left out, and empty.',
     na: 'It keeps no data',
   },

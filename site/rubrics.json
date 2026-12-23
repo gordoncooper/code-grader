@@ -1,5 +1,5 @@
 {
- "version": "8.2.0",
+ "version": "8.3.0",
  "areas": {
   "works": "Works",
   "secure": "Secure",
@@ -961,7 +961,7 @@
    "id": "runs",
    "name": "Builds and runs",
    "ask": "Does it build or start, and do its own tests pass?",
-   "fail": "The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart).",
+   "fail": "The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.)",
    "look": "Run the documented build and test commands once. Can't run code? Answer skip.",
    "area": "works"
   },
@@ -1001,7 +1001,7 @@
    "id": "main-paths",
    "name": "Main features",
    "ask": "Do the main things it does give the right result?",
-   "fail": "An ordinary, documented use gives a wrong result.",
+   "fail": "An ordinary, documented use gives a wrong result. (Part: only with unusual input.)",
    "look": "Trace the 2-3 main flows line by line. Write down what should come out before you run one, then compare. Check any table of constants against the standard it names.",
    "area": "works"
   },
@@ -1025,7 +1025,7 @@
    "id": "data-safe",
    "name": "Data kept safe",
    "ask": "Does it keep the data people trust it with?",
-   "fail": "A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word.",
+   "fail": "A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word. (Part: only in an unusual setup. Doing the change that was asked for wrongly is a wrong result, not lost data.)",
    "look": "Find every write and delete: what does it replace, and what happens on a second run? Try it with each option left out, and empty.",
    "na": "It keeps no data",
    "area": "works"

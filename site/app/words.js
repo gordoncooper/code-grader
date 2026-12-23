@@ -29,21 +29,14 @@ export const VERDICT = {
   fail: { word: 'Fail', icon: 'cross' },
   na: { word: "Doesn't apply", icon: 'minus' },
   skip: { word: "Can't tell", icon: 'unknown' },
+  chosen: { word: 'On purpose', icon: 'person' },
   open: { word: 'Not answered' },
-};
-
-export const KIND = {
-  service: 'server or API',
-  web: 'website or web app',
-  library: 'library',
-  cli: 'command-line tool',
-  ml: 'data or machine learning project',
 };
 
 /** An id as words, for a check somebody wrote themselves. */
 export const nameOf = (check) => check.name ?? check.id.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
-export const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export const { count } = codeGrader;
 
 export const listed = (items, last = 'and') => (items.length > 1 ? `${items.slice(0, -1).join(', ')} ${last} ${items.at(-1)}` : (items[0] ?? ''));
 

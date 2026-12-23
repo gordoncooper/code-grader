@@ -4,7 +4,8 @@ import { continuousTests, styleKept } from './ci.mjs';
 import { LOCKFILE, isOwn, verdict, worthReading } from './files.mjs';
 
 const pct = (n, of) => (of ? Math.round((1000 * n) / of) / 10 : 0);
-const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+/** `1 file`, `1,200 files`. */
+export const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 function testAmount(code) {
   const lines = (role) => code.filter((f) => f.role === role).reduce((n, f) => n + f.lines, 0);

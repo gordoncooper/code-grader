@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readProject, scan } from '../src/scan.mjs';
 import { mistakesFor } from '../src/mistakes.mjs';
-import { withoutMistake } from '../src/swapper.mjs';
+import { Swapper, withoutMistake } from '../src/swapper.mjs';
+import { envFor, trialReport } from '../src/trial.mjs';
+
+const posix = { skip: process.platform === 'win32' };
+const until = async (isSo) => {
+  for (let i = 0; i < 200 && !isSo(); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(isSo());
+};
 
 const GRADER = fileURLToPath(new URL('../bin.mjs', import.meta.url));
 const folders = [];
@@ -19,6 +26,18 @@ function mistakes(path, text, most = 20) {
   const files = [{ path, text }];
   return Object.fromEntries(mistakesFor(readProject(files).source, scan(files).read, most).map((m) => [m.kind, m.now.trim()]));
 }
+
+test('helper scripts are tried last, after everything that the tests are for', () => {
+  const check = (name) => `def ${name}(n):\n    if n < 1:\n        return False\n    return n + 1\n\n`;
+  const files = [
+    { path: 'scripts/release.py', text: Array.from('abcdefghij', (c) => check(`release_${c}`)).join('') },
+    { path: 'shop/cart.py', text: check('total') + check('count') },
+  ];
+  const paths = (list, most) => mistakesFor(readProject(list).source, scan(list).read, most).map((m) => m.path);
+  assert.deepEqual([...new Set(paths(files, 8))], ['shop/cart.py']);
+  assert.ok(paths(files, 12).includes('scripts/release.py'), 'when there is nothing else left');
+  assert.equal(paths(files.slice(0, 1), 5).length, 5, 'and in a project of scripts');
+});
 
 test('each language gets mistakes that it can compile', () => {
   assert.deepEqual(
@@ -63,9 +82,9 @@ function shop(check) {
 const cartIn = (folder) => readFileSync(join(folder, 'src/cart.js'), 'utf8');
 
 /** Starts the command and waits for the end; `meanwhile` gets the running program. */
-function trial(folder, command, meanwhile = () => {}) {
+function trial(folder, command, meanwhile = () => {}, ...options) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [GRADER, 'tests', command, folder], { env: { ...process.env, SHOP_TOKEN: 'x' } });
+    const child = spawn(process.execPath, [GRADER, 'tests', command, folder, ...options], { env: { ...process.env, SHOP_TOKEN: 'x' } });
     const said = { out: '', err: '' };
     child.stdout.on('data', (d) => (said.out += d));
     child.stderr.on('data', (d) => (said.err += d));
@@ -84,16 +103,120 @@ test('it says which mistakes the tests notice, and leaves the code as it was', a
   assert.equal(cartIn(half), CART);
 });
 
+test('whatever a file is written in, only the one line changes and every byte comes back', async () => {
+  const folder = shop('if (total([1, 2]) !== 3) process.exit(1);');
+  const file = join(folder, 'src/cart.js');
+  const old = Buffer.from(`// prix en \xe9t\xe9, \xa3, voil\xe0\n${CART.replaceAll('\n', '\r\n')}`, 'latin1');
+  writeFileSync(file, old);
+  const looks = `const fs = require('fs'); const now = fs.readFileSync('src/cart.js'); if (!now.equals(fs.readFileSync('cart.orig'))) fs.writeFileSync('seen', now);`;
+  writeFileSync(join(folder, 'cart.orig'), old);
+  writeFileSync(join(folder, 'check.js'), `${looks}\n${readFileSync(join(folder, 'check.js'), 'utf8')}`);
+  const { out } = await trial(folder, `${NODE} check.js`);
+  assert.match(out, /of 2\*\* small mistakes were noticed/);
+  assert.ok(readFileSync(file).equals(old));
+  const seen = readFileSync(join(folder, 'seen'));
+  assert.ok(seen.includes(Buffer.from('voil\xe0\n', 'latin1')) && !seen.equals(old), 'also while the mistake was in it');
+});
+
+test('a line with letters beyond English can be changed and put back', () => {
+  const folder = shop('');
+  const file = join(folder, 'src/cart.js');
+  const text = 'if (n > 1) say("déjà vu à"); // à\nlast\n';
+  writeFileSync(file, text);
+  const swapper = new Swapper({ fs, isRunning: () => false }, join(folder, 'note.json'));
+  swapper.begin(1, Date.now() + 1000);
+  const [was, now] = [text.split('\n')[0], text.split('\n')[0].replace('>', '>=')];
+  assert.equal(swapper.put(file, { n: 2, was, now }), false, 'not on that line');
+  assert.equal(swapper.put(file, { n: 1, was, now }), true);
+  assert.equal(readFileSync(file, 'utf8'), text.replace('>', '>='));
+  assert.equal(swapper.undo(), '');
+  assert.equal(readFileSync(file, 'utf8'), text);
+  swapper.end();
+});
+
+test('a file that was cut short by a kill in the middle of writing is whole again', () => {
+  const folder = shop('');
+  const file = join(folder, 'src/cart.js');
+  const note = join(folder, 'note.json');
+  const line = CART.split('\n')[1];
+  for (const left of ['', CART.slice(0, 40), CART.replace('if (!', 'if (').slice(0, 60)]) {
+    writeFileSync(file, CART);
+    const killed = new Swapper({ fs, isRunning: () => false }, note);
+    killed.begin(1, Date.now() + 1000);
+    killed.put(file, { n: 2, was: line, now: line.replace('if (!', 'if (') });
+    writeFileSync(file, left);
+    const next = new Swapper({ fs, isRunning: () => false }, note);
+    assert.equal(next.begin(2, Date.now() + 1000).repaired, `${file}:2`);
+    assert.equal(readFileSync(file, 'utf8'), CART);
+    next.end();
+  }
+});
+
+test('the code that runs sees where things are, and no key, whatever its name', async () => {
+  const env = { PATH: '1', HOME: '1', LC_ALL: '1', JAVA_HOME: '1', PLAYWRIGHT_BROWSERS_PATH: '1', SystemRoot: '1', GH_PAT: '1', SIGNING_KEY: '1' };
+  const more = { DATABASE_URL: '1', PASSPHRASE: '1', SSH_KEY_PATH: '1', SHOP: '1', HTTPS_PROXY: '1' };
+  assert.deepEqual(Object.keys(envFor({ ...env, ...more })), ['PATH', 'HOME', 'LC_ALL', 'JAVA_HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'SystemRoot']);
+  assert.deepEqual(Object.keys(envFor({ ...env, ...more }, ['SHOP'])).pop(), 'SHOP', 'unless somebody asks for it by name');
+  const needy = shop('if (!process.env.SHOP_TOKEN) { console.log("no token"); process.exit(1); }');
+  assert.match((await trial(needy, `${NODE} check.js`)).err, /ran without most of your environment[^]*--env NAME/);
+  assert.equal((await trial(needy, `${NODE} check.js`, undefined, '--env', 'SHOP_TOKEN')).code, 0);
+});
+
+test('a server that the tests leave running holds nothing up, and is stopped', posix, async () => {
+  const folder = shop('');
+  const leaves = `${NODE} -e "require('fs').writeFileSync('pid', String(process.pid)); setTimeout(() => {}, 60000)" & ${NODE} check.js`;
+  const began = Date.now();
+  const { out } = await trial(folder, leaves);
+  assert.match(out, /\*\*0 of 2\*\*/);
+  assert.ok(Date.now() - began < 20_000);
+  const left = Number(readFileSync(join(folder, 'pid'), 'utf8'));
+  await until(() => {
+    try {
+      return !process.kill(left, 0);
+    } catch {
+      return true;
+    }
+  });
+});
+
+test('when a check fails on any change at all, it says that no test may have run', () => {
+  const caught = (said, n = 4) =>
+    Array.from({ length: n }, (_, i) => ({ path: 'a.js', n: i + 1, unit: { name: 'a' }, was: 'a', now: 'b', result: 'caught', said }));
+  const words = (tried) => trialReport({ tried, command: 'npm test', ms: 1000, unsaved: [] });
+  assert.match(
+    words(caught('> shop@0.0.0 test\nOut of date: dist/a.js')),
+    /Careful:\*\* 4 of them made the command say exactly the same: `Out of date: dist\/a\.js`/,
+  );
+  assert.doesNotMatch(words(caught('Out of date: 1')), /answer sheet/, 'and has no answer ready');
+  const missed = caught('', 2).map((t) => ({ ...t, path: 'b.js', result: 'missed' }));
+  const line = (tried) => /`(tests-bite [^|]*)\|/.exec(words(tried))[1].trim();
+  assert.deepEqual(
+    [line(caught('')), line([...caught('', 3), missed[0]]), line([...caught('', 2), missed[0]]), line([...caught('', 1), ...missed])],
+    ['tests-bite pass a.js', 'tests-bite pass b.js', 'tests-bite part b.js', 'tests-bite fail b.js'],
+  );
+  assert.doesNotMatch(words(caught('')), /Careful/, 'silence says nothing');
+  assert.doesNotMatch(words(caught('x', 2)), /Careful/, 'two can be chance');
+  assert.doesNotMatch(words([...caught('one failed', 3), ...caught('another failed', 3)]), /Careful/, 'not most of them');
+});
+
+test('other mistakes, and other places, can be asked for', async () => {
+  const folder = shop('if (total([1, 2]) !== 3) process.exit(1);');
+  const said = async (...options) => {
+    const { out, err, code } = await trial(folder, `${NODE} check.js`, undefined, ...options);
+    return { code, text: out + err };
+  };
+  assert.match((await said('--in', './src/')).text, /of 2\*\*[^]*add `--after 2`/);
+  assert.match((await said('--in', '.', '--after', '1')).text, /of 1\*\*[^]*add `--after 2`/);
+  assert.match((await said('--after', '2')).text, /no more than 2 mistakes to try/);
+  assert.deepEqual(await said('--in', 'lib'), { code: 2, text: '\nThere is no lib in this project.\n' });
+  assert.match((await said('--after', 'x')).text, /--after takes a whole number/);
+});
+
 test('tests that fail to begin with show nothing', async () => {
   const { err, code } = await trial(shop('console.log("no such thing"); process.exit(1);'), `${NODE} check.js`);
   assert.equal(code, 2);
   assert.match(err, /doesn't pass before anything is broken[^]*no such thing/);
 });
-
-const until = async (isSo) => {
-  for (let i = 0; i < 200 && !isSo(); i++) await new Promise((r) => setTimeout(r, 50));
-  assert.ok(isSo());
-};
 
 /** Tests that pass at once, and then never end while a mistake is in the code: so there is time to do something. */
 const HANGS = "if (require('fs').readFileSync('src/cart.js', 'utf8') !== require('fs').readFileSync('cart.orig', 'utf8')) setTimeout(() => {}, 60000);";
@@ -102,8 +225,7 @@ function slowShop() {
   writeFileSync(join(folder, 'cart.orig'), CART);
   return folder;
 }
-const isChanged = (folder) => cartIn(folder) !== CART;
-const posix = { skip: process.platform === 'win32' };
+const isChanged = (folder) => cartIn(folder) !== CART && cartIn(folder).endsWith('{ total };\n'); // and not in the middle of being written
 
 /** Runs until a mistake is in the code, then does `job` with the running program. */
 const halfway = (folder, job) => trial(folder, `${NODE} check.js`, (child) => until(() => isChanged(folder)).then(() => job(child)));

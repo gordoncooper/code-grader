@@ -5,8 +5,7 @@ import { repoIn } from './load.js';
 import { letterTile, scaleView, wordsOf } from './scale.js';
 import { RUBRIC, count, nameOf } from './words.js';
 
-const { RUBRICS, SITE, checksFor, pageOf, questionOf, rubricCode, rubricName } = codeGrader;
-const ALL_KINDS = ['service', 'web', 'library', 'cli', 'ml'];
+const { KINDS, RUBRICS, SITE, checksFor, pageOf, questionOf, rubricCode, rubricName } = codeGrader;
 
 /** What to paste into a coding agent. */
 export function agentPrompt(custom) {
@@ -36,7 +35,7 @@ function questions(chosen, onpick) {
 }
 
 function aboutQuestion(custom) {
-  const all = checksFor({ kinds: ALL_KINDS, custom });
+  const all = checksFor({ kinds: Object.keys(KINDS), custom });
   const always = all.filter((c) => !c.kinds);
   const scanned = always.filter((c) => c.by === 'scan').length;
   const amount = `${count(always.length, 'check')}${all.length > always.length ? ', and a few more for some kinds of project' : ''}.${scanned ? ` This page answers ${scanned} of them by itself.` : ''}`;
@@ -79,7 +78,7 @@ function sampleView(custom) {
     { letter: 'A', score: 91 },
   ];
   const scale = scaleView();
-  scale.show({ letter: 'B', word: wordsOf(custom).B, score: 84, answered: 100, blockers: [], parts: [], fixFirst: then.map((t) => ({ then: t })) });
+  scale.show({ letter: 'B', word: wordsOf(custom).B, score: 84, answered: 100, blockers: [], held: [], parts: [], fixFirst: then.map((t) => ({ then: t })) });
   return h(
     'div',
     { class: 'sample', role: 'img', 'aria-label': 'An example of a result: a letter, a score, and what to fix first' },

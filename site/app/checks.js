@@ -1,11 +1,12 @@
 // Every check with its answer. Each folds down to a line; open one to answer it, or to read what was found.
 import { button, h, prose } from './dom.js';
 import { icon } from './icons.js';
+import { chosenBox, purposeBox } from './purpose.js';
 import { gist } from './results.js';
 import { letterTile } from './scale.js';
 import { AREA_ASKS, VERDICT, asButtons, count } from './words.js';
 
-const { HARM, harmOf, hideSecrets, isGentle, letterFor, parsePlace } = codeGrader;
+const { DECIDES, HARM, PART, harmOf, hideSecrets, isGentle, isJudgment, letterFor, parsePlace } = codeGrader;
 
 const isTrouble = (r) => r.verdict === 'fail' || r.verdict === 'part';
 const isOpen = (r) => r.verdict === 'open';
@@ -146,9 +147,22 @@ function rowView(work, { check, result }, { unfolded, act, next }) {
         'summary',
         {},
         h('span', { class: 'mark', 'aria-hidden': 'true' }, picture ? icon(picture) : null),
-        h('span', { class: 'q' }, check.ask, check.blocker ? h('em', { title: 'A fail here makes the whole grade an F' }, 'Must pass') : null),
+        h(
+          'span',
+          { class: 'q' },
+          check.ask,
+          check.blocker ? h('em', { title: 'A fail here makes the whole grade an F' }, 'Must pass') : null,
+          isJudgment(check)
+            ? h(
+                'em',
+                { class: 'opinion', title: 'Good programmers can differ about this. It costs points, but one of these never decides the grade by itself' },
+                'Judgment',
+              )
+            : null,
+        ),
         h('span', { class: 'word' }, word),
         isTrouble(result) ? h('span', { class: 'gist' }, ...gist(result)) : null,
+        result.verdict === 'chosen' ? h('span', { class: 'gist' }, 'Left out: ', ...prose(result.chosen[0].choice.why)) : null,
         !isTrouble(result) && result.small.length ? h('span', { class: 'gist' }, `With ${count(result.small.length, 'small thing')} to tidy up.`) : null,
       ),
       h(
@@ -170,8 +184,11 @@ function effect(check, verdict, { strict, gentle }) {
   const all = count(check.weight, 'point');
   return {
     pass: `Earns ${check.weight === 1 ? 'its point' : `all ${all}`}.`,
-    part: strict ? 'Earns nothing, because this rubric is strict.' : `Earns half of its ${all}.`,
-    fail: `Earns none of its ${all}${check.blocker ? ', and makes the whole grade an F' : check.weight > 2 && !gentle ? ', and the grade is a C at most' : ''}.`,
+    part: strict
+      ? 'Earns nothing, because this rubric is strict.'
+      : `Earns ${PART * check.weight} of its ${all}${check.blocker && !gentle ? ', and the grade is a B at most while it can cost somebody data, money or a secret' : ''}.`,
+    fail: `Earns none of its ${all}${check.blocker ? ', and makes the whole grade an F' : check.weight >= DECIDES && !gentle && !isJudgment(check) ? ', and the grade is a C at most' : ''}.`,
+    chosen: 'Left out of the score, with your reason. The report also shows the grade with it counted.',
     na: 'Left out of the score.',
     skip: 'Left out of the score. With more than a quarter left out, there is no grade.',
     open: `Worth ${all}.${check.blocker ? ' A fail makes the whole grade an F.' : ''}`,
@@ -181,13 +198,15 @@ function effect(check, verdict, { strict, gentle }) {
 function answerView(work, check, result, act) {
   const { id } = check;
   const { verdict } = result;
+  const given = verdict === 'chosen' ? result.chosen[0].verdict : verdict;
+  const redraw = () => act.picked(id);
   const option = (v) => {
     const onchange = () => {
       work.answer(id, v);
       act.picked(id);
     };
     const { word, icon: picture } = VERDICT[v];
-    return h('label', { class: v }, h('input', { type: 'radio', name: id, value: v, checked: verdict === v, onchange }), h('span', {}, icon(picture), word));
+    return h('label', { class: v }, h('input', { type: 'radio', name: id, value: v, checked: given === v, onchange }), h('span', {}, icon(picture), word));
   };
   const options = ['pass', 'part', 'fail', 'na', 'skip'].filter((v) => v !== 'na' || check.na || verdict === 'na');
   const mine = work.answers.filter((a) => a.id === id);
@@ -197,8 +216,9 @@ function answerView(work, check, result, act) {
     { class: 'answer' },
     h('fieldset', { class: 'pick' }, h('legend', {}, 'The answer'), options.map(option)),
     h('p', { class: 'effect' }, effect(check, verdict, { strict: work.custom.strict, gentle: isGentle(work.custom) })),
-    byHand ? writeUp(work, check, act.refresh) : result.problems.map((p) => problemView(work, id, p)),
-    result.small.map((p) => problemView(work, id, p, 'Small, and costs no points')),
+    byHand ? writeUp(work, check, act.refresh) : result.problems.map((p) => problemView(work, id, p, { below: purposeBox(work, id, p, redraw) })),
+    result.chosen.map((c) => problemView(work, id, c, { title: 'Left out on purpose', below: chosenBox(work, c, redraw) })),
+    result.small.map((p) => problemView(work, id, p, { title: 'Small, and costs no points' })),
     result.note && !result.problems.length
       ? h('div', { class: 'proof' }, h('b', {}, result.by === 'scan' ? 'What the page found' : 'How it was checked'), h('p', {}, ...prose(result.note)))
       : null,
@@ -250,7 +270,7 @@ function codeView(work, id, where) {
   return place ? h('pre', {}, hideSecrets(work.codeAt(place, id), { path: parsePlace(place).path, strict: id === 'secrets' })) : null;
 }
 
-function problemView(work, id, p, title = "What's wrong") {
+function problemView(work, id, p, { title = "What's wrong", below = null } = {}) {
   const places = p.where.flatMap((w, i) => [i ? ', ' : '', placeLink(work, w, work.commitOf(id) || undefined)]);
   return h(
     'div',
@@ -260,6 +280,7 @@ function problemView(work, id, p, title = "What's wrong") {
     places.length ? h('p', { class: 'where' }, ...places) : null,
     codeView(work, id, p.where),
     p.fix ? [h('b', {}, 'How to fix it'), h('p', {}, ...prose(p.fix))] : null,
+    below,
   );
 }
 
