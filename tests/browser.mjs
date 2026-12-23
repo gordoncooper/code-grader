@@ -514,7 +514,7 @@ test('a grade comes with its reasons, the fixes in order, and a list for the age
 });
 
 test('a check stays where it is on the screen when it is answered', async () => {
-  const { page } = await open();
+  const { page } = await open({ reducedMotion: 'reduce' }); // or it measures while the page still glides
   await scanSample(page);
   await paste(page, await FULL(page));
   await unfold(page, 'docs-true');
