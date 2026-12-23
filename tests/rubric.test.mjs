@@ -53,7 +53,11 @@ test('mistakes in code-grade.json are named, whatever shape they take', () => {
     stakes: 'high',
     skip: { nope: 'x', ci: '' },
     weights: { ci: 4 },
-    checks: [{ id: 'Bad Id' }, { id: 'ci', ask: 'a', fail: 'b' }, { id: 'mine', ask: 'a', fail: 'b', weight: '5', area: 'x' }],
+    checks: [
+      { id: 'Bad Id' },
+      { id: 'ci', ask: 'a', fail: 'b' },
+      { id: 'mine', ask: 'a', fail: 'b', weight: '5', area: 'x', wieght: 5, kinds: 'cli', na: true, blocker: 'yes' },
+    ],
   });
   for (const part of [
     'unknown kind "app"',
@@ -63,10 +67,15 @@ test('mistakes in code-grade.json are named, whatever shape they take', () => {
     'say why "ci"',
     '"ci" must be 1, 2 or 5',
     '"Bad Id" isn\'t a valid id',
-    '"Bad Id" needs both "ask" and "fail"',
+    '"Bad Id" needs "ask" to be a question',
+    '"Bad Id" needs "fail" to be a sentence',
     '"ci" is already in the rubric',
-    '"mine" must have a weight of 1, 2 or 5',
-    '"mine" has an unknown area "x"',
+    '"mine" needs "weight" to be 1, 2 or 5',
+    '"mine" needs "area" to be one of works',
+    '"mine" has an unknown field "wieght"',
+    '"mine" needs "kinds" to be a list',
+    '"mine" needs "na" to be a sentence',
+    '"mine" needs "blocker" to be true or false',
   ]) {
     assert.ok(problems.includes(part), part);
   }

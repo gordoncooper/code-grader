@@ -1,4 +1,5 @@
-# When package.json has a version with no tag yet, tags it, moves the major tag (v7), and writes the release from CHANGELOG.md.
+# When package.json has a version with no tag yet, tags it and writes the release from CHANGELOG.md.
+# Then points the major tag (v7) at the newest release with that number.
 name: Release
 on:
   push:
@@ -25,5 +26,6 @@ jobs:
             gh release create "v$version" --target "$GITHUB_SHA" --title "Code Grader $version" --notes-file notes.md site/grader.js
             git fetch -q --tags origin
           fi
-          # Also when the release is already there, so running this again repairs a major tag that didn't move.
-          git push -f origin "refs/tags/v$version^{commit}:refs/tags/$major"
+          # Always the newest, so running this again repairs a major tag that didn't move, and an old run can't move it back.
+          newest=$(git tag -l "$major.*" --sort=-version:refname | head -n 1)
+          git push -f origin "refs/tags/$newest^{commit}:refs/tags/$major"

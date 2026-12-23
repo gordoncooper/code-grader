@@ -35,13 +35,27 @@ test('functions are found, with their names and ends, in each family of language
     units('a.ts', 'export class A {\n  run(x: number): void {\n    if (x) { y(); }\n  }\n}\nconst go = async (a: string) => {\n  a;\n};\nfunction* gen() {}\n'),
     ['run:2-4', 'go:6-8', 'gen:9-9'],
   );
-  assert.deepEqual(units('A.java', '@Override\npublic int size(List<String> a) throws IOException {\n  for (;;) { }\n}\n'), ['size:1-4']);
+  assert.deepEqual(units('A.java', '@Override\npublic int size(List<String> a) throws IOException {\n  for (;;) { }\n}\n'), ['size:2-4']);
   assert.deepEqual(units('a.cpp', 'int A::go(const std::vector<int>& x) const noexcept {\n  for (auto y : x) { }\n}\n'), ['go:1-3']);
-  assert.deepEqual(units('a.c', 'static int\ngo(int x)\n{\n  if (x) { return 1; }\n  return 0;\n}\nstruct a { int b; };\n'), ['go:1-6']);
+  assert.deepEqual(units('a.c', 'static int\ngo(int x)\n{\n  if (x) { return 1; }\n  return 0;\n}\nstruct a { int b; };\n'), ['go:2-6']);
   assert.deepEqual(units('a.kt', 'class A {\n  override suspend fun go(x: Int): Int {\n    return when (x) { 1 -> 2; else -> 3 }\n  }\n}\n'), ['go:2-4']);
   assert.deepEqual(units('a.cs', 'public class A {\n  public async Task<int> Go(int x) {\n    return 1;\n  }\n  public int B { get; set; }\n}\n'), ['Go:2-4']);
   assert.deepEqual(units('a.php', '<?php\nclass A {\n  public function go(array $x): ?int {\n    foreach ($x as $y) { }\n  }\n}\n'), ['go:3-5']);
   assert.deepEqual(units('a.rb', 'class A\n  def go?(x)\n    x.each do |y|\n      y\n    end\n  end\nend\n'), ['go?:2-6']);
+});
+
+test('a function ends where it ends, and starts at its name', () => {
+  assert.deepEqual(
+    units('a.py', 'class A:\n    def a(self) -> int: ...\n    def b(self, x: dict = {1: 2}): return x\n    def c(self):\n        return [\n            1]\n'),
+    ['a:2-2', 'b:3-3', 'c:4-6'],
+  );
+  const services = Array.from({ length: 30 }, (_, i) => `    private readonly service${i}: SomeLongServiceName${i},`).join('\n');
+  assert.deepEqual(
+    units('a.ts', `class A {\n  constructor(\n${services}\n  ) {\n    this.go();\n  }\n}\n`),
+    ['constructor:2-35'],
+    'however long its list of arguments',
+  );
+  assert.deepEqual(units('a.js', 'const a = 1\nconst b = 2\nfunction go() {\n  a\n}\n'), ['go:3-5'], 'code without semicolons');
 });
 
 test('what only looks like a function is not one', () => {
@@ -51,6 +65,22 @@ test('what only looks like a function is not one', () => {
   assert.deepEqual(units('a.cpp', 'A::A(int x) : b(x), c(1) {\n}\n'), ['A:1-2']);
 });
 
+test('a class is not one big function, whatever stands before its name', () => {
+  const body = '{\n  int go(int x) {\n    return x;\n  }\n}\n';
+  for (const [path, header] of [
+    ['A.java', '@SuppressWarnings("unchecked")\npublic final class A extends B '],
+    ['A.java', 'public record Point(int x, int y) '],
+    ['A.cs', '[Obsolete("x")]\npublic class A : B<int> '],
+    ['a.ts', '@Injectable()\nexport class A '],
+  ])
+    assert.deepEqual(
+      units(path, header + body).map((u) => u.split(':')[0]),
+      ['go'],
+      header,
+    );
+  assert.deepEqual(units('a.c', 'struct node *next(struct node *n) {\n  return n;\n}\n'), ['next:1-3']);
+});
+
 test('no input makes it stall', () => {
   const started = Date.now();
   const fields = Array.from({ length: 400 }, (_, i) => `  field${i}: string`).join('\n');
@@ -58,6 +88,10 @@ test('no input makes it stall', () => {
   units('a.js', `const a = '${'x'.repeat(200_000)}'\nconst b = {}\n`.repeat(3));
   units('a.js', `${'f('.repeat(20_000)}${')'.repeat(20_000)} {}\n`);
   units('a.java', `${'a <'.repeat(20_000)} b() {}\n`);
+  units('a.js', 'function f(a) {\n  return a;\n}\n'.repeat(30_000));
+  units('a.java', `class A {\n${'  // words\n'.repeat(40_000)}  int b() {}\n}\n`);
+  units('a.py', 'def f(\n'.repeat(20_000));
+  units('a.js', 'var a=function(b){return b(1,2)};'.repeat(28_000));
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
 

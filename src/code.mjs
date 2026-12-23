@@ -107,7 +107,21 @@ export function strip(text, lang) {
   return { code, bare };
 }
 
-const lineAt = (text, index) => text.slice(0, index).split('\n').length;
+/** A function that turns a position in `text` into a line number. */
+function lineFinder(text) {
+  const starts = [0];
+  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+  return (index) => {
+    let [low, high] = [0, starts.length];
+    while (high - low > 1) {
+      const mid = (low + high) >> 1;
+      if (starts[mid] <= index) low = mid;
+      else high = mid;
+    }
+    return low + 1;
+  };
+}
+
 const codeLines = (s) => s.split('\n').filter((l) => l.trim()).length;
 
 const BRANCHES = {
@@ -116,6 +130,29 @@ const BRANCHES = {
 };
 const branches = (s, style) => (s.match(BRANCHES[style]) ?? []).length;
 
+/** The last line of the Python `def` or `class` at line `at`. */
+function pythonEnd(lines, at, indent) {
+  let depth = 0;
+  for (let i = at; i < Math.min(lines.length, at + 200); i++) {
+    for (let c = 0; c < lines[i].length; c++) {
+      if ('([{'.includes(lines[i][c])) depth++;
+      else if (')]}'.includes(lines[i][c])) depth--;
+      else if (lines[i][c] === ':' && depth === 0) return lines[i].slice(c + 1).trim() ? i : blockEnd(lines, i, indent);
+    }
+  }
+  return at; // the header never ends
+}
+
+function blockEnd(lines, header, indent) {
+  let end = header;
+  for (let i = header + 1; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    if (lines[i].search(/\S/) <= indent) break;
+    end = i;
+  }
+  return end;
+}
+
 function pythonFunctions(bare) {
   const lines = bare.split('\n');
   const found = [];
@@ -123,17 +160,7 @@ function pythonFunctions(bare) {
   lines.forEach((line, i) => {
     const def = /^(\s*)(?:async\s+)?(def|class)\s+(\w+)/.exec(line);
     if (!def) return;
-    const indent = def[1].length;
-    let end = i;
-    let depth = 0;
-    let body = false;
-    for (let j = i; j < lines.length; j++) {
-      const l = lines[j];
-      if (body && l.trim() && l.search(/\S/) <= indent) break;
-      depth += (l.match(/[([{]/g) ?? []).length - (l.match(/[)\]}]/g) ?? []).length;
-      if (depth === 0 && l.trimEnd().endsWith(':')) body = true;
-      if (l.trim()) end = j;
-    }
+    const end = pythonEnd(lines, i, def[1].length);
     for (let j = i; j <= end; j++) inside.add(j);
     if (def[2] === 'def') found.push(unit(def[3], i + 1, end + 1, lines.slice(i, end + 1).join('\n'), 'indent'));
   });
@@ -149,12 +176,16 @@ const NOT_FUNCTIONS = new Set(
     ' ',
   ),
 );
-const HEADER = 500; // how far back from a `{` to look for a name; a longer header isn't one
+
+const HOLDS_FUNCTIONS = /\b(class|interface|enum|struct|record|namespace|trait|union)\b/;
 
 /** The function name in the text before a `{`, or null when that brace opens something else. */
 function functionName(header, lang) {
-  const h = header.trim();
-  if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h.slice(-HEADER))?.[1] ?? '(arrow)';
+  const h = header
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ ?\n[ \n]*/g, '\n')
+    .trim();
+  if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h.slice(-500))?.[1] ?? '(arrow)';
   const keyword = [...h.matchAll(/\b(?:func|fn|fun|function|def)\b\s*\*?\s*(?:\([^)]*\)\s*)?([\w$]+)?/g)].at(-1);
   if (keyword) return keyword[1] ?? '(anonymous)';
   return lang.keyword ? null : methodName(h);
@@ -163,6 +194,7 @@ function functionName(header, lang) {
 /** The name in `type name(args) modifiers`, read backwards from the last bracket. Each step only moves left, so it can't stall. */
 function methodName(header) {
   const tail = header.slice(header.lastIndexOf(')') + 1);
+  if (HOLDS_FUNCTIONS.test(tail)) return null; // `@Annotation(x) class A` is a class
   if (!/^[\w\s<>[\]|.,:?&*]*$/.test(tail) || /[:,]\s*$|\n\s*\w+\??\s*:/.test(tail)) return null;
   for (let close = header.lastIndexOf(')'); close >= 0; ) {
     const open = openingBracket(header, close);
@@ -170,6 +202,7 @@ function methodName(header) {
     const name = /([\w$~]+)\s*(?:<[^<>]*>)?\s*$/.exec(header.slice(Math.max(0, open - 120), open));
     if (!name || NOT_FUNCTIONS.has(name[1])) return null;
     const before = header.slice(0, open - name[0].length).trimEnd();
+    if (/\b(class|record)$/.test(before)) return null; // `record Point(int x)`
     if (!/,$|(^|[^:]):$/.test(before)) return /[=.(]$/.test(before) ? null : name[1];
     close = before.lastIndexOf(')'); // C++: `A::A(int x) : b(x)` sets up a field; the name is further left
   }
@@ -188,6 +221,7 @@ function openingBracket(text, close) {
 function braceFunctions(bare, lang) {
   const found = [];
   const open = [];
+  const lineOf = lineFinder(bare);
   let boundary = 0; // just after the last ; { or } outside parentheses
   let depth = 0;
   for (let i = 0; i < bare.length; i++) {
@@ -196,7 +230,7 @@ function braceFunctions(bare, lang) {
     else if (ch === ')') depth = Math.max(0, depth - 1);
     else if (ch === ';' && depth === 0) boundary = i + 1;
     else if (ch === '{') {
-      open.push({ at: i, name: functionName(bare.slice(Math.max(boundary, i - HEADER), i), lang), depth, header: boundary });
+      open.push({ at: i, name: functionName(bare.slice(boundary, i), lang), depth, header: boundary });
       boundary = i + 1;
       depth = 0;
     } else if (ch === '}') {
@@ -205,11 +239,19 @@ function braceFunctions(bare, lang) {
       if (!start) continue;
       depth = start.depth;
       if (!start.name) continue;
-      const from = start.header + bare.slice(start.header).search(/\S/);
-      found.push(unit(start.name, lineAt(bare, from), lineAt(bare, i), bare.slice(from, i + 1), 'braces'));
+      const from = headerStart(bare, start);
+      found.push(unit(start.name, lineOf(from), lineOf(i), bare.slice(from, i + 1), 'braces'));
     }
   }
   return found.sort((a, b) => a.start - b.start);
+}
+
+/** Where a function begins: the line with its name, since code without semicolons can leave other statements before it. */
+function headerStart(bare, { name, header, at }) {
+  const text = bare.slice(header, at);
+  const named = name.startsWith('(') ? text.length : text.lastIndexOf(name);
+  const from = header + text.lastIndexOf('\n', named) + 1;
+  return from + bare.slice(from).search(/\S/);
 }
 
 /** Ruby: a method runs from `def` to the `end` at the same indent. */

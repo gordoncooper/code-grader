@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checksFor } from '../src/rubric.mjs';
-import { excerpt, grade, letterFor, parseAnswers, settingsIn, sheetProblems } from '../src/score.mjs';
+import { excerpt, grade, letterFor, lineCounter, parseAnswers, placesIn, settingsIn, sheetProblems } from '../src/score.mjs';
 import { report } from '../src/render.mjs';
 
 const all = (verdict, changes = {}) => checksFor().map(({ id }) => ({ id, verdict: changes[id] ?? verdict, where: ['a.py:1'], problem: 'p', fix: 'f' }));
@@ -34,6 +34,15 @@ test('an answer survives Windows line endings, bars in code, and a sheet names i
   assert.deepEqual(settingsIn(head), { kinds: ['cli'], stakes: 'critical' });
   assert.match(settingsIn({ kind: 'app' }).problem, /"app" isn't one of the kinds/);
   assert.deepEqual(settingsIn({ kind: 'none' }).kinds, []);
+});
+
+test('any file can be cited, whatever its name', () => {
+  const texts = new Map(Object.entries({ 'my file.py': 'a\nb', deploy: 'x', 'src/big.bin': null }));
+  const places = (text) => placesIn(text, (name) => texts.has(name));
+  assert.deepEqual(places('my file.py:1, deploy:2, `./src/a.py:3-4`'), ['my file.py:1', 'deploy:2', 'src/a.py:3-4']);
+  assert.deepEqual(places('src/a.py:1 and b.py'), ['src/a.py:1', 'b.py'], 'words around the names are dropped');
+  assert.deepEqual(places('Ran it all'), []);
+  assert.deepEqual(['deploy', 'src', 'src/big.bin', '.', 'gone.py'].map(lineCounter(texts)), [1, Infinity, Infinity, Infinity, null]);
 });
 
 test('the score is points earned out of points that apply', () => {
@@ -139,7 +148,7 @@ test('the report leads with the grade, shows the cited code, and admits a change
 
 test('a report never prints the secret it is about', () => {
   const text = report(graded({ secrets: 'fail' }), { codeAt: () => 'KEY = "sk-8fJ2kd93jfKq"' });
-  assert.ok(text.includes('KEY = "…"') && !text.includes('8fJ2'));
+  assert.ok(text.includes('KEY = …') && !text.includes('8fJ2'));
 });
 
 test('an excerpt is at most five lines, without the indent they share', () => {

@@ -74,8 +74,8 @@ async function scanSample(page) {
 const ANSWERS = `Here is what I found:
 - \`main-paths\` fail ledger/reports.py:22 | The last day of a month is left out | Use < following
 errors-surface part ledger/book.py:20 | <img src=x onerror=alert(1)> | Escape it
-data-safe pass ledger/book.py
-injection pass ledger/entries.py`;
+data-safe pass ledger/book.py | Saved twice and killed it halfway; the book was whole
+injection pass ledger/entries.py | It never builds a command or a query`;
 
 test('a GitHub repo is scanned, answered by hand and graded, all in the page', async () => {
   const { page, problems } = await open();
@@ -151,8 +151,10 @@ async function paste(page, text) {
 test('a pasted sheet brings its own kind and stakes, and says what it could not use', async () => {
   const { page, problems } = await open();
   await scanSample(page);
-  await paste(page, 'kind: service\nstakes: critical\nlimits fail ledger/book.py:20 | No limit | Add one\npipes pass ledger/book.py | ran it\n');
-  await page.getByText('Marked 1 checks. Not checks for this kind: pipes').waitFor();
+  await paste(page, 'kind: service\nstakes: critical\nlimits fail ledger/book.py:20 | No limit | Add one\npipes pass ledger/book.py | piped it into head\n');
+  await page.getByText("Marked 1 check. Left out until they're fixed:").waitFor();
+  await page.getByText('pipes: not a check for this project; remove it').waitFor();
+  await page.getByRole('button', { name: 'Close' }).click();
   assert.equal(await page.getByRole('checkbox', { name: 'service' }).isChecked(), true);
   assert.equal(await page.getByRole('combobox').inputValue(), 'critical');
   await page.locator('#check-limits .found').waitFor();
@@ -161,6 +163,84 @@ test('a pasted sheet brings its own kind and stakes, and says what it could not 
   await page.getByRole('button', { name: 'Mark it' }).click();
   await page.getByText('"app" isn\'t one of the kinds').waitFor();
   assert.deepEqual(problems, []);
+});
+
+test('a pasted sheet has to hold up here too', async () => {
+  const { page } = await open();
+  await scanSample(page);
+  await paste(
+    page,
+    'main-paths pass nothere.py:900\nedge-cases pass ledger/book.py:900 | Tried zero, empty and huge\nreadable pass ledger/ | Followed one command from end to end\n',
+  );
+  for (const says of [
+    'Marked 1 check.',
+    'main-paths: a pass needs proof',
+    'main-paths: no file called nothere.py',
+    'edge-cases: ledger/book.py has only 48 lines, not 900',
+  ])
+    await page.getByText(says).waitFor();
+  assert.equal(await page.locator('#check-main-paths .tick.pass').count(), 0);
+  await page.getByLabel('Answers', { exact: true }).fill('main-paths pass ledger/book.py | Added three entries; the total was right');
+  await page.getByRole('button', { name: 'Mark it' }).click();
+  await page.locator('#check-main-paths .tick.pass').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+});
+
+test('an answer given just before leaving is still there on the way back, with the code', async () => {
+  const { page, problems } = await open();
+  await scanSample(page);
+  await paste(page, ANSWERS);
+  await page.waitForFunction(() => location.hash.length > 100);
+  await page.evaluate(() => {
+    document.querySelector('#check-readable input[value=pass]').click();
+    location.hash = '#rubric';
+  });
+  await page.getByRole('heading', { name: 'The rubric' }).waitFor();
+  await page.goBack();
+  await page.locator('#check-readable .tick.pass').waitFor();
+  await page.locator('#check-main-paths .found pre').waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test("a repo's own saved answers are used, or it says why not", async () => {
+  const withSaved = async (text) => {
+    const { page } = await open();
+    await page.route('https://api.github.com/**/trees/**', (route) =>
+      route.fulfill({
+        status: 200,
+        headers: { 'access-control-allow-origin': '*' },
+        contentType: 'application/json',
+        body: JSON.stringify({ tree: [...sampleFiles(), 'code-grade.txt'].map((path) => ({ type: 'blob', path, size: 100 })) }),
+      }),
+    );
+    await page.route('https://raw.githubusercontent.com/**/code-grade.txt', (route) =>
+      route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: text }),
+    );
+    await scanSample(page);
+    return page;
+  };
+  const good = await withSaved(ANSWERS);
+  await good.locator('#check-main-paths .found').waitFor();
+  const bad = await withSaved(`stakes: Critical\n${ANSWERS}`);
+  await bad.getByText('Its saved answers weren\'t used: "Critical" isn\'t one of the stakes').waitFor();
+  const old = await withSaved(ANSWERS.replace('reports.py:22', 'reports.py:900'));
+  await old.getByText('1 of its saved answers no longer fit the code').waitFor();
+});
+
+test('a repo that never answers is given up on', async () => {
+  const { page } = await open();
+  await page.clock.install();
+  let asked = 0;
+  await page.route('https://raw.githubusercontent.com/**/README.md', () => void asked++); // never answered
+  await page.getByLabel('GitHub repo').fill('someone/ledger');
+  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByText(/^Read \d+ of/).waitFor();
+  await page.clock.fastForward(21_000);
+  await page.waitForFunction(() => document.querySelector('.progress').textContent.startsWith('Read'));
+  while (asked < 2) await new Promise((r) => setTimeout(r, 20));
+  await page.clock.fastForward(21_000);
+  await page.getByText("GitHub isn't answering. Try again in a minute.").waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Grade it' }).isEnabled());
 });
 
 test('a change of mind drops the old words, and replaces every earlier answer', async () => {
@@ -173,7 +253,7 @@ test('a change of mind drops the old words, and replaces every earlier answer', 
   assert.ok(!(await page.locator('#check-bad-input').innerText()).includes('trouble'));
 });
 
-test('one file that fails stops the rest and says so; one that hangs is given up on', async () => {
+test('one file that fails stops the rest and says so', async () => {
   const { page } = await open();
   await page.route('https://raw.githubusercontent.com/**/README.md', (route) =>
     route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' }),

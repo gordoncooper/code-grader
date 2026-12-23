@@ -158,6 +158,13 @@ main {
   color: var(--mark);
   font-weight: 600;
 }
+.wrong ul {
+  max-height: 30vh;
+  margin: 4px 0 0;
+  padding-left: 20px;
+  overflow: auto;
+  font-weight: 400;
+}
 .agent {
   margin-top: 24px;
   padding-top: 24px;
@@ -568,6 +575,10 @@ details li {
 }
 .grade .acts .key {
   grid-column: 1 / -1;
+}
+.grade .acts .plain {
+  padding-inline: 8px;
+  white-space: nowrap;
 }
 
 dialog {

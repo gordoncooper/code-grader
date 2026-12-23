@@ -1,7 +1,7 @@
 // The sheet: every check with its answer, marked in the margin, and the grade beside it.
 import { copy, download, drawing, h, openDialog, prose, say } from './dom.js';
 
-const { AREAS, KINDS, STAKES, afterBlockers, brief, hideSecrets, report } = codeGrader;
+const { KINDS, STAKES, afterBlockers, brief, hideSecrets, parsePlace, report } = codeGrader;
 
 const MARKS = {
   pass: ['M5 18c3 2 5 5 7 9C15 17 21 9 28 4'],
@@ -15,7 +15,7 @@ const plainLetter = (letter) => `${'AF'.includes(letter) ? 'an' : 'a'} ${letter}
 export function sheetView(work) {
   const paper = h('div', { class: 'paper' });
   let side = h('aside');
-  const refresh = (g = work.grade()) => side.replaceWith((side = gradeView(work, g, draw)));
+  const refresh = (g = work.grade()) => side.replaceWith((side = gradeView(work, g)));
   function draw(focusId) {
     const g = work.grade();
     const results = new Map(g.results.map((r) => [r.id, r]));
@@ -84,8 +84,8 @@ function placeLink(work, place) {
 }
 
 function codeView(work, id, where) {
-  const code = where.map((w) => work.codeAt(w)).find(Boolean);
-  return code ? h('pre', {}, id === 'secrets' ? hideSecrets(code) : code) : null;
+  const place = where.find((w) => work.codeAt(w));
+  return place ? h('pre', {}, hideSecrets(work.codeAt(place), { path: parsePlace(place).path, strict: id === 'secrets' })) : null;
 }
 
 function problemView(work, id, p) {
@@ -202,7 +202,7 @@ function fixesView(fixFirst) {
   return h('section', {}, h('h2', {}, 'Fix first'), h('ol', { class: 'fixes' }, items));
 }
 
-function gradeView(work, g, draw) {
+function gradeView(work, g) {
   const forAgent = () => brief({ ...work.scanned, kinds: work.kinds }, { repo: work.title, stakes: work.stakes, custom: work.custom });
   const asReport = () => report(work.grade(), { codeAt: (place) => work.codeAt(place) });
   const button = (label, onclick, look = 'plain') => h('button', { class: look, type: 'button', onclick }, label);
@@ -216,7 +216,7 @@ function gradeView(work, g, draw) {
       'div',
       { class: 'acts' },
       button('Copy for an agent', () => copy(forAgent(), 'Copied. Paste it into your agent.'), 'key'),
-      button('Paste answers', () => pasteAnswers(work, draw)),
+      button('Paste answers', () => pasteAnswers(work)),
       button('Copy report', () => copy(asReport(), 'Report copied')),
       button('Save report', () => download('code-grade.md', asReport())),
       button('Copy link', async () => copy(`${location.origin}${location.pathname}${await work.toLink()}`, 'Link copied. It holds the whole sheet.')),
@@ -227,18 +227,30 @@ function gradeView(work, g, draw) {
 function pasteAnswers(work) {
   const example = 'errors-surface fail src/pay.py:41 | A failed charge is reported as paid | Return the error to the caller';
   const box = h('textarea', { 'aria-label': 'Answers', spellcheck: 'false', placeholder: example });
-  const wrong = h('p', { class: 'wrong', role: 'alert' });
+  const trouble = h('div', { class: 'wrong', role: 'alert' });
   const mark = () => {
-    const { problem, marked, unused } = work.mark(box.value);
-    if (problem || !marked) {
-      wrong.textContent = problem ?? 'No answers found in that text. A line looks like: main-paths pass src/app.py | Traced it by hand';
-      return;
+    const { problem, marked, wrong } = work.mark(box.value);
+    if (marked) {
+      work.keep();
+      document.querySelector('.desk').replaceWith(sheetView(work)); // the kind and stakes may have changed too
     }
-    work.keep();
-    dialog.close();
-    document.querySelector('.desk').replaceWith(sheetView(work)); // the kind and stakes may have changed too
-    say(`Marked ${marked} checks${unused.length ? `. Not checks for this kind: ${unused.join(', ')}` : ''}`);
+    const result = `Marked ${marked} ${marked === 1 ? 'check' : 'checks'}.`;
+    if (problem) trouble.replaceChildren(problem);
+    else if (wrong.length)
+      trouble.replaceChildren(
+        h('p', {}, `${result} Left out until they're fixed:`),
+        h(
+          'ul',
+          {},
+          wrong.map((w) => h('li', {}, w)),
+        ),
+      );
+    else if (!marked) trouble.replaceChildren('No answers found in that text. A line looks like: races pass src/app.py | Traced both writers by hand');
+    else {
+      dialog.close();
+      say(result);
+    }
   };
   const action = h('button', { class: 'key', type: 'button', onclick: mark }, 'Mark it');
-  const dialog = openDialog('Paste the answers', "One line per check. Anything that isn't an answer is ignored.", [box, wrong], action);
+  const dialog = openDialog('Paste the answers', "One line per check. Anything that isn't an answer is ignored.", [box, trouble], action);
 }

@@ -1,8 +1,8 @@
 // The command line. Everything that touches files, git or the terminal is here; the rest of the code is pure.
 import { VERSION, KINDS, STAKES, customProblems, checksFor } from './rubric.mjs';
 import { languageOf, publicNames, strip } from './code.mjs';
-import { isSource, scan, worthReading } from './scan.mjs';
-import { excerpt, grade, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
+import { factFor, isOwn, isSource, scan, worthReading } from './scan.mjs';
+import { excerpt, grade, lineCounter, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
 import { COMMAND, brief, handbook, report } from './render.mjs';
 
 const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
@@ -24,7 +24,8 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
 
 Settings that belong to the project go in code-grade.json: kinds, stakes, ignore, skip, weights and checks.`;
 
-const MAX_BYTES = 1_000_000;
+const MAX_BYTES = 1_000_000; // a bigger file isn't read as code
+const MAX_COMPARED = 100_000_000; // nor is one this big compared with its earlier self
 const SAVED = 'code-grade.txt';
 const FLAGS_WITH_VALUES = ['kind', 'stakes', 'since', 'answers', 'min'];
 const FLAGS = [...FLAGS_WITH_VALUES, 'json', 'save', 'help', 'version'];
@@ -67,56 +68,67 @@ export function repoName(address) {
   return parts.slice(-2).join('/');
 }
 
+// The project may not be trusted, and its own git settings can name programs for git to start. So git is only asked for
+// things that never need one: no `git diff` or `git show`, which run a project's filters, and no fetching (see nodeTools).
+const SAFELY = ['core.fsmonitor=false', 'core.hooksPath=/dev/null', 'log.showSignature=false', 'core.quotePath=false'].flatMap((s) => ['-c', s]);
+
 /** A project folder on disk. */
-function openProject(dir, { fs, path, run }) {
+function openProject(dir, { fs, path, run, hash }) {
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) refuse(`There is no folder called ${dir}.`);
   const project = { dir, gitSays: '' };
-  // The project may not be trusted, so its git settings can't start programs.
-  const safely = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.quotePath=false'];
+  const root = fs.realpathSync(dir);
   project.git = (...args) => {
-    const { out, error } = run('git', ['-C', dir, ...safely, ...args]);
-    if (error) project.gitSays = error;
+    const { out, error } = run('git', ['-C', root, ...SAFELY, ...args]);
+    if (error) project.gitSays = error.split('\n')[0].replace(/^(fatal|error): /, '');
     return error ? null : out;
   };
   const listed = project.git('ls-files', '-co', '--exclude-standard', '-z');
-  const names = listed === null ? walk(dir, fs, path) : listed.split('\0').filter(Boolean);
-  const texts = new Map();
-  for (const name of names) {
-    const text = readText(path.join(dir, name), name, fs);
-    if (text !== undefined) texts.set(name, text);
-  }
-  const lines = (name) => texts.get(name)?.split('\n') ?? null; // only files the project lists, so an answer can't reach outside it
+  const names = listed === null ? walk(root, fs, path) : listed.split('\0').filter(Boolean);
+  const texts = new Map(); // only files the project lists, so an answer can't reach outside it
+  for (const name of names) if (isPlainFile(root, name, { fs, path })) texts.set(name, readText(path.join(root, name), name, fs));
   return Object.assign(project, {
     files: [...texts].map(([name, text]) => ({ path: name, text })),
     name: repoName(project.git('config', '--get', 'remote.origin.url') ?? '') || path.basename(path.resolve(dir)),
     commit: project.git('rev-parse', '--short=10', 'HEAD')?.trim() || '',
-    lineCount: (name) => {
-      const folder = name.replace(/\/?$/, '/');
-      if (name === '.' || [...texts.keys()].some((f) => f.startsWith(folder))) return Infinity;
-      return lines(name)?.length ?? (texts.has(name) ? Infinity : null); // a file too big to read has no line count
-    },
+    has: (name) => texts.has(name),
+    lineCount: lineCounter(texts),
     /** The cited code as it is now, or as it was at a commit. */
     codeAt: (cited, commit) => {
       const p = parsePlace(cited);
       if (!p?.start || !texts.has(p.path)) return '';
-      const then = commit && project.git('show', `${commit}:./${p.path}`);
-      const all = then ? then.split('\n') : lines(p.path);
-      return all ? excerpt(all, p) : '';
+      const text = (commit && project.fileAt(commit, p.path)) || texts.get(p.path);
+      return text ? excerpt(text.split('\n'), p) : '';
+    },
+    fileAt: (commit, name) => project.git('cat-file', 'blob', `${commit}:./${name}`),
+    /** Whether a file is still what git stored under `id`. A checkout may have changed its line endings. */
+    isStill: (name, id) => {
+      const full = path.join(root, name);
+      if (!texts.has(name)) return false;
+      if (fs.statSync(full).size > MAX_COMPARED) return true;
+      const bytes = fs.readFileSync(full);
+      const idOf = (b) => hash(id.length === 64 ? 'sha256' : 'sha1', `blob ${b.length}\0`, b);
+      return idOf(bytes) === id || idOf(Buffer.from(bytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')) === id;
     },
   });
 }
 
-/** A file's text; null when it's big, binary or not worth reading; undefined when it isn't a plain file (a link could lead anywhere). */
-function readText(full, name, fs) {
+/** Whether a name leads straight to a readable file. A link, also in the middle of the path, could lead out of the project. */
+function isPlainFile(root, name, { fs, path }) {
+  const same = (a) => a.split(path.sep).join('/').normalize().toLowerCase();
   try {
-    const stat = fs.lstatSync(full);
-    if (!stat.isFile()) return undefined;
-    if (stat.size > MAX_BYTES || !worthReading(name)) return null;
-    const text = fs.readFileSync(full, 'utf8');
-    return text.includes('\0') ? null : text;
+    const full = path.join(root, name);
+    fs.accessSync(full, fs.constants.R_OK);
+    return fs.lstatSync(full).isFile() && same(path.relative(root, fs.realpathSync(full))) === same(name);
   } catch {
-    return undefined; // gone since git listed it, or not ours to read
+    return false; // gone since git listed it, or not ours to read
   }
+}
+
+/** A file's text; null when it's big, binary or not worth reading. */
+function readText(full, name, fs) {
+  if (fs.statSync(full).size > MAX_BYTES || !worthReading(name)) return null;
+  const text = fs.readFileSync(full, 'utf8');
+  return text.includes('\0') ? null : text;
 }
 
 function walk(root, fs, path, at = '') {
@@ -155,7 +167,7 @@ function removedNames(project) {
       .slice(0, 200);
     for (const path of paths) {
       const lang = languageOf(path);
-      for (const name of publicNames(strip(project.git('show', `${tag}:${path}`) ?? '', lang).code, lang)) names.set(name, path);
+      for (const name of publicNames(strip(project.fileAt(tag, path) ?? '', lang).code, lang)) names.set(name, path);
     }
     return names;
   };
@@ -175,62 +187,77 @@ function settle(project, flags, head = {}) {
 
 function churnOf(project) {
   const churn = {};
-  for (const name of (project.git('log', '-n', '300', '--format=', '--name-only', '--relative') ?? '').split('\n'))
+  for (const name of (project.git('log', '-n', '300', '--format=', '--name-only', '--no-renames', '--relative') ?? '').split('\n'))
     if (name) churn[name] = (churn[name] ?? 0) + 1;
   return churn;
 }
 
 const scanProject = (project, kinds, { ignore } = {}) => {
   const scanned = scan(project.files, { kinds, ignore, churn: churnOf(project) });
-  if (kinds && !kinds.length) scanned.kinds = [];
   if (!scanned.size.lines) refuse(`No source code found in ${project.dir}.`);
   const gone = scanned.kinds.includes('library') ? removedNames(project) : [];
   if (gone.length) scanned.leads.versioning = { total: gone.length, shown: gone.slice(0, 6) };
   return scanned;
 };
 
-const NEEDS_GIT = "This needs git, and git didn't run";
-
-/** Files that differ from a commit, by their path in this project, with new files that git doesn't know yet. */
+/** The project's own files that differ from a commit: changed, added, removed or renamed. Null when git can't tell. */
 function changedSince(project, commit) {
-  const changed = project.git('diff', '--name-only', '--no-ext-diff', '--relative', '-z', commit, '--');
-  if (changed === null) return null;
-  const added = project.git('ls-files', '-o', '--exclude-standard', '-z') ?? '';
-  return [...new Set(`${changed}\0${added}`.split('\0'))].filter((f) => f && f !== SAVED && worthReading(f));
+  const tree = project.git('ls-tree', '-r', '-z', commit);
+  if (tree === null) return null;
+  const then = new Map(
+    tree
+      .split('\0')
+      .map((line) => /^100\d+ blob (\w+)\t(.*)$/s.exec(line))
+      .filter((m) => m && isOwn(m[2]))
+      .map(([, id, name]) => [name, id]),
+  );
+  const changed = [...then].filter(([name, id]) => !project.isStill(name, id)).map(([name]) => name);
+  const added = project.files.map((f) => f.path).filter((name) => isOwn(name) && !then.has(name));
+  return [...changed, ...added].filter((name) => name !== SAVED).sort();
 }
 
 /** The commit where this branch left `ref`, so work that landed on `ref` since then isn't counted as this branch's. */
 function branchPoint(project, ref) {
-  const known = !ref.startsWith('-') && project.git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
-  if (!known) refuse(project.gitSays.includes('ENOENT') ? `${NEEDS_GIT}.` : `git doesn't know "${ref}" here.`);
-  return (project.git('merge-base', ref, 'HEAD') ?? known).trim().slice(0, 10);
+  if (project.git('rev-parse', '--verify', `${ref}^{commit}`) === null) refuse(`git can't find "${ref}" here. ${gitSays(project)}`);
+  const base = project.git('merge-base', ref, 'HEAD');
+  if (!base)
+    refuse(`git can't find where this branch left ${ref}. If this clone has only part of the history, run git fetch --unshallow (in CI: fetch-depth: 0).`);
+  return base.trim().slice(0, 10);
+}
+
+/** Git's own reason, when it has one worth passing on. */
+function gitSays({ gitSays: words }) {
+  if (words.includes('ENOENT')) return 'Is git installed?';
+  return words.includes('single revision') ? '' : `It says: ${words}`;
 }
 
 function readFile(name, { fs }) {
   if (!fs.existsSync(name)) refuse(`There is no file called ${name}.`);
+  if (fs.statSync(name).isDirectory()) refuse(`${name} is a folder. Which file has the answers?`);
   return fs.readFileSync(name, 'utf8');
 }
 
 const commitIn = (head) => /@\s*([0-9a-f]{7,40})\b/.exec(head.repo ?? '')?.[1];
 
-/** Earlier answers that a change may have made stale, because they cite a changed file. */
-function staleAnswers(sheet, changed) {
-  const touched = (a) => a.where.some((w) => changed.includes(parsePlace(w).path));
+/** Earlier answers that a change may have made stale, because they cite a changed file or a folder with one in it. */
+function staleAnswers(sheet, changed, always = []) {
+  const holds = (cited, name) => cited === '.' || name === cited || name.startsWith(cited.replace(/\/?$/, '/'));
+  const touched = (a) => always.includes(a.id) || a.where.some((w) => changed.some((name) => holds(parsePlace(w).path, name)));
   return [...new Set(sheet.answers.filter(touched).map((a) => a.id))];
 }
 
 /** What a re-grade should look at again; null when the earlier grade is still up to date. */
 function regradeNote(project, sheet, file) {
   const from = commitIn(sheet.head) ?? refuse(`${file} doesn't say which commit it graded (a line like "repo: name @ 1a2b3c4").`);
-  const changed = changedSince(project, from) ?? refuse(`Can't tell what changed: git doesn't have commit ${from} here. ${project.gitSays}`);
+  const changed = changedSince(project, from) ?? refuse(`Can't tell what changed since ${from}. ${gitSays(project)}`);
   if (!changed.length) return null;
   return `**Re-grade:** start from the answers in ${file}, made at ${from}. Changed since then: ${changed.join(', ')}.
-Answer again: ${staleAnswers(sheet, changed).join(', ') || 'none of them cites a changed file'}. For the other checks, read only the diff (\`git diff ${from}\`) and change an answer only if the diff changes it. Then put the new commit in the first line.`;
+Answer again: ${staleAnswers(sheet, changed, ['runs']).join(', ') || 'none of them cites a changed file'}. For the other checks, read only the diff (\`git diff ${from}\`) and change an answer only if the diff changes it. Then put the new commit in the first line.`;
 }
 
 function changeNote(project, ref) {
   const from = branchPoint(project, ref);
-  const changed = changedSince(project, from) ?? refuse(project.gitSays);
+  const changed = changedSince(project, from) ?? refuse(`Can't tell what changed since ${ref}. ${gitSays(project)}`);
   if (!changed.length) refuse(`Nothing has changed since ${ref}.`);
   return `**Grade only the change** since ${ref} (\`git diff ${from}\`): ${changed.join(', ')}.
 Each check asks whether the change breaks it. Answer \`na\` for a check the change doesn't touch, and leave out problems that were there before.`;
@@ -238,10 +265,13 @@ Each check asks whether the change breaks it. Answer \`na\` for a check the chan
 
 function runScan([dir = '.'], flags, node) {
   const project = openProject(dir, node);
-  const sheet = flags.answers ? parseAnswers(readFile(flags.answers, node)) : null;
+  const sheet = flags.answers ? parseAnswers(readFile(flags.answers, node), project.has) : null;
   const { custom, stakes, kinds } = settle(project, flags, sheet?.head);
   const scanned = scanProject(project, kinds, custom);
-  if (flags.json) return { text: JSON.stringify(scanned, null, 2) };
+  if (flags.json) {
+    const facts = Object.fromEntries(Object.keys(scanned.facts).map((id) => [id, factFor(scanned.facts, id, scanned.kinds)]));
+    return { text: JSON.stringify({ ...scanned, facts }, null, 2) };
+  }
   const where = dir === '.' ? '' : ` ${dir}`;
   const change = sheet ? regradeNote(project, sheet, flags.answers) : flags.since ? changeNote(project, flags.since) : '';
   if (change === null) {
@@ -254,7 +284,7 @@ function runScan([dir = '.'], flags, node) {
 }
 
 function gradeSheet(project, text, flags) {
-  const sheet = parseAnswers(text);
+  const sheet = parseAnswers(text, project.has);
   const { custom, stakes, kinds } = settle(project, flags, sheet.head);
   const scanned = scanProject(project, kinds, custom);
   const about = { kinds: scanned.kinds, stakes, custom };
@@ -263,12 +293,17 @@ function gradeSheet(project, text, flags) {
   return { sheet, g, problems };
 }
 
+function save(file, text, { fs }) {
+  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) refuse(`${file} is a link to another file. Remove it, then save again.`);
+  fs.writeFileSync(file, text);
+}
+
 function runScore([file, dir = '.'], flags, node) {
   if (!file) refuse('Which file has the answers? For example: score answers.txt');
   const project = openProject(dir, node);
   const text = readFile(file, node);
   const { g, problems } = gradeSheet(project, text, flags);
-  if (flags.save && !problems.length) node.fs.writeFileSync(node.path.join(dir, SAVED), text);
+  if (flags.save && !problems.length) save(node.path.join(dir, SAVED), text, node);
   const todo = problems.length ? `Fix these in ${file} and score it again${flags.save ? ' (not saved yet)' : ''}:\n- ${problems.join('\n- ')}\n` : '';
   return { text: flags.json ? JSON.stringify({ ...g, problems }, null, 2) : report(g, project), note: todo, code: problems.length ? 2 : 0 };
 }
@@ -295,7 +330,7 @@ function runCheck([dir = '.'], flags, node) {
   const stale = changed ? staleAnswers(sheet, changed) : [];
   const doubts = [
     ...problems,
-    ...(changed ? [] : [`can't tell what changed: commit ${from} isn't in this clone (use fetch-depth: 0)`]),
+    ...(changed ? [] : [`can't tell what changed since ${from}. ${gitSays(project)} (In CI, check out with fetch-depth: 0.)`]),
     ...(stale.length ? [`the code behind these answers has changed since ${from}: ${stale.join(', ')}`] : []),
   ];
   const text = report(g, { codeAt: (place) => project.codeAt(place, from) }); // the lines the grader saw, not what's there now
@@ -307,8 +342,13 @@ function runCheck([dir = '.'], flags, node) {
   };
 }
 
-/** Each command, and how many words it takes. */
-const COMMANDS = { scan: [runScan, 1], score: [runScore, 2], check: [runCheck, 1], rubric: [() => ({ text: handbook() }), 0] };
+/** Each command, how many words it takes, and its options. */
+const COMMANDS = {
+  scan: [runScan, 1, ['since', 'answers', 'json', 'kind', 'stakes']],
+  score: [runScore, 2, ['json', 'save', 'kind', 'stakes']],
+  check: [runCheck, 1, ['min', 'kind', 'stakes']],
+  rubric: [() => ({ text: handbook() }), 0, []],
+};
 
 /** Run one command and return { text, note, code }. Mistakes in the input come back as a sentence, not a stack trace. */
 export function runCommand(argv, node) {
@@ -318,7 +358,9 @@ export function runCommand(argv, node) {
     const [name, ...rest] = words;
     if (flags.help || !name || name === 'help') return { text: HELP };
     if (!Object.hasOwn(COMMANDS, name)) refuse(`There is no command "${name}". The commands are ${Object.keys(COMMANDS).join(', ')}.`);
-    const [run, takes] = COMMANDS[name];
+    const [run, takes, options] = COMMANDS[name];
+    const stray = Object.keys(flags).find((f) => !options.includes(f));
+    if (stray) refuse(`${name} has no option --${stray}. ${options.length ? `It has ${options.map((o) => `--${o}`).join(', ')}.` : 'It takes none.'}`);
     if (rest.length > takes) refuse(`${name} doesn't know what to do with "${rest[takes]}".`);
     return run(rest, flags, node);
   } catch (e) {
@@ -329,14 +371,18 @@ export function runCommand(argv, node) {
 
 /** What the commands need from Node, loaded only when there is a Node to load it from. */
 export async function nodeTools() {
-  const [fs, path, { spawnSync }] = await Promise.all([import('node:fs'), import('node:path'), import('node:child_process')]);
+  const [fs, path, { spawnSync }, { createHash }] = await Promise.all(['fs', 'path', 'child_process', 'crypto'].map((m) => import(`node:${m}`)));
+  // Fetching missing history could start a program that the project names, so every way to fetch is off.
+  const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'none', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
+  const cwd = path.dirname(process.execPath); // Windows looks for a program in the current folder first, and that may be the project
   const run = (cmd, args) => {
-    const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28 });
+    const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, env, cwd });
     return r.status === 0 ? { out: r.stdout } : { error: r.error?.message ?? (r.stderr.trim() || `git stopped with ${r.status}`) };
   };
+  const hash = (kind, ...parts) => parts.reduce((h, part) => h.update(part), createHash(kind)).digest('hex');
   const script = process.argv[1];
   const command = !script || script === '-' ? COMMAND : `node ${path.relative('.', script) || script}`;
-  return { fs, path, run, command };
+  return { fs, path, run, hash, command };
 }
 
 export async function main(argv) {

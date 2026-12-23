@@ -1,16 +1,21 @@
 // The scanner. Takes a list of files and returns what a machine can settle (facts), what it can only point at (leads),
 // and where a grader should read first. It never calls a lead a problem: that takes judgement.
 import { copies, functionsIn, languageOf, strip } from './code.mjs';
+import { hideSecrets } from './secrets.mjs';
 
 const IGNORED =
   /(^|\/)(node_modules|bower_components|vendor|third_party|dist|build|target|out|coverage|\.git|\.venv|venv|__pycache__|\.next|\.tox|site-packages)\//;
-const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g)\.\w+$|_pb2\.py$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|go\.sum)$/;
+const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g)\.\w+$|_pb2\.py$/;
+const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|go\.sum)$/;
 const TEST_PATH =
   /(^|\/)(tests?|__tests__|specs?|e2e|testdata|fixtures?|testing)\/|(_test|_spec|\.test|\.spec|\.cy|-test)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
 const ASIDE = /(^|\/)(examples?|samples?|docs?|benchmarks?|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$/;
 const SOURCE_LANGS_WITHOUT_FUNCTIONS = new Set(['SQL', 'Shell']);
 
-export const worthReading = (path) => !IGNORED.test(path) && !GENERATED.test(path);
+/** Whether a file is the project's own: not installed, built or generated. */
+export const isOwn = (path) => !IGNORED.test(path) && !GENERATED.test(path);
+
+export const worthReading = (path) => isOwn(path) && !LOCKFILE.test(path);
 
 export const isSource = (path) => worthReading(path) && !TEST_PATH.test(path) && !ASIDE.test(path);
 
@@ -102,21 +107,25 @@ const RUNS_TESTS =
   /\b(pytest|tox|nox|unittest|jest|vitest|mocha|ctest|rspec|phpunit)\b|\b(cargo|cross|go|dotnet|mix|flutter|swift|bun|deno|zig|sbt|gradlew?|mvnw?|make|just|npm|pnpm|yarn|composer|command:)( run)?(\s+-\S+)* +(\S+ )?(test|verify|check)\b|\brake\b|node --test|playwright test/;
 const INSTALLS = /\b(pipx?|uv|npm|pnpm|yarn|bun|apt(-get)?|brew|gem|cargo|go) (\S+ )?(install|add|i|sync)\b/;
 
-/** The lines of a CI file that do something: no comments, and nothing that only installs a tool. */
+/** The lines of a CI file that do something: no comments, and no names of steps. */
 const workLines = (text) =>
   text
     .split('\n')
     .map((l) => l.replace(/(^|\s)#.*$/, ''))
-    .filter((l) => l.trim());
+    .filter((l) => l.trim() && !/^\s*(- )?name:/.test(l));
 const runsTests = (text) => workLines(text).some((l) => l.split(/&&|;/).some((part) => RUNS_TESTS.test(part) && !INSTALLS.test(part)));
 
 /** Whether a GitHub workflow runs on pull requests or on pushes to branches, not only on tags or a schedule. */
 function onEveryChange(text) {
-  const clean = workLines(text).join('\n');
-  if (/\bpull_request\b/.test(clean)) return true;
-  const push = /^( *)push:\s*\n((?:\1 +.*\n?)*)/m.exec(clean);
-  if (push) return !/\btags\b/.test(push[2]) || /\bbranches\b/.test(push[2]);
-  return /^on:.*\bpush\b/m.test(clean) || /^ +push:?\s*$|^ *- push\s*$/m.test(clean);
+  const when = /^["']?on["']?:.*(\n[ -].*)*/m.exec(workLines(text).join('\n'))?.[0] ?? '';
+  if (/\bpull_request\b/.test(when)) return true;
+  const push = /^(.*)\bpush:(.*(?:\n[^\S\n]+.*)*)/m.exec(when);
+  if (!push) return /\bpush\b/.test(when);
+  const deeper = (l) => l.search(/\S/) > push[1].search(/\S|$/);
+  const [sameLine, ...below] = push[2].split('\n');
+  const end = below.findIndex((l) => !deeper(l));
+  const limits = [sameLine, ...below.slice(0, end < 0 ? below.length : end)].join('\n');
+  return !/\btags\b/.test(limits) || /\bbranches\b/.test(limits);
 }
 
 /** The commands behind the npm scripts that `text` runs, following scripts that run scripts. */
@@ -202,9 +211,8 @@ const isPinned = (files) =>
       return reqs.length > 0 && reqs.every((l) => l.includes('=='));
     });
 
-function lockedVersions(files, code, kinds) {
-  const onlyLibrary = kinds.includes('library') && !kinds.some((k) => ['service', 'web', 'cli', 'ml'].includes(k));
-  const parts = files.filter((f) => (f.text && worthReading(f.path)) || /lock|go\.sum/.test(f.path));
+function lockedVersions(files, code) {
+  const parts = files.filter((f) => (f.text && worthReading(f.path)) || (LOCKFILE.test(f.path) && isOwn(f.path)));
   const used = ECOSYSTEMS.map((e) => ({ ...e, file: parts.find((f) => e.manifest.test(f.path) && e.any.test(f.text ?? '')) })).filter((e) => e.file);
   if (!used.length) {
     const user = code.find((f) => f.lang.name === 'Python' && PY_THIRD_PARTY.test(f.code));
@@ -212,12 +220,18 @@ function lockedVersions(files, code, kinds) {
   }
   const loose = used.filter((e) => !parts.some((f) => e.lock.test(f.path)) && !(e.name === 'Python' && isPinned(files)));
   if (!loose.length) return verdict('pass', `Locked: ${used.map((e) => e.name).join(', ')}`, [used[0].file.path]);
-  if (onlyLibrary) return verdict('pass', 'Dependencies are declared; a library leaves the exact versions to its users', [loose[0].file.path]);
-  return verdict(
-    'part',
-    `Declared but not locked: ${loose.map((e) => e.name).join(', ')}`,
-    loose.map((e) => e.file.path),
-  );
+  const where = loose.map((e) => e.file.path);
+  return {
+    ...verdict('part', `Declared but not locked: ${loose.map((e) => e.name).join(', ')}`, where),
+    forLibrary: verdict('pass', 'Dependencies are declared; a library leaves the exact versions to its users', where.slice(0, 1)),
+  };
+}
+
+/** A settled fact as it stands for these kinds: what is only a library is held to a library's rules. */
+export function factFor(facts, id, kinds) {
+  const { forLibrary, ...fact } = facts[id] ?? {};
+  if (!fact.verdict) return null;
+  return forLibrary && kinds.length === 1 && kinds[0] === 'library' ? forLibrary : fact;
 }
 
 const STYLE_FILE =
@@ -346,9 +360,6 @@ const LEADS = [
   ['data-checked', /\bdropna\(|errors\s*=\s*["'](coerce|ignore)["']|\bfillna\(/, 'bad data dropped or replaced'],
 ];
 
-/** A line without the values in it: enough to find a secret again, not enough to leak it. */
-export const hideSecrets = (text) => text.replace(/(["'`])[^"'`\n]{6,}\1/g, '$1…$1').replace(/\b(AKIA|gh[pousr]_|sk_live_|xox[baprs]-|AIza)[\w-]+/g, '$1…');
-
 const MARKUP = /\.(html?|jsx|tsx|vue|svelte|ts|js)$/;
 const PER_CHECK = 4;
 
@@ -364,19 +375,29 @@ function placesToLook(files, code) {
     for (const f of roles[role]) {
       (f[field] ?? f.text).split('\n').forEach((line, i) => {
         if (line.length > 500 || !pattern.test(line) || unless?.test(line)) return;
-        (found[check] ??= []).push({ where: `${f.path}:${i + 1}`, means, line: (check === 'secrets' ? hideSecrets(line) : line).trim().slice(0, 100) });
+        (found[check] ??= []).push({ path: f.path, n: i + 1, means, line });
       });
     }
   }
-  return Object.fromEntries(Object.entries(found).map(([id, all]) => [id, { total: all.length, shown: spread(all, PER_CHECK) }]));
+  const shown = (check, { path, n, means, line }) => ({
+    where: `${path}:${n}`,
+    means,
+    line: hideSecrets(line, { path, strict: check === 'secrets' })
+      .trim()
+      .slice(0, 100),
+  });
+  return Object.fromEntries(
+    Object.entries(found).map(([id, all]) => [id, { total: all.length, shown: spread(all, PER_CHECK).map((lead) => shown(id, lead)) }]),
+  );
 }
 
 /** The first few, taking a different file and meaning each time while there are any. */
 function spread(all, n) {
   const groups = new Map();
   for (const lead of all) {
-    const key = `${lead.means} ${lead.where.split(':')[0]}`;
-    groups.set(key, [...(groups.get(key) ?? []), lead]);
+    const key = `${lead.means} ${lead.path}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(lead);
   }
   const picked = [];
   for (let round = 0; picked.length < Math.min(n, all.length); round++) {
@@ -477,8 +498,22 @@ function commandsFound(files) {
   return [...out].slice(0, 8);
 }
 
-const GENERATED_HEADER = /@generated|\bcode generated\b|\b(auto-?)?generated (by|from|file)\b|\bbuilt (by|from) .*\b(do not|don't) edit\b/i;
-const isGenerated = (text) => text.split('\n', 5).some((l) => /^\s*(\/\/|\/?\*|#|--|;|<!--)/.test(l) && GENERATED_HEADER.test(l));
+const COMMENT = /^\s*(\/\/|\/?\*+|#|--|;|<!--)+\s*/;
+const SAYS_GENERATED = /^(this (file|code) (is|was|has been) )?(an? )?(auto(matically)?[- ]?)?generated (by|from|file)\b/i;
+
+/** Whether the first lines say a tool wrote the file. A comment that only talks about generating something doesn't count. */
+function isGenerated(text) {
+  const notes = text
+    .split('\n', 5)
+    .filter((l) => COMMENT.test(l))
+    .map((l) => l.replace(COMMENT, ''));
+  const all = notes.join(' ');
+  return (
+    /@generated\b/.test(all) ||
+    notes.some((n) => SAYS_GENERATED.test(n)) ||
+    (/\b(generated|built)\b/i.test(all) && /\b(do not|don't) (edit|modify|change)\b/i.test(all))
+  );
+}
 
 /** Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left out. */
 export function scan(all, { kinds, churn = {}, ignore = [] } = {}) {
@@ -488,7 +523,7 @@ export function scan(all, { kinds, churn = {}, ignore = [] } = {}) {
   const code = readCode(files);
   const source = code.filter((f) => f.role === 'source');
   const sum = (list) => list.reduce((n, f) => n + f.lines, 0);
-  const found = kinds?.length ? kinds : guessKinds(files, code);
+  const found = kinds ?? guessKinds(files, code);
   const languages = {};
   for (const f of source) languages[f.lang.name] = (languages[f.lang.name] ?? 0) + f.lines;
   return {
@@ -504,7 +539,7 @@ export function scan(all, { kinds, churn = {}, ignore = [] } = {}) {
       'one-home': duplication(source),
       'one-style': styleKept(files),
       ci: continuousTests(files),
-      'locked-deps': lockedVersions(files, code, found),
+      'locked-deps': lockedVersions(files, code),
       license: licensed(files),
     },
     leads: placesToLook(files, code),

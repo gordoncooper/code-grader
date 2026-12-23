@@ -7,14 +7,33 @@
 //
 // Two lines for the same check mean two problems, and the worse answer counts.
 import { AREAS, KINDS, STAKES, checksFor } from './rubric.mjs';
+import { factFor } from './scan.mjs';
 
 const RANK = { fail: 4, part: 3, pass: 2, skip: 1, na: 0 };
 const LINE = /^[\s>*-]*[`*]*([a-z][a-z0-9-]*)[`*:]*\s+(pass|part|fail|na|n\/a|skip)\b[`*]*\s*(.*)$/i;
-const PLACE = /^`?([^\s:|`]*[./][^\s:|`]*|\w+file)(?::(\d+)(?:-(\d+))?)?`?$/; // a file, a folder (src/ or .), or file:12-20
+const PLACE = /^(.+?)(?::(\d+)(?:-(\d+))?)?$/; // a file, a folder (src/ or .), or file:12-20
+const LIKE_A_PATH = /^[^\s:|]*[./][^\s:|]*$|^\w+file$/;
 const NEEDED = 0.75; // the share of points that must be answered before a letter means anything
 
-/** Read an answer sheet. Lines that aren't answers are ignored, so prose around it does no harm. */
-export function parseAnswers(text) {
+export function parsePlace(place) {
+  const m = PLACE.exec(place);
+  return m && { path: m[1], start: Number(m[2] ?? 0), end: Number(m[3] ?? m[2] ?? 0) };
+}
+
+/** The places named in `text`. A word counts when it looks like a path. When `isFile` knows it, any name counts, spaces and all. */
+export function placesIn(text, isFile = () => false) {
+  const known = (name) => isFile(parsePlace(name).path);
+  return text
+    .replace(/`/g, '')
+    .split(',')
+    .map((part) => part.trim().replace(/^\.\/(?=.)/, ''))
+    .filter(Boolean)
+    .flatMap((part) => (known(part) ? [part] : part.split(/\s+/).filter((word) => known(word) || LIKE_A_PATH.test(parsePlace(word).path))))
+    .map((place) => place.replace(/^\.\/(?=.)/, ''));
+}
+
+/** Read an answer sheet. Lines that aren't answers are ignored, so prose around it does no harm. `isFile` says which names are files. */
+export function parseAnswers(text, isFile) {
   const head = {};
   const answers = [];
   for (const raw of text.split(/\r?\n/)) {
@@ -27,8 +46,7 @@ export function parseAnswers(text) {
     if (!m) continue;
     const [where = '', problem = '', ...rest] = m[3].split(/(?:^|\s)\|(?=\s|$)/).map((s) => s.trim());
     const fix = rest.join(' | ');
-    const places = where.split(/[,\s]+/).filter(Boolean);
-    const cited = places.filter((p) => PLACE.test(p)).map((p) => p.replace(/`/g, '').replace(/^\.\/(?=.)/, ''));
+    const cited = placesIn(where, isFile);
     const prose = cited.length === 0 && where && where !== '-' ? where : '';
     answers.push({ id: m[1].toLowerCase(), verdict: m[2].toLowerCase().replace('n/a', 'na'), where: cited, problem: problem || prose, fix });
   }
@@ -44,11 +62,6 @@ export function settingsIn(head) {
   return { kinds, stakes: head.stakes };
 }
 
-export function parsePlace(place) {
-  const m = PLACE.exec(place);
-  return m && { path: m[1], start: Number(m[2] ?? 0), end: Number(m[3] ?? m[2] ?? 0) };
-}
-
 /** The cited lines, five at most, without the indent they share. */
 export function excerpt(lines, { start, end }) {
   const cited = lines.slice(start - 1, Math.min(end, start + 4)).map((l) => l.slice(0, 160).trimEnd());
@@ -59,30 +72,37 @@ export function excerpt(lines, { start, end }) {
     .trimEnd();
 }
 
-/** What a grader still has to fix before the sheet can be trusted. `lineCount(path)` is null for a missing file. */
+/** Looks up a cited name in `texts` (path to text): its number of lines, Infinity for a folder or a file nobody read, null when there is none. */
+export const lineCounter = (texts) => (name) => {
+  if (texts.has(name)) return texts.get(name)?.split('\n').length ?? Infinity;
+  const folder = name.replace(/\/?$/, '/');
+  return name === '.' || [...texts.keys()].some((f) => f.startsWith(folder)) ? Infinity : null;
+};
+
+/** What is still wrong with one answer. */
+export function answerProblems({ id, verdict, where, problem }, checks, lineCount) {
+  const check = checks.find((c) => c.id === id);
+  if (!check) return [`${id}: not a check for this project; remove it`];
+  const wrong = {
+    "say why it doesn't apply": verdict === 'na' && !check.na && !problem,
+    'say what stopped you': verdict === 'skip' && !problem,
+    'say what is wrong': ['fail', 'part'].includes(verdict) && !problem,
+    'name a file you checked': verdict === 'pass' && !where.length,
+    'a pass needs proof; after a |, say what you ran or traced and what came out': verdict === 'pass' && check.weight > 1 && problem.length < 15,
+    'a blocker needs the exact place it happens': check.blocker && verdict === 'fail' && !where.length,
+  };
+  const misplaced = (lineCount ? where : []).flatMap((place) => {
+    const { path, end } = parsePlace(place);
+    const lines = lineCount(path);
+    if (lines === null) return [`no file called ${path}`];
+    return end > lines ? [`${path} has only ${lines} lines, not ${end}`] : [];
+  });
+  return [...Object.keys(wrong).filter((what) => wrong[what]), ...misplaced].map((what) => `${id}: ${what}`);
+}
+
+/** What a grader still has to fix before the sheet can be trusted. */
 export function sheetProblems(answers, checks, lineCount) {
-  const known = new Map(checks.map((c) => [c.id, c]));
-  const out = [];
-  for (const a of answers) {
-    const check = known.get(a.id);
-    if (!check) {
-      out.push(`${a.id}: not a check for this project; remove it`);
-      continue;
-    }
-    if (a.verdict === 'na' && !check.na && !a.problem) out.push(`${a.id}: say why it doesn't apply`);
-    if (a.verdict === 'skip' && !a.problem) out.push(`${a.id}: say what stopped you`);
-    if (['fail', 'part'].includes(a.verdict) && !a.problem) out.push(`${a.id}: say what is wrong`);
-    if (a.verdict === 'pass' && !a.where.length) out.push(`${a.id}: name a file you checked`);
-    if (a.verdict === 'pass' && check.weight > 1 && a.problem.length < 15)
-      out.push(`${a.id}: a pass needs proof; after a |, say what you ran or traced and what came out`);
-    if (check.blocker && a.verdict === 'fail' && !a.where.length) out.push(`${a.id}: a blocker needs the exact place it happens`);
-    for (const place of lineCount ? a.where : []) {
-      const { path, end } = parsePlace(place);
-      const lines = lineCount(path);
-      if (lines === null) out.push(`${a.id}: no file called ${path}`);
-      else if (end > lines) out.push(`${a.id}: ${path} has only ${lines} lines, not ${end}`);
-    }
-  }
+  const out = answers.flatMap((a) => answerProblems(a, checks, lineCount));
   const lost = out.filter((p) => p.includes('no file called')).length;
   if (lost > 5) out.unshift("most of the cited files aren't here: is this the project's folder?");
   const missing = checks.filter((c) => c.by !== 'scan' && !answers.some((a) => a.id === c.id)).map((c) => c.id);
@@ -102,7 +122,7 @@ function percent(results, stakes, lift = () => false) {
 }
 
 /** One result per check: the worse of its answers, a fact when nobody answered, or unanswered. */
-function resolve(check, answers, facts) {
+function resolve(check, answers, facts, kinds) {
   const mine = answers.filter((a) => a.id === check.id).sort((a, b) => RANK[b.verdict] - RANK[a.verdict]);
   const base = { id: check.id, area: check.area, weight: check.weight, ask: check.ask, blocker: Boolean(check.blocker) };
   if (mine.length) {
@@ -110,7 +130,7 @@ function resolve(check, answers, facts) {
     const note = mine[0].verdict === 'pass' ? mine[0].problem : '';
     return { ...base, verdict: mine[0].verdict, by: 'grader', where: mine[0].where, note, problems };
   }
-  const fact = check.by === 'scan' ? facts[check.id] : null;
+  const fact = check.by === 'scan' ? factFor(facts, check.id, kinds) : null;
   if (!fact) return { ...base, verdict: 'open', by: 'grader', where: [], problems: [] };
   const problems = ['fail', 'part'].includes(fact.verdict) ? [{ where: fact.where, problem: fact.note, fix: '' }] : [];
   return { ...base, verdict: fact.verdict, by: 'scan', where: fact.where, note: fact.note, problems };
@@ -119,7 +139,7 @@ function resolve(check, answers, facts) {
 /** The grade. `facts` come from the scanner, `answers` from a grader. */
 export function grade({ facts = {}, answers = [], kinds = [], stakes = 'normal', custom = {}, repo = '' }) {
   const checks = checksFor({ kinds, stakes, custom });
-  const results = checks.map((c) => resolve(c, answers, facts));
+  const results = checks.map((c) => resolve(c, answers, facts, kinds));
   const counted = results.filter(counts);
   const applicable = results.filter((r) => r.verdict !== 'na');
   const points = (list) => list.reduce((n, r) => n + r.weight, 0);

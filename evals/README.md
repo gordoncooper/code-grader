@@ -40,7 +40,7 @@ Each row is one fresh agent. Tokens leave out the roughly 64,000 that an agent h
 | hexyl | Haiku | 4 of 5 | B (80) | 6 | 130k |
 
 What they show:
-- **Bugs lower the grade.** The two clean projects got 89 and 93 points; with bugs planted, 51 to 65. The "bugs" reported in the clean ones were mostly real, and most have been fixed since.
+- **Bugs lower the grade.** The two clean projects got 89 and 93 points; with bugs planted, 51 to 64. The "bugs" reported in the clean ones were mostly real, and most have been fixed since.
 - **Different models mostly agree.** Three models gave `schedule` 73, 74 and 79. Two gave hexyl 71 and 80, each missing a different defect.
 - **It costs about a fifth of version 6,** which took 35 to 39 minutes and about 396,000 tokens to grade `schedule`, and found the same eight defects. Version 6 did list more small findings: 34 to 42 per report, against about 15.
 

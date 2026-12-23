@@ -110,8 +110,8 @@
    "id": "deps-safe",
    "weight": 2,
    "ask": "Are the dependencies and the runtime supported and free of known serious holes?",
-   "fail": "A version in use has a known high-severity hole, or everything it says it runs on is past end of life. (Part: only some of the versions it lists are.)",
-   "look": "Run the ecosystem's audit command once. Tools used only for development don't count. With no dependencies, judge the runtime alone."
+   "fail": "A version in use has a known high-severity hole, or everything it says it runs on is past end of life.",
+   "look": "Run the ecosystem's audit command once. Tools used only for development don't count. With no dependencies, judge the runtime alone. Still working on old versions, next to current ones, is fine."
   },
   {
    "area": "robust",
@@ -211,7 +211,7 @@
    "id": "no-dead-weight",
    "weight": 1,
    "ask": "Is everything there used and needed?",
-   "fail": "Unused code, dependencies or options, or layers built for a need that isn't there."
+   "fail": "Unused functions, files, dependencies or options, or layers built for a need that isn't there."
   },
   {
    "area": "clear",

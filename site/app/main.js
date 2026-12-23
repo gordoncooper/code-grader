@@ -24,19 +24,21 @@ function startView() {
     status.textContent = text;
     status.classList.toggle('wrong', wrong);
   };
-  const load = async (read) => {
+  const load = async (getFiles) => {
     loading.abort();
     loading = new AbortController();
     const { signal } = loading;
     go.disabled = true;
     try {
-      const found = await read(signal, tell);
+      const found = await getFiles(signal, tell);
       signal.throwIfAborted();
-      work = Work.fromFiles(found);
+      const read = Work.fromFiles(found);
+      work = read.work;
       history.pushState(null, '', '#g=');
       work.keep();
       show(work.repo, sheetView(work));
-      if (found.note) say(found.note);
+      const notes = [found.note, read.note].filter(Boolean).join(' ');
+      if (notes) say(notes);
     } catch (error) {
       if (signal.aborted) return; // the reader has moved on
       if (!(error instanceof LoadProblem)) console.error(error);
@@ -84,16 +86,18 @@ async function route() {
   work?.forgetSave();
   const { hash } = location;
   if (hash === '#rubric') return show('Rubric', rubricView());
-  if (hash.length > 3 && hash.startsWith('#g=')) {
+  if (!hash.startsWith('#g=') || (!work && hash === '#g=')) return show('', startView());
+  if (work?.isAt(hash)) {
+    work.keep(); // leaving may have cut off the last save
+  } else {
     try {
-      work = await Work.fromLink(hash.slice(3));
+      work = await Work.fromLink(hash);
     } catch {
       show('', startView());
       return say("That link is damaged or cut short, so the sheet couldn't be opened.");
     }
   }
-  if (work && hash.startsWith('#g=')) return show(work.repo, sheetView(work));
-  return show('', startView());
+  return show(work.repo, sheetView(work));
 }
 
 window.addEventListener('popstate', route);

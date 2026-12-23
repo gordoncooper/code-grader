@@ -1,13 +1,14 @@
 // The sheet being marked: what was scanned, the answers so far, and the link that holds both.
 import { LoadProblem } from './load.js';
 
-const { STAKES, checksFor, customProblems, excerpt, grade, parseAnswers, parsePlace, scan, settingsIn } = codeGrader;
+const { STAKES, answerProblems, checksFor, customProblems, excerpt, grade, lineCounter, parseAnswers, parsePlace, placesIn, scan, settingsIn } = codeGrader;
 
 const SAVE_AFTER = 250; // milliseconds
 
 export class Work {
   #texts;
   #saving;
+  #address = ''; // what this sheet last put in the address
 
   constructor(state, texts = new Map()) {
     Object.assign(this, state);
@@ -23,15 +24,24 @@ export class Work {
     const texts = new Map(files.map((f) => [f.path, f.text]));
     const work = new Work({ repo, sha, kinds: scanned.kinds, stakes: custom.stakes ?? 'normal', custom, scanned, answers: [] }, texts);
     const saved = textOf('code-grade.txt');
-    if (saved) work.mark(saved);
+    if (!saved) return { work, note: '' };
+    const { problem, wrong } = work.mark(saved);
+    if (problem) return { work, note: `Its saved answers weren't used: ${problem}` };
+    return { work, note: wrong.length ? `${wrong.length} of its saved answers no longer fit the code and were left out.` : '' };
+  }
+
+  static async fromLink(hash) {
+    const bytes = Uint8Array.from(atob(hash.slice(3).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const state = JSON.parse(new TextDecoder().decode(await through(new DecompressionStream('deflate-raw'), bytes)));
+    if (!isSheet(state)) throw new Error('not a sheet');
+    const work = new Work(state);
+    work.#address = hash;
     return work;
   }
 
-  static async fromLink(text) {
-    const bytes = Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-    const state = JSON.parse(new TextDecoder().decode(await through(new DecompressionStream('deflate-raw'), bytes)));
-    if (!isSheet(state)) throw new Error('not a sheet');
-    return new Work(state);
+  /** Whether an address is this sheet's own. Then the one in memory is better: it has the code, and the very last answer. */
+  isAt(hash) {
+    return hash === '#g=' || hash === this.#address;
   }
 
   async toLink() {
@@ -48,7 +58,9 @@ export class Work {
     this.#saving = setTimeout(async () => {
       const saving = this.#saving;
       const link = await this.toLink();
-      if (saving === this.#saving) history.replaceState(null, '', link);
+      if (saving !== this.#saving) return;
+      this.#address = link;
+      history.replaceState(null, '', link);
     }, SAVE_AFTER);
   }
 
@@ -80,22 +92,28 @@ export class Work {
 
   write(id, field, value) {
     const answer = this.answers.find((a) => a.id === id);
-    answer[field] = field === 'where' ? value.split(/[,\s]+/).filter((w) => parsePlace(w)) : value;
+    answer[field] = field === 'where' ? placesIn(value, this.#isFile) : value;
     this.keep();
   }
 
-  /** Takes in an answer sheet, with the kind and stakes it names. Says how many checks it marked and which lines it couldn't use. */
+  #isFile = (name) => this.#texts.has(name);
+
+  /**
+   * Takes in an answer sheet, with the kind and stakes it names. An answer that doesn't hold up (no proof for a pass, a file
+   * that isn't there) is left out, the way the command line refuses it. Says how many checks it marked, and what was wrong.
+   */
   mark(text) {
-    const { head, answers } = parseAnswers(text);
+    const { head, answers } = parseAnswers(text, this.#isFile);
     const { problem, kinds, stakes } = settingsIn(head);
-    if (problem) return { problem, marked: 0, unused: [] };
+    if (problem) return { problem, marked: 0, wrong: [] };
     this.kinds = kinds ?? this.kinds;
     this.stakes = stakes ?? this.stakes;
-    const known = new Set(this.checks.map((c) => c.id));
-    const usable = answers.filter((a) => known.has(a.id));
-    const ids = new Set(usable.map((a) => a.id));
-    this.answers = [...this.answers.filter((a) => !ids.has(a.id)), ...usable];
-    return { marked: ids.size, unused: [...new Set(answers.map((a) => a.id))].filter((id) => !known.has(id)) };
+    const lineCount = this.#texts.size ? lineCounter(this.#texts) : undefined; // a sheet from a link comes without the code
+    const checked = answers.map((a) => ({ answer: a, problems: answerProblems(a, this.checks, lineCount) }));
+    const sound = checked.filter((c) => !c.problems.length).map((c) => c.answer);
+    const ids = new Set(sound.map((a) => a.id));
+    this.answers = [...this.answers.filter((a) => !ids.has(a.id)), ...sound];
+    return { marked: ids.size, wrong: checked.flatMap((c) => c.problems) };
   }
 
   codeAt(place) {

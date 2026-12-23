@@ -26,7 +26,7 @@ It also points out saved answers whose code has changed since.
 ## How a grade works
 
 1. **The scanner settles the mechanical checks** in under a second or so: test amount, function size, copied code, CI, lockfiles, style tools, license. It also points at lines worth a look, such as likely secrets, swallowed errors and calls with no timeout.
-2. **A grader answers the rest,** one line each: `pass`, `part` or `fail`, with the file and line. A pass has to say how it was checked.
+2. **A grader answers the rest,** one line each: `pass`, `part` or `fail`, with the file and line. A pass has to say how it was checked, here and on the website.
 3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns half. 90 is an A, 80 a B, 70 a C, 60 a D.
 4. **A failed blocker is an F,** whatever the score: a working secret in the repo, lost data, a hole an outsider can use, or a broken build. The report says what the grade would be without it.
 
@@ -75,7 +75,7 @@ That's tested. [`evals/`](evals/) has two small projects with bugs planted on pu
 ## Work on it
 
 ```
-src/      the source: rubric.mjs (the checks), scan, score, render, cli
+src/      the source: rubric.mjs (the checks), code, secrets, scan, score, render, cli
 site/     the website, and the files built from src/: grader.js, grade.md, rubric.json
 evals/    answer keys that test graders
 tests/    tests

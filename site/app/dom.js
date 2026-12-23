@@ -36,7 +36,7 @@ export function say(text) {
   box.textContent = text;
   box.classList.add('on');
   clearTimeout(quiet);
-  quiet = setTimeout(() => box.classList.remove('on'), 3500);
+  quiet = setTimeout(() => box.classList.remove('on'), Math.max(3500, text.length * 70)); // long enough to read it
 }
 
 export async function copy(text, done) {

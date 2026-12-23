@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { CHECKS, AREAS, KINDS, STAKES, VERSION } from './src/rubric.mjs';
 import { handbook } from './src/render.mjs';
 
-const MODULES = ['rubric', 'code', 'scan', 'score', 'render', 'cli'];
+const MODULES = ['rubric', 'code', 'secrets', 'scan', 'score', 'render', 'cli'];
 const API = [
   'VERSION',
   'AREAS',
@@ -15,12 +15,15 @@ const API = [
   'checksFor',
   'customProblems',
   'scan',
+  'isOwn',
   'worthReading',
   'grade',
   'parseAnswers',
   'parsePlace',
   'excerpt',
-  'sheetProblems',
+  'answerProblems',
+  'lineCounter',
+  'placesIn',
   'letterFor',
   'brief',
   'report',

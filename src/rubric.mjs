@@ -120,8 +120,8 @@ const secure = [
     id: 'deps-safe',
     weight: 2,
     ask: 'Are the dependencies and the runtime supported and free of known serious holes?',
-    fail: 'A version in use has a known high-severity hole, or everything it says it runs on is past end of life. (Part: only some of the versions it lists are.)',
-    look: "Run the ecosystem's audit command once. Tools used only for development don't count. With no dependencies, judge the runtime alone.",
+    fail: 'A version in use has a known high-severity hole, or everything it says it runs on is past end of life.',
+    look: "Run the ecosystem's audit command once. Tools used only for development don't count. With no dependencies, judge the runtime alone. Still working on old versions, next to current ones, is fine.",
   },
 ];
 
@@ -212,7 +212,7 @@ const clear = [
     id: 'no-dead-weight',
     weight: 1,
     ask: 'Is everything there used and needed?',
-    fail: "Unused code, dependencies or options, or layers built for a need that isn't there.",
+    fail: "Unused functions, files, dependencies or options, or layers built for a need that isn't there.",
   },
   {
     id: 'honest-types',
@@ -477,12 +477,29 @@ function nameProblems({ kinds = [], stakes, skip = {}, weights = {} }) {
   ];
 }
 
-function ownCheckProblems({ id, ask, fail, area = 'works', weight = 2 }) {
+const isText = (v) => typeof v === 'string' && v.trim() !== '';
+const isFlag = (v) => typeof v === 'boolean';
+const areKinds = (v) => isTexts(v) && v.length > 0 && v.every((k) => Object.hasOwn(KINDS, k));
+/** What a project's own check can say besides its id: [whether it's needed, whether it fits, what it must be]. */
+const OWN_CHECK = {
+  ask: [true, isText, 'a question'],
+  fail: [true, isText, 'a sentence'],
+  look: [false, isText, 'a sentence'],
+  na: [false, isText, 'a sentence that says when it does not apply'],
+  area: [false, (v) => typeof v === 'string' && Object.hasOwn(AREAS, v), `one of ${Object.keys(AREAS).join(', ')}`],
+  weight: [false, (v) => WEIGHTS.includes(v), '1, 2 or 5'],
+  kinds: [false, areKinds, `a list with any of ${Object.keys(KINDS).join(', ')}`],
+  core: [false, isFlag, 'true or false'],
+  blocker: [false, isFlag, 'true or false'],
+};
+
+function ownCheckProblems({ id, ...check }) {
   const out = [];
-  if (!/^[a-z][a-z0-9-]*$/.test(id ?? '')) out.push(`"${id}" isn't a valid id (use lowercase words joined by -)`);
+  if (typeof id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(id)) out.push(`"${id}" isn't a valid id (use lowercase words joined by -)`);
   if (KNOWN.has(id)) out.push(`"${id}" is already in the rubric`);
-  if (typeof ask !== 'string' || typeof fail !== 'string' || !ask || !fail) out.push(`"${id}" needs both "ask" and "fail"`);
-  if (!Object.hasOwn(AREAS, area)) out.push(`"${id}" has an unknown area "${area}" (use ${Object.keys(AREAS).join(', ')})`);
-  if (!WEIGHTS.includes(weight)) out.push(`"${id}" must have a weight of 1, 2 or 5`);
+  for (const field of Object.keys(check))
+    if (!Object.hasOwn(OWN_CHECK, field)) out.push(`"${id}" has an unknown field "${field}" (use id, ${Object.keys(OWN_CHECK).join(', ')})`);
+  for (const [field, [needed, fits, means]] of Object.entries(OWN_CHECK))
+    if (field in check ? !fits(check[field]) : needed) out.push(`"${id}" needs "${field}" to be ${means}`);
   return out.map((problem) => `checks: ${problem}`);
 }
