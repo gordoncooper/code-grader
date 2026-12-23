@@ -274,6 +274,61 @@ test("a project's own linter is found, one that changes nothing, or else the one
   assert.equal(lintCommand(asFiles({ 'a.py': '' })), null);
 });
 
+test('no file can keep the readers busy', () => {
+  const MANY = 20_000;
+  const nasty = [
+    '\n',
+    ' \n',
+    ' ',
+    '[',
+    '[a](',
+    '[[a]',
+    '"',
+    '# ',
+    '=',
+    '-',
+    'a ',
+    'build ',
+    '[[package]]\n',
+    'GEM\n',
+    '  a@1:\n',
+    '    "a": ["a@1',
+    '<dependency>',
+    'require (\n',
+    'name = "',
+    '[project]\n',
+    '\t',
+  ].map((part) => part.repeat(MANY));
+  const paths = [
+    'README.md',
+    'yarn.lock',
+    'pnpm-lock.yaml',
+    'bun.lock',
+    'requirements.txt',
+    'uv.lock',
+    'Cargo.lock',
+    'go.mod',
+    'Gemfile.lock',
+    'a.csproj',
+    'pubspec.lock',
+    'gradle.lockfile',
+    'pom.xml',
+    'mix.lock',
+    'pyproject.toml',
+    'Cargo.toml',
+    'package.json',
+  ];
+  for (const path of paths) {
+    for (const text of nasty) {
+      const began = Date.now();
+      setupTold([{ path, text }]);
+      lockedIn([{ path, text }]);
+      lintCommand([{ path, text }]);
+      assert.ok(Date.now() - began < 3000, `${path} with many of ${JSON.stringify(text.slice(0, 14))} took ${Date.now() - began} ms`);
+    }
+  }
+});
+
 test('how to work on a project is only settled when nothing says so', () => {
   const says = (files) => setupTold(asFiles(files))?.verdict ?? 'open';
   assert.equal(says({ 'README.md': '# A\n\n    npm install a\n\nUse it: `a(1)`.' }), 'fail');

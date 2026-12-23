@@ -2813,19 +2813,23 @@ const SETS_UP_CLONE = new RegExp(
   ]
     .map((r) => r.source)
     .join('|'),
-  'm',
 );
-/** A part of a document for people who work on the project, or a link to one elsewhere. What it says may be fine; only a reader can tell. */
-const IS_FOR_CONTRIBUTORS =
-  /^(#+|=+)\s.*\b(contribut|develop(ment|ing)|hacking|build(ing)?\b|test(s|ing)\b|set.?up)|^.*\b(contribut|development|building|testing)\w*.*\n(={3,}|-{3,}|~{3,})\s*$/im;
-const LINKS = /!?\[(?:[^\][]|\[[^\]]*\](?:\[[^\]]*\]|\([^)]*\))?)*\](?:\(([^)\s]*)[^)]*\)|\[[^\]]*\])/g; // [text](place) and [text][name], also around a picture
+/** A heading of a part for people who work on the project. What it says may be fine; only a reader can tell. */
+const FOR_CONTRIBUTORS_BELOW = /\b(contribut|develop(ment|ing)|hacking|build(ing)?\b|test(s|ing)\b|set.?up)/i;
+const LINKS = /!?\[(?:[^\][]|\[[^\][]*\])*\](?:\(([^)\s]*)[^)]*\)|\[[^\][]*\])/g; // [text](place) and [text][name], also around a picture
+const LONGEST = 300; // characters of a line to look at
 
 /** Whether a document may tell how to work on the project. Badges, and commands that are only the words of a link, say nothing. */
 function mayTellHow({ path, text }) {
   if (/(^|\/)(contributing|development|developing|hacking)[^/]*$/i.test(path)) return true;
-  const leadsThere = [...text.matchAll(LINKS)].some(([link, to = '']) => !link.startsWith('!') && /contribut|develop|hacking/i.test(to));
-  const said = text.replace(LINKS, '');
-  return leadsThere || SETS_UP_CLONE.test(said) || runsTests(said) || IS_FOR_CONTRIBUTORS.test(said);
+  // A line at a time, and not all of a long one: these patterns take forever on a file that was made for it.
+  const lines = text.split('\n').flatMap((l) => (l.trim() ? [l.slice(0, LONGEST)] : []));
+  return lines.some((line, i) => {
+    const leadsThere = [...line.matchAll(LINKS)].some(([link, to = '']) => !link.startsWith('!') && /contribut|develop|hacking/i.test(to));
+    const said = line.replace(LINKS, '');
+    const isHeading = /^(#+|=+)\s/.test(said) || /^(={3,}|-{3,}|~{3,})\s*$/.test(lines[i + 1] ?? '');
+    return leadsThere || SETS_UP_CLONE.test(said) || runsTests(said) || (isHeading && FOR_CONTRIBUTORS_BELOW.test(said));
+  });
 }
 
 /** How to work on it: settled only when no document says anything about it. Whether the commands are right takes running them. */
@@ -4999,11 +5003,11 @@ const tomlLock = (registry) => (text) =>
     });
 
 const requirements = (text, path) =>
-  all(text, /^\s*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*==\s*([\w.!+-]*\w)(?![\w.*])/gm).map(([, name, version]) => ({
+  all(text, /^[ \t]*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*==\s*([\w.!+-]*\w)(?![\w.*])/gm).map(([, name, version]) => ({
     name,
     version,
     isDev: /dev|test|lint|doc/i.test(path.split('/').pop()),
-    isPrivate: /^\s*--(extra-)?index-url\s+(?!https:\/\/pypi\.org)/m.test(text),
+    isPrivate: /^[ \t]*--(extra-)?index-url\s+(?!https:\/\/pypi\.org)/m.test(text),
   }));
 
 const pnpmLock = (text) =>
@@ -5049,7 +5053,7 @@ const LOCKS = [
     'Go',
     /(^|\/)go\.mod$/,
     (text) =>
-      all(text.replace(/^\s*(replace|exclude|retract)\b[^(\n]*(\([^)]*\))?.*$/gm, ''), /^\s*(?:require\s+)?([\w.-]+\.[\w-]+\/\S+)\s+v(\S+)/gm).map(
+      all(text.replace(/^[ \t]*(replace|exclude|retract)\b[^(\n]*(\([^)]*\))?.*$/gm, ''), /^[ \t]*(?:require\s+)?([\w.-]+\.[\w-]+\/\S+)\s+v(\S+)/gm).map(
         ([, name, version]) => ({ name, version, isDev: false }),
       ),
   ],
@@ -5107,7 +5111,7 @@ const LOCKS = [
     'Maven',
     /(^|\/)pom\.xml$/,
     (text) =>
-      all(text, /<dependency>([^]*?)<\/dependency>/g).map(([, block]) => {
+      all(text, /<dependency>((?:(?!<dependency>)[^])*?)<\/dependency>/g).map(([, block]) => {
         const said = (tag) => new RegExp(`<${tag}>\\s*([^<$]+?)\\s*</${tag}>`).exec(block)?.[1];
         return { name: `${said('groupId')}:${said('artifactId')}`, version: said('version'), isDev: said('scope') === 'test' };
       }),
@@ -5121,7 +5125,7 @@ const LOCKS = [
         version: p.state.version,
       })),
   ],
-  ['Hex', /(^|\/)mix\.lock$/, (text) => all(text, /^\s*"[^"]+": \{:hex, :(\w+), "([^"]+)"/gm).map(([, name, version]) => ({ name, version }))],
+  ['Hex', /(^|\/)mix\.lock$/, (text) => all(text, /^[ \t]*"[^"]+": \{:hex, :(\w+), "([^"]+)"/gm).map(([, name, version]) => ({ name, version }))],
 ];
 
 /** What a project itself says it runs on, for the ecosystems whose lock files don't always say what is only for development. */
@@ -5130,7 +5134,8 @@ const NEEDED_IN = {
   PyPI: [
     /(^|\/)pyproject\.toml$/,
     (text) => {
-      const listed = /^\[project\]$[^]*?^dependencies\s*=\s*\[((?:[^\][]|\[[^\]]*\])*)\]/m.exec(text)?.[1] ?? '';
+      const project = /^\[project\]\n((?:(?!\[[\w."-]+\]).*\n?)*)/m.exec(text)?.[1] ?? '';
+      const listed = /^dependencies\s*=\s*\[((?:[^\][]|\[[^\][]*\])*)\]/m.exec(project)?.[1] ?? '';
       const poetry = /^\[tool\.poetry\.dependencies\]\n((?:(?!\[).*\n?)*)/m.exec(text)?.[1] ?? '';
       return [...all(listed, /["']\s*([\w.-]+)/g), ...all(poetry, /^(?!python\b)([\w.-]+)\s*=/gm)].map((m) => m[1]);
     },

@@ -57,11 +57,11 @@ const tomlLock = (registry) => (text) =>
     });
 
 const requirements = (text, path) =>
-  all(text, /^\s*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*==\s*([\w.!+-]*\w)(?![\w.*])/gm).map(([, name, version]) => ({
+  all(text, /^[ \t]*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*==\s*([\w.!+-]*\w)(?![\w.*])/gm).map(([, name, version]) => ({
     name,
     version,
     isDev: /dev|test|lint|doc/i.test(path.split('/').pop()),
-    isPrivate: /^\s*--(extra-)?index-url\s+(?!https:\/\/pypi\.org)/m.test(text),
+    isPrivate: /^[ \t]*--(extra-)?index-url\s+(?!https:\/\/pypi\.org)/m.test(text),
   }));
 
 const pnpmLock = (text) =>
@@ -107,7 +107,7 @@ const LOCKS = [
     'Go',
     /(^|\/)go\.mod$/,
     (text) =>
-      all(text.replace(/^\s*(replace|exclude|retract)\b[^(\n]*(\([^)]*\))?.*$/gm, ''), /^\s*(?:require\s+)?([\w.-]+\.[\w-]+\/\S+)\s+v(\S+)/gm).map(
+      all(text.replace(/^[ \t]*(replace|exclude|retract)\b[^(\n]*(\([^)]*\))?.*$/gm, ''), /^[ \t]*(?:require\s+)?([\w.-]+\.[\w-]+\/\S+)\s+v(\S+)/gm).map(
         ([, name, version]) => ({ name, version, isDev: false }),
       ),
   ],
@@ -165,7 +165,7 @@ const LOCKS = [
     'Maven',
     /(^|\/)pom\.xml$/,
     (text) =>
-      all(text, /<dependency>([^]*?)<\/dependency>/g).map(([, block]) => {
+      all(text, /<dependency>((?:(?!<dependency>)[^])*?)<\/dependency>/g).map(([, block]) => {
         const said = (tag) => new RegExp(`<${tag}>\\s*([^<$]+?)\\s*</${tag}>`).exec(block)?.[1];
         return { name: `${said('groupId')}:${said('artifactId')}`, version: said('version'), isDev: said('scope') === 'test' };
       }),
@@ -179,7 +179,7 @@ const LOCKS = [
         version: p.state.version,
       })),
   ],
-  ['Hex', /(^|\/)mix\.lock$/, (text) => all(text, /^\s*"[^"]+": \{:hex, :(\w+), "([^"]+)"/gm).map(([, name, version]) => ({ name, version }))],
+  ['Hex', /(^|\/)mix\.lock$/, (text) => all(text, /^[ \t]*"[^"]+": \{:hex, :(\w+), "([^"]+)"/gm).map(([, name, version]) => ({ name, version }))],
 ];
 
 /** What a project itself says it runs on, for the ecosystems whose lock files don't always say what is only for development. */
@@ -188,7 +188,8 @@ const NEEDED_IN = {
   PyPI: [
     /(^|\/)pyproject\.toml$/,
     (text) => {
-      const listed = /^\[project\]$[^]*?^dependencies\s*=\s*\[((?:[^\][]|\[[^\]]*\])*)\]/m.exec(text)?.[1] ?? '';
+      const project = /^\[project\]\n((?:(?!\[[\w."-]+\]).*\n?)*)/m.exec(text)?.[1] ?? '';
+      const listed = /^dependencies\s*=\s*\[((?:[^\][]|\[[^\][]*\])*)\]/m.exec(project)?.[1] ?? '';
       const poetry = /^\[tool\.poetry\.dependencies\]\n((?:(?!\[).*\n?)*)/m.exec(text)?.[1] ?? '';
       return [...all(listed, /["']\s*([\w.-]+)/g), ...all(poetry, /^(?!python\b)([\w.-]+)\s*=/gm)].map((m) => m[1]);
     },
