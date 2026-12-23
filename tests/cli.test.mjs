@@ -92,7 +92,7 @@ test('the commands it advises work in a copy of the project, and with a space in
     const [[grader, rest], [, score]] = advice(cwd, script, dir);
     assert.match(grader, full);
     assert.equal(rest, '"COMMAND"', 'it tests the copy, not the project that the copy was made from');
-    assert.equal(score, dir === '.' ? 'answers.txt' : `answers.txt ${dir}`);
+    assert.equal(score.replace(/["']/g, ''), dir === '.' ? 'answers.txt' : `answers.txt ${dir}`); // quoted when the folder's name needs it
   }
 });
 
