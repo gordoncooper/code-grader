@@ -7,6 +7,17 @@ Give the same code the same grade, give worse code a worse grade, name real prob
 
 ## Decisions
 
+**A rubric answers one question.** "Is this good code?" and "can I depend on it?" need different checks, and an average of everything answers neither well. Version 7 had one rubric with a dial for how strict to be, which changes the bar but not the question. Now each rubric starts from a question someone really asks, and has only the checks that would change the answer. The checks live in one shared set, so a check means the same in every rubric and is only written once. A rubric can give a check other points, because a slow start matters less to a homework solution than to a launch.
+
+Where the picks come from:
+- `security`: the [OWASP Top 10 of 2025](https://owasp.org/Top10/2025/), turned into things a reader can see in code.
+- `adopt`: the [OpenSSF guide to evaluating open source software](https://best.openssf.org/Concise-Guide-for-Evaluating-Open-Source-Software).
+- `launch`: the chapters on [launches](https://sre.google/sre-book/reliable-product-launches/) and [production readiness](https://sre.google/sre-book/evolving-sre-engagement-model/) in Google's SRE book.
+- `ai-built`: studies of where AI-written code differs, such as [this one of 500,000 samples](https://arxiv.org/abs/2508.21634), and counts from reviewed pull requests. Logic errors, missing checks and code that only looks finished lead the list.
+- `learning`: the [rubric for student code by Stegeman, Barendsen and Smetsers](https://doi.org/10.1145/2999541.2999555), built with teachers. It has no blockers and starts with what went well, because an F for one mistake teaches nothing.
+
+**A shared rubric is a link, not an account.** The whole rubric is in the address, after the `#`, so it never reaches a server. The command reads the same link.
+
 **Yes/no checks, not 1–10 scores.** Asked for a number from 1 to 10, graders disagree about what a 6 means, and the old kit spent most of its rules narrowing that. A check states what counts as failing, so graders argue about facts instead. Research on AI judges found the same: breaking a judgment into yes/no questions made different models agree much more often ([CheckEval](https://arxiv.org/abs/2403.18771)). `part` exists because "one harmless exception" and "broken everywhere" shouldn't count the same.
 
 **Arithmetic, not judgment, makes the grade.** Points earned over points that apply. Anyone can check it by hand, and the one-page version tells them how.
@@ -28,7 +39,7 @@ Give the same code the same grade, give worse code a worse grade, name real prob
 **Graders are tested against known bugs.** The old calibration asked whether graders agreed with scores that a model had proposed. That measures agreement, not truth. The answer keys in `evals/` are bugs we planted or confirmed, so a grade can be wrong and we can see it.
 
 ## Limits
-- The scanner reads code with patterns, not a compiler. It finds functions in 17 languages, but unusual formatting can fool it. A grader can overrule any fact by answering that check.
+- The scanner reads code with patterns, not a compiler. Compared with real parsers on 23,346 functions in 14 languages, it misses or makes up 0.3%, and none of the 548 long ones. A grader can overrule any fact by answering that check.
 - A grade is only as good as the grader's effort. Proof lines raise the floor; they don't make a weak model a strong one.
 - It doesn't check dependencies against a vulnerability list by itself; the grader runs the ecosystem's audit command.
 - Scores from version 6 and earlier can't be compared with these.

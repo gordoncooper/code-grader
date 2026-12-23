@@ -18,6 +18,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      page: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/configure-pages@v5
@@ -26,3 +28,28 @@ jobs:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  # A publish that says it worked can still serve the old files, or none.
+  check:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: What people get is what's in site/
+        run: |
+          cd site
+          for try in $(seq 1 20); do
+            old=
+            for file in $(find . -type f -printf '%P\n'); do
+              curl -fsSL "$PAGE$file?$GITHUB_SHA-$try" | cmp -s - "$file" || old="$old $file"
+            done
+            [ -z "$old" ] && break
+            echo "Not there yet:$old"
+            sleep 15
+          done
+          [ -z "$old" ]
+        env:
+          PAGE: ${{ needs.publish.outputs.page }}
+      - name: The command in the README works
+        shell: bash # stops when any part of a pipe fails
+        run: curl -fsSL "${{ needs.publish.outputs.page }}grader.js" | node - scan . | grep "Grade this project's code"

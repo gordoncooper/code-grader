@@ -583,7 +583,7 @@ function commandsFound(files) {
   const manifest = files.find((f) => f.path === 'package.json');
   try {
     for (const name of Object.keys(JSON.parse(manifest?.text ?? '{}').scripts ?? {}))
-      if (/^(test|build|lint|start|dev|check|format)/.test(name)) out.add(`npm run ${name}`);
+      if (/^(test|build|lint|start|dev|check|format)/.test(name)) out.add(name === 'test' ? 'npm test' : `npm run ${name}`);
   } catch {
     /* a broken package.json is the grader's to find */
   }

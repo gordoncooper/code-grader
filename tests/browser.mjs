@@ -1,30 +1,24 @@
 // Drives the website in a real browser, with GitHub answered from local files. Needs Playwright, which the site doesn't:
 //   npm install --no-save playwright && npx playwright install chromium && node --test tests/browser.mjs
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { serveSite } from './serve.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
 const sample = join(root, 'evals/planted/ledger');
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', md: 'text/markdown', json: 'application/json' };
 
 let browser;
 let server;
 let base;
 
 before(async () => {
-  server = createServer((request, response) => {
-    const file = join(root, 'site', new URL(request.url, 'http://x').pathname.replace(/\/$/, '/index.html'));
-    if (!existsSync(file)) return response.writeHead(404).end();
-    response.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] }).end(readFileSync(file));
-  });
-  await new Promise((ready) => server.listen(0, ready));
-  base = `http://localhost:${server.address().port}/`;
+  server = await serveSite();
+  base = server.base;
   browser = await chromium.launch();
 });
 

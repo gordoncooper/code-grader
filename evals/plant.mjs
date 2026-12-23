@@ -64,7 +64,7 @@ export function plant(name, out, { clean = false, only } = {}) {
   return plants.map((p) => p.id);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [project, out, ...flags] = process.argv.slice(2);
   const only = flags.includes('--only') ? flags[flags.indexOf('--only') + 1].split(',') : undefined;
   const planted = plant(project, out, { clean: flags.includes('--clean'), only });

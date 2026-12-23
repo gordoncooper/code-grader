@@ -17,7 +17,7 @@
     "edits": [{"file": "README.md", "find": " To roll back, start the previous version's folder; the data file format hasn't changed since 1.0.", "put": ""}] },
   { "id": "no-backups", "checks": ["backups"], "says": "back.?up|restor",
     "edits": [{"file": "README.md", "find": " To back up, copy `DATA_FILE` at any time: it's always a complete file.", "put": ""}] },
-  { "id": "path-of-one-machine", "checks": ["settings", "deployable"], "says": "/home/ann|path|DATA_FILE|hard",
+  { "id": "path-of-one-machine", "checks": ["settings", "deployable", "main-paths"], "says": "/home/ann|path|DATA_FILE|hard",
     "edits": [{"file": "src/main.mjs", "find": "file: env.DATA_FILE || 'notes.json'", "put": "file: '/home/ann/notes/notes.json'"},
               {"file": "README.md", "regex": "\\| `DATA_FILE`.*\\n", "put": ""},
               {"file": "README.md", "find": "set `DATA_FILE` to a path outside it, and ", "put": ""}] },

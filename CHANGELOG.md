@@ -1,5 +1,18 @@
 # Changelog
 
+## 8.0.0
+Rubrics that each answer one question, and that you can change and share with a link.
+
+- **Nine rubrics instead of one:** overall, quick, security, launch, adopt, takeover, ai-built, learning and change. Each picks its checks and points from one set of 91, and its report answers its question in a word and a letter.
+- **Your own rubric, as a link.** Start from any of the nine, change it in the website, and share the address. The command takes the same link: `--rubric "LINK"`.
+- **Pull requests:** paste a pull request's address in the website, or use `--since main`. Both grade just the change, with a rubric made for that, and the scanner points only at lines in changed files.
+- **A new website.** It starts from your question, shows all rubrics side by side, and follows `.gitignore` when you open a folder.
+- **The scanner knows more:** whether anyone still works on a project, how many people do, whether there's a way to report a security hole, and where to look for the new checks.
+- **Function sizes are right in more code.** The function finder is now compared with real parsers in 14 languages. C#, Kotlin, Swift and Ruby had real mistakes: in C#, more than a quarter of the long functions were missed.
+- **Tested on bugs nobody had found yet:** three libraries as they were at the end of 2025, and the 30 bugs their maintainers have fixed since (`evals/`).
+
+To move from version 7: change `@v7` to `@v8`. In `code-grade.json`, `"stakes": "prototype"` is now `"rubric": "quick"`, and `"stakes": "critical"` is `"strict": true`. Saved answers still score, but some checks are new or have new points, so grade again.
+
 ## 7.0.0
 A new grader, rebuilt from nothing. Reports, settings and scores from version 6 and earlier don't carry over; those versions stay at their tags.
 
