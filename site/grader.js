@@ -4621,9 +4621,15 @@ function openProject(dir, { fs, path, run, hash }) {
   });
 }
 
+/** A path as one word of a command. */
+const asWord = (path) => {
+  if (/^[\w@%+=:,./\\-]+$/.test(path)) return path;
+  return process.platform === 'win32' ? `"${path}"` : `'${path.replaceAll("'", `'\\''`)}'`;
+};
+
 /** Without git's list, ignored files would count as the project's own, and nobody could tell what was edited. */
 const cantOpen = (dir, root, words) =>
-  `git won't open ${dir}. It says: ${words}.${/dubious ownership/.test(words) ? `\nThe folder belongs to another user. If you trust it: git config --global --add safe.directory ${root}` : ''}`;
+  `git won't open ${dir}. It says: ${words}.${/dubious ownership/.test(words) ? `\nThe folder belongs to another user. If you trust it: git config --global --add safe.directory ${asWord(root.replaceAll('\\', '/'))}` : ''}`;
 
 /** Whether a name leads straight to a readable file. A link, also in the middle of the path, could lead out of the project. */
 function isPlainFile(root, name, { fs, path }) {
@@ -4885,12 +4891,6 @@ const allLeads = (lead, id) =>
   lead
     ? `${lead.total} for ${id}. Each is a maybe, not a problem.\n${lead.shown.map((l) => `- ${leadLine(l)}`).join('\n')}`
     : `The scanner found nothing for ${id}.`;
-
-/** A path as one word of a command. */
-const asWord = (path) => {
-  if (/^[\w@%+=:,./\\-]+$/.test(path)) return path;
-  return process.platform === 'win32' ? `"${path}"` : `'${path.replaceAll("'", `'\\''`)}'`;
-};
 
 function runScan([dir = '.'], flags, node) {
   const project = openProject(dir, node);

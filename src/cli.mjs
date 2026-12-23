@@ -5,7 +5,7 @@ import { RUBRICS, VERSION, checksFor, customProblems, readRubric, rubricCode, un
 import { factFor } from './facts.mjs';
 import { tidyPath } from './files.mjs';
 import { mistakesFor } from './mistakes.mjs';
-import { Refusal, SAVED, branchOf, branchPoint, changedSince, gitSays, historyOf, openProject, refuse, removedNames } from './project.mjs';
+import { Refusal, SAVED, asWord, branchOf, branchPoint, changedSince, gitSays, historyOf, openProject, refuse, removedNames } from './project.mjs';
 import { readProject, scan } from './scan.mjs';
 import { LETTERS, askedOf, commitIn, grade, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
 import { sheetPage } from './link.mjs';
@@ -151,12 +151,6 @@ const allLeads = (lead, id) =>
   lead
     ? `${lead.total} for ${id}. Each is a maybe, not a problem.\n${lead.shown.map((l) => `- ${leadLine(l)}`).join('\n')}`
     : `The scanner found nothing for ${id}.`;
-
-/** A path as one word of a command. */
-const asWord = (path) => {
-  if (/^[\w@%+=:,./\\-]+$/.test(path)) return path;
-  return process.platform === 'win32' ? `"${path}"` : `'${path.replaceAll("'", `'\\''`)}'`;
-};
 
 function runScan([dir = '.'], flags, node) {
   const project = openProject(dir, node);

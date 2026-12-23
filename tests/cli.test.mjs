@@ -416,12 +416,15 @@ test("code-grade.json sets the project's own rules", () => {
 
 test('when git refuses a folder, so does the grader, instead of grading what git would have left out', () => {
   const p = project({ '.gitignore': 'big/\n', 'big/out.py': 'x = 1\n' });
+  const none = `${p.folder}-sheet/none`; // without the settings of this machine, which may trust every folder
+  writeFileSync(none, '');
+  const env = { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_GLOBAL: none, GIT_CONFIG_NOSYSTEM: '1' };
   const run = (...args) =>
     spawnSync(process.execPath, ['-', ...args], {
       cwd: p.folder,
       input: PACKED,
       encoding: 'utf8',
-      env: { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' },
+      env,
     });
   for (const args of [['scan'], ['tests', 'true']]) {
     const { status, stdout, stderr } = run(...args);
