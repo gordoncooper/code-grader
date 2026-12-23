@@ -39,6 +39,28 @@ Version 8, December 2026. Each number is one fresh Sonnet agent. "Plain review" 
 - **A third of the bugs still get past any one grader.** Nobody found an option that breaks when it's `undefined`, a callback called twice, or a text treated as a list. For code that matters, run it twice.
 - **What this doesn't show:** the brief was changed after seeing the first round on these same projects, so new ones may go a little worse. The agents were told not to look anything up, but a model may remember some later fixes; that would help all three columns alike.
 
+## Version 8.1: does it stay as sharp?
+
+December 2026. Version 8.1 lets a grader write down trifles without taking points for them, asks more precisely, and lets it test the tests with one command. The danger is that real bugs end up as trifles. One fresh agent each, on the brief as it was just before its last few fixes:
+
+| Project | Model | Known bugs found, 8.0 | Now | Of those, only a `note` | Notes in all |
+|---|---|:-:|:-:|:-:|:-:|
+| tinydb | Sonnet | 9 of 12 | 9 of 12 | 0 | 5 |
+| p-queue | Sonnet | 5 of 8 | 6 of 8 | 0 | 4 |
+| multer | Sonnet | 7 of 10 | 5 of 10 | 0 | 2 |
+| notes, bugs planted | Sonnet | – | 8 of 8 | 0 | 8 |
+| ledger, bugs planted | Haiku | – | 8 of 8 | 0 | 0 |
+
+- **No known bug was written off as a trifle.** All 19 notes were read, and they are what the word means: a stale comment, an unused line, a 404 where a 405 fits better.
+- **It finds as many bugs as before, not more:** 20 of 30 against 21. In p-queue and multer the agents weren't allowed to run their own experiments, so they went by reading, which may have cost some.
+- **All five used the `tests` command without help,** and named the mistakes that got past. Before, that check rested on three breaks by hand at best.
+- **It costs about a quarter more:** 235k tokens for the three libraries, against 187k.
+- **Four flaws in the grader itself came out of these runs** (a linter missed because it's installed on the same line, two wrong facts about Python projects, and a bar in quoted code that cut an answer short). They are fixed, with tests.
+
+**The `tests` command, on projects it wasn't tuned on.** Twelve small mistakes each: cachetools noticed 12, tinydb 10, cors 9, and hexyl 8. Most of the misses in cors and hexyl were in code that the command given doesn't test.
+
+**The scanner's facts** were compared on 55 projects before and after. Seven had a wrong answer about CI or their linter, mostly because the work happens in a script, a task or a matrix, and two had a wrong one about declared packages. The structure hint for helpers written again in another file fired in 4 projects, and every one of them was a real copy, one of them on purpose.
+
 ## Structure
 
 Version 8, December 2026, one fresh Sonnet agent each.

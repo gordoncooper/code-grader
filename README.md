@@ -43,17 +43,17 @@ For another question, put its rubric after `scan .`, such as `--rubric security`
   with: { min: B }   # optional: fail below this grade
 ```
 
-It scores them with the rubric they were written for, and points out answers whose code has changed since.
+It scores them with the rubric they were written for, and points out answers whose code has changed since. The site shows them too, at a short link: `https://gordoncooper.github.io/code-grader/#owner/repo`.
 
 ## How a grade works
 
 1. **The scanner settles the mechanical checks** in about a second: test amount, function size, blocks of copied code, CI, lockfiles, style tools, license. It also points at places worth a look:
-   - **lines,** such as likely secrets, swallowed errors and calls with no timeout
-   - **structure:** files that import each other in a circle, code that nothing uses or no test names, functions that take the same steps under other names, deep nesting
+   - **lines,** such as likely secrets, swallowed errors, calls and servers with no timeout, and temporary files that two runs would share
+   - **structure:** files that import each other in a circle, code that nothing uses or no test names, functions that take the same steps under other names, helpers written again in another file, deep nesting
    - **history:** files that always change together, and files that keep needing fixes
    - **documents** that name files, options or settings that aren't there, and settings that no document names
-2. **A grader answers the rest,** one line each: `pass`, `part` or `fail`, with the file and line. A pass has to say how it was checked.
-3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns half. 90 is an A, 80 a B, 70 a C, 60 a D. `overall` scores its two halves apart and takes the lower one, so code that works but can't be changed doesn't get a B.
+2. **A grader answers the rest,** one line each: `pass`, `part` or `fail`, with the file and line. A pass has to say how it was checked. What is true but too small to matter is a `note`: it's in the report and costs nothing, so a big project isn't marked down for having more places to slip.
+3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns half. 90 is an A, 80 a B, 70 a C, 60 a D. `overall` scores its two halves apart and takes the lower one, so code that works but can't be changed doesn't get a B. When a check of 5 points fails, the grade is a C at most: an average would hide it.
 4. **A failed blocker is an F,** whatever the score: a working secret in the repo, lost data, a hole an outsider can use, or a broken build. The report says what the grade would be without it.
 
 A line in the answers looks like this, and the report shows the code it cites:
@@ -61,6 +61,16 @@ A line in the answers looks like this, and the report shows the code it cites:
 ```
 errors-surface fail src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
 ```
+
+### Do the tests notice a mistake?
+
+Lots of tests don't mean good tests. This command finds out, in any language with functions it can read:
+
+```
+$G tests "npm test"
+```
+
+It puts a small mistake into the code (a limit off by one, a check switched off, `and` for `or`), runs your command, takes the mistake out again, and goes on to the next one. After up to 12 of them it lists the ones that got past, with the line. It changes files while it runs, so work in a copy or commit first; it always puts them back, also after Ctrl-C.
 
 [`site/grade.md`](site/grade.md) is the `overall` rubric on one page, with everything a grader needs.
 
@@ -92,7 +102,8 @@ With `strict`, a `part` earns nothing and every blocker needs an answer. The che
 |---|---|
 | `$G scan .` | Prints the brief: what to read, what to answer, what's settled |
 | `$G scan . --rubric security` | The same for another question. It also takes a shared link or a `.json` file. |
-| `$G score answers.txt` | Turns answers into a report; `--save` keeps them as `code-grade.txt` |
+| `$G score answers.txt` | Turns answers into a report. `--save` keeps them as `code-grade.txt`, and `--page grade.html` writes a page that opens the filled-in sheet on the site. |
+| `$G tests "npm test"` | Tests the tests with small mistakes; `--in src/cart.js` picks the place, `--minutes 5` sets the time |
 | `$G scan . --answers code-grade.txt` | Re-grade: lists only the answers the changes may have made stale |
 | `$G scan . --since main` | Grades just what this branch changed, with the `change` rubric |
 | `$G rubrics`, `$G rubric launch` | Lists the rubrics; prints one on a page |
@@ -111,7 +122,8 @@ So a good grade isn't proof that there are no bugs. The details, and what they d
 
 ```
 src/      the source: checks.mjs (every check), rubrics.mjs (which rubric asks what), scan.mjs and what it uses
-          (code, shape, drift, secrets, suggest), score, render, cli
+          (files, code, ci, facts, leads, shape, drift, secrets, suggest), score, render, link,
+          the tests command (mistakes, trial), cli
 site/     the website, and the files built from src/: grader.js, grade.md, rubrics.json, rubrics/
 evals/    answer keys that test graders
 tests/    tests

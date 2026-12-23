@@ -4,7 +4,7 @@ import { verdict } from './files.mjs';
 export const CI_FILE =
   /^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^\.circleci\/config\.yml$|^azure-pipelines\.yml$|^Jenkinsfile$|^\.travis\.yml$|^bitbucket-pipelines\.yml$/;
 const RUNS_TESTS =
-  /\b(pytest|tox|nox|unittest|jest|vitest|mocha|ctest|rspec|phpunit)\b|\b(cargo|cross|go|dotnet|mix|flutter|dart|swift|bun|deno|zig|sbt|mill|gradlew?|mvnw?|make|just|poe|npm|pnpm|yarn|composer|command:)( run)?(\s+-\S+)* +(\S+ )?((\S*[.:])?test|verify|check)\b|\bgradlew? (.* )?build\b|\bmvnw? (.* )?(package|install)\b|\brake\b|node --test|playwright test/;
+  /\b(py\.?test|tox|nox|unittest|jest|vitest|mocha|ctest|rspec|phpunit)\b|\b(cargo|cross|go|dotnet|mix|flutter|dart|swift|bun|deno|zig|sbt|mill|gradlew?|mvnw?|make|just|poe|npm|pnpm|yarn|composer|command:)( run)?(\s+-\S+)* +(\S+ )?((\S*[.:])?test|verify|check)\b|\bgradlew? (.* )?build\b|\bmvnw? (.* )?(package|install)\b|\brake\b|node --test|playwright test/;
 const INSTALLS = /\b(pipx?|uv|npm|pnpm|yarn|bun|apt(-get)?|brew|gem|cargo|go) (\S+ )?(install|add|i|sync)\b/;
 
 /** The lines of a CI file that do something: no comments, and no names of steps. */
@@ -16,7 +16,9 @@ const workLines = (text) =>
 /** Without a script of its own, Travis runs the usual tests for these languages. */
 const isTravisDefault = (f) =>
   /(^|\/)\.travis\.yml$/.test(f.path) && !/^script:/m.test(f.text) && /^language:\s*(ruby|node_js|go|rust|php|java)\b/m.test(f.text);
-const runsTests = (text) => workLines(text).some((l) => l.split(/&&|;/).some((part) => RUNS_TESTS.test(part) && !INSTALLS.test(part)));
+/** Whether one of the commands fits a pattern and does more than install something. */
+const runs = (text, pattern) => workLines(text).some((l) => l.split(/&&|;/).some((part) => pattern.test(part) && !INSTALLS.test(part)));
+const runsTests = (text) => runs(text, RUNS_TESTS);
 
 /** The part of a GitHub workflow that says when it runs. */
 const triggerOf = (text) => /^["']?on["']?:.*(\n([ -].*)?)*/m.exec(text)?.[0] ?? '';
@@ -170,7 +172,7 @@ export function styleKept(files) {
         /\[tool\.(ruff|black)|flake8|"(prettier|eslint|@biomejs\/biome)"/.test(f.text ?? ''),
     );
   const hooks = files.filter((f) => /(^|\/)(\.pre-commit-config\.yaml|\.husky\/[^/]+)$/.test(f.path)).map((f) => ({ path: f.path, runs: f.text ?? '' }));
-  const auto = [...ciFiles(files), ...hooks].find((f) => workLines(f.runs).some((l) => STYLE_COMMAND.test(l) && !INSTALLS.test(l)));
+  const auto = [...ciFiles(files), ...hooks].find((f) => runs(f.runs, STYLE_COMMAND));
   if (auto) return verdict('pass', 'A formatter or linter runs automatically', [auto.path]);
   const inBuild = files.find((f) => /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/.test(f.path) && /spotless|checkstyle|ktlint|detekt/.test(f.text ?? ''));
   if (inBuild && ciFiles(files).some((f) => /\b(mvnw?|gradlew?)\b/.test(f.runs)))

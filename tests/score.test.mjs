@@ -34,6 +34,7 @@ test('an answer survives Windows line endings, bars in code, and a sheet names i
     'kind: cli\r\nrubric: security+strict\r\nbad-input fail a.js:1 | `a || b` hides 0 | Use a ?? b | or test for null\r\n',
   );
   assert.deepEqual([answers[0].problem, answers[0].fix], ['`a || b` hides 0', 'Use a ?? b | or test for null']);
+  assert.equal(parseAnswers('pipes fail a.js | `a.js | head -1` gives a traceback | Stop').answers[0].problem, '`a.js | head -1` gives a traceback');
   assert.deepEqual(settingsIn(head), { kinds: ['cli'], rubric: { rubric: 'security', strict: true } });
   assert.deepEqual(settingsIn({ rubric: 'own (code-grade.json)' }), { kinds: undefined }, "the project's own");
   assert.match(settingsIn({ rubric: 'safety' }).problem, /no rubric called "safety"/);

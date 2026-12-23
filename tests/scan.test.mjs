@@ -74,6 +74,8 @@ test('locked versions are expected of programs, not of libraries', () => {
   );
   assert.equal(fact({ 'requirements.txt': 'flask==3.0.0\n' }, 'locked-deps'), 'pass');
   assert.equal(fact({ 'src/app.py': 'import torch\n' }, 'locked-deps'), 'fail');
+  const groups = '[project]\nname = "a"\n\n[dependency-groups]\ndev = ["torch~=2.0"]\n';
+  assert.equal(fact({ 'src/app.py': 'import torch\n', 'pyproject.toml': groups, 'uv.lock': null }, 'locked-deps'), 'pass');
   assert.equal(fact({}, 'locked-deps'), 'na');
 });
 
@@ -82,6 +84,8 @@ test('style, size, copies and license are settled from the files', () => {
   assert.equal(fact({ '.prettierrc': '{}' }, 'one-style'), 'part');
   const run = (command) => ({ '.github/workflows/ci.yml': `on: push\njobs:\n  a:\n    steps:\n      - run: ${command}\n` });
   assert.equal(fact({ ...run('ci/lint'), 'ci/lint': '#!/usr/bin/env bash\n"${VENV}/bin/ruff" check .\n' }, 'one-style'), 'pass', 'a linter behind a script');
+  assert.equal(fact(run('pip install ruff==0.8.4 && ruff check .'), 'one-style'), 'pass', 'installed and run on one line');
+  assert.equal(fact(run('pip install ruff'), 'one-style'), 'fail');
   assert.equal(fact({ '.swift-format': '{}', '.editorconfig': '', ...run('diff .swift-format other') }, 'one-style'), 'part', 'a file named after a formatter');
   assert.equal(fact({ '.pre-commit-config.yaml': 'repos:\n - id: ruff\n' }, 'one-style'), 'pass');
   const units = (big, small, body) =>

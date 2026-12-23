@@ -70,7 +70,7 @@ export const ECOSYSTEMS = [
     name: 'Python',
     manifest: /(^|\/)(pyproject\.toml|setup\.py|setup\.cfg|requirements[^/]*\.(txt|in)|Pipfile)$/,
     lock: /(^|\/)(uv\.lock|poetry\.lock|Pipfile\.lock|pdm\.lock|requirements[^/]*\.lock|pylock\.toml)$/,
-    any: /dependencies\s*=\s*\[\s*["']|install_requires\s*=\s*[[\n]?\s*\[?\s*["'\w]|\[tool\.poetry\.dependencies\]|^[\w.-]+\s*([=<>~!]=|$)/m,
+    any: /dependencies\s*=\s*\[\s*["']|install_requires\s*=\s*[[\n]?\s*\[?\s*["'\w]|\[tool\.poetry\.dependencies\]|^\[dependency-groups\]|^[\w.-]+\s*([=<>~!]=|$)/m,
   },
   {
     name: 'Bundler',
@@ -101,7 +101,9 @@ function lockedVersions(files, code) {
   const used = ECOSYSTEMS.map((e) => ({ ...e, file: parts.find((f) => e.manifest.test(f.path) && e.any.test(f.text ?? '')) })).filter((e) => e.file);
   if (!used.length) {
     const user = code.find((f) => f.lang.name === 'Python' && PY_THIRD_PARTY.test(f.code));
-    return user ? verdict('fail', 'It imports packages that no manifest declares', [user.path]) : verdict('na', 'It has no dependencies');
+    return user
+      ? verdict('fail', `It imports ${PY_THIRD_PARTY.exec(user.code)[1]}, and no manifest declares any package`, [user.path])
+      : verdict('na', 'It has no dependencies');
   }
   const loose = used.filter((e) => !parts.some((f) => e.lock.test(f.path)) && !(e.name === 'Python' && isPinned(files)));
   if (!loose.length) return verdict('pass', `Locked: ${used.map((e) => e.name).join(', ')}`, [used[0].file.path]);

@@ -3,7 +3,7 @@
 //   check-id  pass|note|part|fail|na|skip  file:line, file:line  |  what's wrong  |  how to fix it
 //   check-id  pass  file  |  what was done to check it, and what came out
 //
-// The bars that split a line have a space on each side, so `a || b` can be quoted.
+// The bars that split a line have a space on each side and aren't inside backticks, so `a | b` can be quoted.
 //
 // Two lines for the same check mean two problems, and the worse answer counts. A note is true but small: the check still passes.
 import { AREAS, KINDS } from './checks.mjs';
@@ -33,6 +33,12 @@ export function placesIn(text, isFile = () => false) {
     .map((place) => place.replace(/^\.\/(?=.)/, ''));
 }
 
+/** The parts of a line between its bars. A bar in code, as in `report | head -1`, is part of the code. */
+function partsIn(line) {
+  const hide = line.replace(/`[^`]*`/g, (code) => code.replace(/\|/g, '\0'));
+  return hide.split(/(?:^|\s)\|(?=\s|$)/).map((part) => part.replace(/\0/g, '|').trim());
+}
+
 /** Read an answer sheet. Lines that aren't answers are ignored, so prose around it does no harm. `isFile` says which names are files. */
 export function parseAnswers(text, isFile) {
   const head = {};
@@ -45,7 +51,7 @@ export function parseAnswers(text, isFile) {
     }
     const m = LINE.exec(raw);
     if (!m) continue;
-    const [where = '', problem = '', ...rest] = m[3].split(/(?:^|\s)\|(?=\s|$)/).map((s) => s.trim());
+    const [where = '', problem = '', ...rest] = partsIn(m[3]);
     const fix = rest.join(' | ');
     const cited = placesIn(where, isFile);
     const prose = cited.length === 0 && where && where !== '-' ? where : '';

@@ -141,7 +141,7 @@
         {
           "id": "cut-file-accepted",
           "fixed": "ab6aeae",
-          "says": "(limit|truncat|cut|oversized?).{0,200}(async|filter).{0,200}(success|accepted|no error)|async.{0,160}(truncat|cut off|cut short|oversized?).{0,120}(success|accepted|no error)",
+          "says": "(limit|truncat|cut|oversized?).{0,200}(async|filter).{0,200}(success|accepted|no error)|async.{0,220}(truncat|cut.?off|cut.?short|oversized?).{0,120}(success|accepted|no error)",
           "what": "With an async fileFilter, a file over the limit is cut short and accepted as whole."
         },
         {
