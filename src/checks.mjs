@@ -68,7 +68,7 @@ const works = [
     name: 'Main features',
     ask: 'Do the main things it does give the right result?',
     fail: 'An ordinary, documented use gives a wrong result.',
-    look: 'Trace the 2-3 main flows line by line and compare them with what the docs and names promise. Check any table of constants against the standard it names.',
+    look: 'Trace the 2-3 main flows line by line. Write down what should come out before you run one, then compare. Check any table of constants against the standard it names.',
   },
   {
     id: 'breaks-nothing',
@@ -88,8 +88,8 @@ const works = [
     id: 'data-safe',
     name: 'Data kept safe',
     ask: 'Does it keep the data people trust it with?',
-    fail: 'A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints).',
-    look: 'Find every write and delete. Ask what each one replaces, and what happens on a second run or with each option.',
+    fail: 'A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word.',
+    look: 'Find every write and delete: what does it replace, and what happens on a second run? Try it with each option left out, and empty.',
     na: 'It keeps no data',
   },
   {
@@ -97,6 +97,7 @@ const works = [
     name: 'Things that overlap',
     ask: 'Can things overlap without breaking each other?',
     fail: 'Shared state is checked and then written with no lock, constraint or transaction, or a slow reply overwrites a newer one.',
+    look: 'Start it twice at once on the same files or rows. Look for temporary names that never change, and for a check with the write some lines later.',
     na: "Nothing runs at the same time, or the docs say plainly that it mustn't",
   },
   {
@@ -110,9 +111,9 @@ const works = [
   {
     id: 'grows',
     name: 'Speed as it grows',
-    ask: 'Does the work stay in proportion to the request?',
-    fail: 'An ordinary request reads or holds everything there is, or repeats a slow step for every item.',
-    look: 'Imagine 100 times the data and users. Which line gives way first?',
+    ask: 'Does the work stay in proportion to what it is given?',
+    fail: 'An ordinary use reads or holds everything there is, repeats a slow step for every item, or takes far more than twice as long for twice as much.',
+    look: 'Time the core with 1,000 items and with 10,000.',
   },
   {
     id: 'honest-eval',
@@ -120,6 +121,7 @@ const works = [
     kinds: ['ml'],
     ask: 'Does the reported score measure what it claims?',
     fail: "Test data leaks into training or tuning, evaluation runs in training mode, or the metric doesn't fit the claim.",
+    look: 'Follow the test data from its file to the score. At which step could training have seen it?',
   },
 ];
 
@@ -129,12 +131,14 @@ const secure = [
     name: 'Leaked credentials',
     ask: 'Is it free of working credentials?',
     fail: 'A real key, password or token is committed or sent to the browser, or a secret has a built-in value that a real deployment would use.',
+    look: "A key that opens nothing outside the tests isn't one.",
   },
   {
     id: 'injection',
     name: 'Injection attacks',
     ask: 'Is outside input kept from running as code?',
     fail: "An outsider's input reaches SQL, a shell, HTML, a file path, eval or a deserializer unescaped.",
+    look: 'Follow each outside input to the line that uses it. Try a quote, `; id`, `../` and `<b>`.',
     na: 'It takes no input from outsiders',
   },
   {
@@ -149,7 +153,8 @@ const secure = [
     id: 'sign-in',
     name: 'Sign-in',
     ask: "Is it hard to get into an account that isn't yours?",
-    fail: 'Passwords are readable or hashed with a fast hash, a token is accepted without checking its signature or expiry, a reset can be guessed, or guesses are unlimited.',
+    fail: 'Passwords are readable or hashed with a fast hash, a token is accepted without checking its signature or expiry, or a reset can be guessed. (Part: nothing slows down guessing.)',
+    look: 'Try a token with a changed letter, an expired one, and 50 wrong passwords in a row.',
     na: 'Nobody signs in',
   },
   {
@@ -180,6 +185,7 @@ const secure = [
     name: 'Safe default settings',
     ask: 'Are the settings it comes with the safe ones?',
     fail: 'TLS checks off, debug on, credentials in URLs or logs, access wide open, or an unlocked admin page.',
+    look: 'Start it with nothing set. What is open, to whom, and what does it print?',
     na: 'It handles nothing sensitive and opens no connections',
   },
   {
@@ -230,7 +236,8 @@ const secure = [
     name: 'Usage limits',
     kinds: ['service'],
     ask: 'Is one caller kept from using it all up?',
-    fail: 'Lists have no page limit, bodies have no size limit, or costly routes have no rate limit.',
+    fail: 'Lists have no page limit, bodies have no size limit, costly routes have no rate limit, or a caller that sends nothing is never cut off.',
+    look: 'Ask for a million rows, send 100 MB, and open a connection that stays silent.',
   },
   {
     id: 'build-trust',
@@ -262,18 +269,21 @@ const robust = [
     name: 'Reporting failures',
     ask: 'Are failures reported instead of swallowed?',
     fail: 'An error on a main path is ignored, hidden behind a normal-looking result, or shown without its cause.',
+    look: "Make what it relies on fail: a missing file, a folder it can't write to, a refused connection, a senseless reply. Does it say what failed?",
   },
   {
     id: 'bad-input',
     name: 'Bad input',
     ask: 'Is bad input refused at the door, with a message that says what to fix?',
     fail: 'Invalid input, or a misspelled setting, is quietly accepted or blows up somewhere deep inside.',
+    look: 'Try a wrong type, an impossible value, a misspelled setting, and two that contradict each other.',
   },
   {
     id: 'outside-calls',
     name: 'Calls to other systems',
     ask: 'Are calls to networks, databases and other programs bounded and safe to repeat?',
     fail: 'A call on a main path can hang forever (no timeout), or a retry repeats something that must happen once.',
+    look: "Put something in the other side's place that never answers. Does it give up?",
     na: 'It calls nothing outside itself',
   },
   {
@@ -281,7 +291,7 @@ const robust = [
     name: 'Recovery after a crash',
     ask: 'After a failure halfway through, does the next run work?',
     fail: 'A crash or a failed step leaves half-written files, a stuck lock, a leaked connection, or other work that never runs. (Data lost only when it crashes goes here, not under data-safe.)',
-    look: 'Take the longest operation, and any loop over jobs, files or requests. Make one step raise: what happens to the rest, and on the next run?',
+    look: 'Stop the longest operation halfway, then run it again. In a loop over jobs, files or requests, make one step fail: what happens to the rest?',
   },
   {
     id: 'degrades',
@@ -296,6 +306,7 @@ const robust = [
     kinds: ['service'],
     ask: 'Does the API answer mistakes properly?',
     fail: 'A failure returns 200, a status code misleads the caller, or a reply leaks internals.',
+    look: 'Send an unknown path, a wrong method, a broken body and no body at all.',
   },
   {
     id: 'ui-states',
@@ -303,6 +314,7 @@ const robust = [
     kinds: ['web'],
     ask: 'Does each screen show loading, empty and error states?',
     fail: 'A failed or empty request leaves a blank screen or an endless spinner.',
+    look: 'Open each screen with the network slow, failing, and answering with nothing.',
   },
   {
     id: 'good-guest',
@@ -310,6 +322,7 @@ const robust = [
     kinds: ['library'],
     ask: 'Does it leave the host program alone?',
     fail: 'It prints, exits, changes global state or does real work on import.',
+    look: 'Import it in an empty program and look at what it printed, changed and opened.',
   },
   {
     id: 'exit-codes',
@@ -317,6 +330,7 @@ const robust = [
     kinds: ['cli'],
     ask: 'Does a failure exit non-zero, with the message on stderr?',
     fail: 'A failed run exits 0, or errors are mixed into the output.',
+    look: 'Make it fail in three ways with `>/dev/null`: the message must still show, and the code must fit the docs.',
   },
   {
     id: 'data-checked',
@@ -339,8 +353,8 @@ const tested = [
     id: 'tests-bite',
     name: 'Tests that catch breaks',
     ask: 'Would the tests catch a break in the core?',
-    fail: 'You could break a core function and the tests would stay green, or there are no tests.',
-    look: 'In a copy, break 3 core functions one at a time, run the tests, and name the test that fails for each.',
+    fail: 'Fewer than half of the small mistakes put into the core make a test fail, or there are no tests. (Part: fewer than three quarters.)',
+    look: 'In a copy, break 5 core functions one at a time and run the tests; the `tests` command does it for you. Leave out mistakes that make no difference.',
   },
   {
     id: 'tested-change',
@@ -361,7 +375,7 @@ const tested = [
     id: 'tests-failures',
     name: 'Tests of errors and edge cases',
     ask: 'Do tests cover errors and edge cases?',
-    fail: 'Nothing tests bad input, a failing dependency or an edge case.',
+    fail: 'None of the three likeliest failures (bad input, a dependency that fails, a limit) has a test. (Part: one or two have none.)',
   },
   {
     id: 'tests-guard',
@@ -390,7 +404,8 @@ const clear = [
     id: 'readable',
     name: 'Easy to follow',
     ask: 'Can a newcomer follow a main flow the first time?',
-    fail: "A name says something the code doesn't do, or a tricky part gives no reason why it is that way.",
+    fail: 'In one flow you had to stop and go back three times or more: a name that says something else, a hidden step, a tricky part with no reason given. (Part: once or twice.)',
+    look: 'Follow one main flow from start to end, and write down each stop.',
   },
   {
     id: 'names',
@@ -427,8 +442,8 @@ const clear = [
     id: 'boundaries',
     name: 'Clear modules',
     ask: 'Does each module have one job, with dependencies pointing one way?',
-    fail: 'Core rules are tangled with I/O, UI or database code, modules import each other in a circle, or one file or class does several jobs.',
-    look: 'Write down the job of each main file and class in one sentence. An "and" between things that change for different reasons means two jobs. That nothing goes in circles is only half of it.',
+    fail: "Core rules can't run without the network, the database or the screen, modules import each other in a circle, or main files do several jobs. (Part: one or two files do.)",
+    look: 'Write down the job of each main file and class in one sentence. An "and" between things that change for different reasons means two jobs.',
   },
   {
     id: 'big-picture',
@@ -482,6 +497,7 @@ const clear = [
     name: 'Unused code',
     ask: 'Is everything there used and needed?',
     fail: "Unused functions, files, dependencies or options, or layers built for a need that isn't there.",
+    look: 'Search for the name of each one you doubt. One forgotten line is a `note`.',
   },
   {
     id: 'honest-types',
@@ -546,6 +562,7 @@ const usable = [
     kinds: ['cli'],
     ask: 'Does --help cover every option, with correct defaults?',
     fail: 'An option is missing from --help or described wrongly.',
+    look: 'Compare --help with the options the code reads, one by one.',
   },
   {
     id: 'pipes',
@@ -553,6 +570,7 @@ const usable = [
     kinds: ['cli'],
     ask: 'Does it behave in a script or a pipe?',
     fail: "It prompts, colors or draws progress bars when the output isn't a terminal, or crashes when the pipe closes.",
+    look: 'Run it with `| head -1` and with `</dev/null`.',
   },
 ];
 
@@ -562,7 +580,7 @@ const kept = [
     name: 'Setup for contributors',
     ask: 'Can a contributor, human or agent, set up and test it with documented commands?',
     fail: "The commands aren't written down, or one of them fails.",
-    look: 'Run them in a fresh environment on a current version of the language.',
+    look: "Run them in a fresh environment on a current version of the language, with nothing in it that the docs don't mention.",
   },
   {
     id: 'deployable',
@@ -607,6 +625,7 @@ const kept = [
     name: 'Settings outside the code',
     ask: 'Is whatever differs between machines set outside the code, and documented?',
     fail: 'An address, path or credential that varies is written into the code, or a setting it needs is mentioned nowhere.',
+    look: 'Picture it on another machine and account: what would you have to edit?',
     na: 'Nothing varies between machines',
   },
   {

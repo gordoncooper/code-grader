@@ -134,6 +134,17 @@ function ciFiles(all) {
     .sort((a, b) => b.isOnChange - a.isOnChange);
 }
 
+/** The commands with which CI runs the tests, as somebody would type them. */
+export function testCommands(all) {
+  const files = all.filter((f) => f.text);
+  const lines = files.filter((f) => CI_FILE.test(f.path)).flatMap((f) => workLines(f.text.replace(triggerOf(f.text), '')));
+  const commands = lines
+    .map((l) => l.replace(/^[\s-]*(run|script|command):\s*(?![|>])/, '').trim())
+    .filter((l) => /^[\w./]+ ?/.test(l) && !/^[\w.-]+:(\s|$)|\$\{\{|\\$/.test(l));
+  const isPlain = (c) => c.length < 90 && !/\$|\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint)\b/i.test(c);
+  return [...new Set(commands)].filter((text) => isPlain(text) && runsTests(allRun({ text }, files)));
+}
+
 export function continuousTests(files) {
   const ci = ciFiles(files);
   if (!ci.length) return verdict('fail', 'No CI configuration found');

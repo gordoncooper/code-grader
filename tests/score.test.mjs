@@ -97,6 +97,16 @@ test('a failed blocker is an F that says what fixing it gives; a partial one is 
   assert.match(report(graded(worse)), /Fixing them alone still leaves an \*\*F\*\*/);
 });
 
+test('when a check that decides the answer fails, an average cannot hide it', () => {
+  const g = graded({ 'main-paths': 'fail' });
+  assert.deepEqual([g.letter, g.score, g.held], ['C', 79, ['main-paths']]);
+  assert.match(report(g), /\*\*C\*\* · 79\/100, held at a C by \*\*main-paths\*\*/);
+  assert.deepEqual(g.fixFirst[0], { id: 'main-paths', then: { score: 100, letter: 'A' } });
+  assert.equal(graded({ 'main-paths': 'part' }).letter, 'A');
+  const custom = { rubric: 'learning' };
+  assert.equal(grade({ custom, answers: all('pass', { names: 'fail' }, custom) }).letter, 'B', 'somebody who is learning gets the average');
+});
+
 test('a strict rubric gives nothing for "part", and wants every blocker answered', () => {
   assert.ok(graded({ 'main-paths': 'part' }, { custom: { strict: true } }).score < graded({ 'main-paths': 'part' }).score);
   assert.equal(graded({ access: 'skip' }, { custom: { strict: true } }).letter, null);
@@ -124,6 +134,30 @@ test('the worse of two answers counts, and both problems are kept', () => {
   ];
   const r = grade({ answers }).results.find((x) => x.id === 'bad-input');
   assert.deepEqual([r.verdict, r.problems.map((p) => p.problem)], ['fail', ['two', 'one']]);
+});
+
+test('a note is told, and costs nothing', () => {
+  const [sheet] = [
+    'readable note a.py:3 | `d` is short for days | Say days\nnames pass a.py | Read them\nedge-cases part a.py:1 | 0 is wrong | Fix it\nedge-cases note a.py:2 | A typo',
+  ].map((text) => parseAnswers(text).answers);
+  const answers = [...all('pass').filter((a) => !['readable', 'edge-cases'].includes(a.id)), ...sheet.filter((a) => a.id !== 'names')];
+  const g = grade({ answers });
+  const result = (id) => g.results.find((r) => r.id === id);
+  assert.deepEqual([result('readable').verdict, result('readable').problems.length, result('readable').small[0].problem], ['pass', 0, '`d` is short for days']);
+  assert.deepEqual([result('edge-cases').verdict, result('edge-cases').problems.length, result('edge-cases').small.length], ['part', 1, 1]);
+  assert.deepEqual(
+    g.fixFirst.map((f) => f.id),
+    ['edge-cases'],
+  );
+  assert.match(report(g), /## Small things\n[^]*\*\*readable:\*\* `d` is short for days \(`a.py:3`\)\. \*Fix:\* Say days\n- \*\*edge-cases|## Small things/);
+  assert.deepEqual(
+    sheetProblems(answers, checksFor(), () => 9),
+    [],
+  );
+  assert.deepEqual(
+    sheetProblems([{ id: 'names', verdict: 'note', where: [], problem: '', fix: '' }], checksFor({ custom: { rubric: 'learning' } }), undefined, []),
+    ['names: say what is wrong'],
+  );
 });
 
 test("facts settle the scanner's checks unless a grader disagrees", () => {

@@ -48,4 +48,8 @@ export const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')}
 export const listed = (items, last = 'and') => (items.length > 1 ? `${items.slice(0, -1).join(', ')} ${last} ${items.at(-1)}` : (items[0] ?? ''));
 
 /** The bank speaks to whoever writes an answer sheet. On the page, the same answers are buttons. */
-export const asButtons = (text) => text.replace(/Answer skip/g, `Choose "${VERDICT.skip.word}"`).replace(/\(Part:/g, `(${VERDICT.part.word}:`);
+export const asButtons = (text) =>
+  text
+    .replace(/Answer skip/g, `Choose "${VERDICT.skip.word}"`)
+    .replace(/\(Part:/g, `(${VERDICT.part.word}:`)
+    .replace(/is a `note`/g, 'is no reason to fail it');

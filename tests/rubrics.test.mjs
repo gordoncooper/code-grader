@@ -44,7 +44,7 @@ test('every rubric asks one question, picks real checks, and stays small enough 
       assert.ok(asked >= 9 && asked <= 30, `${name} asks ${asked} questions of a ${kind}`);
     }
     const words = handbook(name).split(/\s+/).length;
-    assert.ok(words < 2900, `${name} takes ${words} words`);
+    assert.ok(words < 3600, `${name} takes ${words} words`);
   }
   assert.deepEqual(
     ids(CHECKS).filter((id) => !used.has(id)),
@@ -64,6 +64,19 @@ test('a brief shows only its own checks, also in its examples', () => {
     for (const id of examples) assert.ok(known.has(id), `${name} shows ${id}`);
   }
   assert.ok(!brief(scanned, { custom: { rubric: 'change' } }).includes('settled by the scanner'), 'facts about the whole project say nothing about a change');
+});
+
+test('a brief says what to try for this kind of project, and how to test the tests', () => {
+  const files = [
+    { path: 'app.py', text: 'import argparse\nargparse.ArgumentParser()\n' },
+    { path: 'test_app.py', text: 'assert True\n' },
+  ];
+  const says = (custom, list = files) => brief(scan(list), { custom });
+  assert.match(says({}), /Stop it halfway and run it again/);
+  assert.doesNotMatch(says({}), /Open a connection and send nothing/, 'it is no service');
+  assert.match(says({}), /grader\.js \| node - tests "COMMAND"/);
+  assert.doesNotMatch(says({}, files.slice(0, 1)), /tests "COMMAND"/, 'there are no tests to try');
+  assert.doesNotMatch(says({ rubric: 'security' }), /tests "COMMAND"|halfway and run/, 'that rubric asks neither');
 });
 
 test('kinds add checks', () => {

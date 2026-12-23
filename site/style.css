@@ -1232,7 +1232,7 @@ summary::-webkit-details-marker {
   counter-reset: fix;
 }
 
-.fix li {
+.fix ol li {
   display: grid;
   grid-template-columns: 2.6rem minmax(0, 1fr) 104px;
   align-items: center;
@@ -1240,11 +1240,11 @@ summary::-webkit-details-marker {
   counter-increment: fix;
 }
 
-.fix li + li {
+.fix ol li + li {
   border-top: 1px solid var(--line);
 }
 
-.fix li::before {
+.fix ol li::before {
   align-self: start;
   padding-top: 15px;
   color: var(--soft);
@@ -1254,17 +1254,51 @@ summary::-webkit-details-marker {
   font-variant-numeric: tabular-nums;
 }
 
-.fix li > div {
+.fix ol li > div {
   padding: 14px 18px 16px 0;
 }
 
-.fix li .link {
+.fix ol li .link {
   font-size: 1.08rem;
   font-weight: 650;
 }
 
-.fix li p {
+.fix ol li p {
   margin-top: 2px;
+}
+
+.small {
+  margin-top: 16px;
+}
+
+.small summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--soft);
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+
+.small summary::-webkit-details-marker {
+  display: none;
+}
+
+.small summary .icon {
+  transition: rotate 0.15s;
+}
+
+.small[open] summary .icon {
+  rotate: 180deg;
+}
+
+.small ul {
+  display: grid;
+  gap: 10px;
+  max-width: 76ch;
+  margin-top: 12px;
+  padding-left: 26px;
 }
 
 /* the grade by then: its letter lights up where it changes */
@@ -1277,7 +1311,7 @@ summary::-webkit-details-marker {
   font-variant-numeric: tabular-nums;
 }
 
-.fix li:not(.climbs) .tile {
+.fix ol li:not(.climbs) .tile {
   border-color: transparent;
   background: none;
   color: var(--soft);
@@ -2264,12 +2298,12 @@ dialog .acts {
     padding: 0;
   }
 
-  .fix li {
+  .fix ol li {
     grid-template-columns: 1.7rem minmax(0, 1fr) 64px;
     padding-left: 12px;
   }
 
-  .fix li > div {
+  .fix ol li > div {
     padding-right: 12px;
   }
 

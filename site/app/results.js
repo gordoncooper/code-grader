@@ -23,12 +23,15 @@ export function partsView({ parts, letter }) {
 /** The problems found in a check, in one line. */
 export function gist(result) {
   const [first, ...more] = result.problems;
-  return first ? [...prose(first.problem), more.length ? ` And ${more.length} more.` : ''] : [];
+  const end = first && !/[.!?…]$/.test(first.problem) ? '.' : '';
+  return first ? [...prose(first.problem), more.length ? `${end} And ${more.length} more.` : ''] : [];
 }
 
 /** What to do, most useful first, with the grade there is after each. A line goes across wherever the letter changes. */
 export function fixesView(work, g, act) {
-  if (!g.letter || !g.fixFirst.length) return g.letter ? h('p', { class: 'all-good' }, 'Every check passed. There is nothing to fix.') : null;
+  if (!g.letter) return null;
+  const small = smallView(work, g, act);
+  if (!g.fixFirst.length) return [h('p', { class: 'all-good' }, 'Every check passed. There is nothing to fix.'), small];
   const checks = new Map(work.checks.map((c) => [c.id, c]));
   const results = new Map(g.results.map((r) => [r.id, r]));
   let letter = g.letter;
@@ -61,6 +64,32 @@ export function fixesView(work, g, act) {
     ),
     list,
     rest > 0 ? more : null,
+    small,
+  );
+}
+
+/** What is true but too small to cost points. */
+function smallView(work, g, act) {
+  const checks = new Map(work.checks.map((c) => [c.id, c]));
+  const things = g.results.flatMap((r) => r.small.map((p) => ({ id: r.id, ...p })));
+  if (!things.length) return null;
+  const item = ({ id, problem }) =>
+    h(
+      'li',
+      {},
+      h(
+        'p',
+        {},
+        button(nameOf(checks.get(id)), () => act.goTo(id), { look: 'link' }),
+        ' ',
+        ...prose(problem),
+      ),
+    );
+  return h(
+    'details',
+    { class: 'small' },
+    h('summary', {}, icon('down'), `${count(things.length, 'small thing')} that cost no points`),
+    h('ul', {}, things.map(item)),
   );
 }
 
@@ -69,7 +98,9 @@ function fixPrompt(work, g) {
   const results = new Map(g.results.map((r) => [r.id, r]));
   const problem = ({ where, problem, fix }) => `   - ${problem}${where.length ? ` (${where.join(', ')})` : ''}${fix ? `\n     Suggested: ${fix}` : ''}`;
   const lines = g.fixFirst.map(({ id }, i) => [`${i + 1}. ${results.get(id).ask} (${id})`, ...results.get(id).problems.map(problem)].join('\n'));
-  return `A review of ${work.title} found these problems. Fix them in this order, one commit each. Check each one in the code first, and say so if it isn't a real problem. Run the tests after every fix.\n\n${lines.join('\n')}\n`;
+  const small = g.results.flatMap((r) => r.small.map(problem));
+  const later = small.length ? `\nThese are small. Do them last, together in one commit:\n${small.join('\n')}\n` : '';
+  return `A review of ${work.title} found these problems. Fix them in this order, one commit each. Check each one in the code first, and say so if it isn't a real problem. Run the tests after every fix.\n\n${lines.join('\n')}\n${later}`;
 }
 
 /** The other questions, with what the answers so far already say about them. */

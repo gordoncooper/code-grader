@@ -7,6 +7,7 @@ import { isOwn, isSource, worthReading } from './files.mjs';
 import { mistakesFor } from './mistakes.mjs';
 import { readProject, scan } from './scan.mjs';
 import { askedOf, commitIn, excerpt, grade, lineCounter, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
+import { sheetPage } from './link.mjs';
 import { Swapper, seconds, trialReport, tryMistakes } from './trial.mjs';
 import { COMMAND, brief, handbook, report, rubricList } from './render.mjs';
 
@@ -19,6 +20,7 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
   score FILE [DIR]      turn answers into a report; exits 2 when an answer doesn't hold up
       --json            the grade as JSON
       --save            also keep the answers in the project, as code-grade.txt
+      --page FILE       also write a small HTML page that opens the filled-in sheet on the website
   check [DIR]           for CI: score the saved answers against the code as it is now
       --min LETTER      exit 1 below this grade, or when there are no saved answers
   tests "COMMAND" [DIR] test the tests: break the code in small ways, one at a time, run COMMAND, and say which ones it missed
@@ -38,7 +40,7 @@ Settings that belong to the project go in code-grade.json: rubric, strict, kinds
 const MAX_BYTES = 1_000_000; // a bigger file isn't read as code
 const MAX_COMPARED = 100_000_000; // nor is one this big compared with its earlier self
 const SAVED = 'code-grade.txt';
-const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'minutes'];
+const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'minutes', 'page'];
 const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'help', 'version'];
 
 class Refusal extends Error {}
@@ -340,7 +342,17 @@ function runScan([dir = '.'], flags, node) {
   const repo = `${project.name} @ ${project.commit || 'no commit'}`;
   const sheetRubric = own && Object.keys(custom).some((k) => !['kinds', 'ignore'].includes(k)) ? 'own (code-grade.json)' : rubricCode(custom);
   const isChosen = Boolean(custom.rubric || custom.asks || flags.since || sheet);
-  return { text: brief(scanned, { repo, custom, sheetRubric, change: note, isChosen, scoreCommand: `${node.command} score answers.txt${where}` }) };
+  return {
+    text: brief(scanned, {
+      repo,
+      custom,
+      sheetRubric,
+      change: note,
+      isChosen,
+      scoreCommand: `${node.command} score answers.txt${where}`,
+      testsCommand: `${node.command} tests "COMMAND"${where}`,
+    }),
+  };
 }
 
 function gradeSheet(project, text, flags, node) {
@@ -351,7 +363,7 @@ function gradeSheet(project, text, flags, node) {
   const checks = checksFor(about);
   const problems = sheetProblems(sheet.answers, checks, project.lineCount, askedOf(checks, scanned.facts, scanned.kinds));
   const g = grade({ ...about, facts: scanned.facts, answers: sheet.answers, repo: sheet.head.repo ?? project.name });
-  return { sheet, g, problems };
+  return { sheet, g, problems, scanned, custom };
 }
 
 function save(file, text, { fs }) {
@@ -359,11 +371,16 @@ function save(file, text, { fs }) {
   fs.writeFileSync(file, text);
 }
 
-function runScore([file, dir = '.'], flags, node) {
+async function runScore([file, dir = '.'], flags, node) {
   if (!file) refuse('Which file has the answers? For example: score answers.txt');
   const project = openProject(dir, node);
   const text = readFile(file, node);
-  const { g, problems } = gradeSheet(project, text, flags, node);
+  const { sheet, g, problems, scanned, custom } = gradeSheet(project, text, flags, node);
+  if (flags.page) {
+    const [repo] = g.repo.split(' @ ');
+    const sha = commitIn(sheet.head)?.slice(0, 10) ?? '';
+    save(flags.page, await sheetPage({ repo, sha, kinds: scanned.kinds, custom, scanned, answers: sheet.answers }, { ...g, repo }), node);
+  }
   if (flags.save && !problems.length) save(node.path.join(dir, SAVED), text, node);
   const todo = problems.length ? `Fix these in ${file} and score it again${flags.save ? ' (not saved yet)' : ''}:\n- ${problems.join('\n- ')}\n` : '';
   return {
@@ -461,7 +478,7 @@ async function runTrial([command, dir = '.'], flags, node) {
 /** Each command, how many words it takes, and its options. */
 const COMMANDS = {
   scan: [runScan, 1, ['since', 'answers', 'json', 'rubric', 'strict', 'kind']],
-  score: [runScore, 2, ['json', 'save', 'rubric', 'strict', 'kind']],
+  score: [runScore, 2, ['json', 'save', 'page', 'rubric', 'strict', 'kind']],
   check: [runCheck, 1, ['min', 'rubric', 'strict', 'kind']],
   tests: [runTrial, 2, ['in', 'minutes']],
   rubric: [([name = 'overall']) => ({ text: Object.hasOwn(RUBRICS, name) ? handbook(name) : refuse(`${unknownRubric(name)}.`) }), 1, []],

@@ -10,12 +10,14 @@ const {
   excerpt,
   grade,
   lineCounter,
+  linkTo,
   parseAnswers,
   parsePlace,
   placesIn,
   rubricName,
   scan,
   settingsIn,
+  through,
   withRubric,
 } = codeGrader;
 
@@ -24,6 +26,7 @@ const SAVE_AFTER = 250; // milliseconds
 export class Work {
   #texts;
   #saving;
+  #saved = ''; // what the repo itself keeps in code-grade.txt, while this sheet shows just that
   #address = ''; // what this sheet last put in the address
 
   constructor(state, texts = new Map()) {
@@ -32,20 +35,20 @@ export class Work {
   }
 
   /** `rubric` is the one the reader chose. Without a choice, the project's own counts. */
-  static fromFiles({ files, repo, sha, change = null, commits }, rubric) {
+  static fromFiles({ files, repo, sha, change = null, commits, isDefault }, rubric) {
     const textOf = (path) => files.find((f) => f.path === path)?.text;
     const own = customFrom(textOf('code-grade.json'));
     const asked = rubric ?? (change ? { rubric: 'change' } : null);
     const custom = asked ? withRubric(own, asked) : own;
     const scanned = scan(files, { kinds: own.kinds, ignore: own.ignore, changed: change?.files, commits });
     if (!scanned.size.lines) throw new LoadProblem('There is no source code in there that this can read.');
-    scanned.read = scanned.read.slice(0, 25);
     const texts = new Map(files.map((f) => [f.path, f.text]));
     const work = new Work({ repo, sha, change, kinds: scanned.kinds, custom, scanned, answers: [] }, texts);
     const saved = textOf('code-grade.txt');
     if (!saved || change) return { work, note: '' };
     const { problem, wrong } = work.mark(saved);
     if (problem) return { work, note: `Its saved answers weren't used: ${problem}` };
+    if (isDefault && !rubric) work.#saved = work.#answered;
     const from = commitIn(parseAnswers(saved).head);
     const notes = [
       wrong.length && `${wrong.length} of its saved answers no longer fit the code and were left out.`,
@@ -68,12 +71,13 @@ export class Work {
     return hash === '#g=' || hash === this.#address;
   }
 
+  get #answered() {
+    return JSON.stringify([this.answers, this.custom, this.kinds]);
+  }
+
+  /** The address of this sheet: short when the repo keeps these same answers itself, and otherwise with everything in it. */
   async toLink() {
-    const { repo, sha, change, kinds, custom, scanned, answers } = this;
-    const text = JSON.stringify({ repo, sha, change, kinds, custom, scanned, answers });
-    const bytes = await through(new CompressionStream('deflate-raw'), new TextEncoder().encode(text));
-    const binary = Array.from(bytes, (b) => String.fromCharCode(b)).join('');
-    return `#g=${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+    return this.#saved && this.#saved === this.#answered ? `#${this.repo}` : linkTo(this);
   }
 
   /** Puts the sheet in the address shortly, so a refresh keeps it and a link shares it. */
@@ -127,7 +131,7 @@ export class Work {
   /** An answer given by hand. It replaces whatever was there, and a change of mind drops words that no longer fit. */
   answer(id, verdict) {
     const before = this.answers.filter((a) => a.id === id);
-    const troubled = (v) => v === 'fail' || v === 'part';
+    const troubled = (v) => ['fail', 'part', 'note'].includes(v);
     const kept = before.length === 1 && troubled(before[0].verdict) === troubled(verdict) ? before[0] : { where: [], problem: '', fix: '' };
     this.answers = [...this.answers.filter((a) => a.id !== id), { ...kept, id, verdict, byHand: true }];
     this.keep();
@@ -189,8 +193,6 @@ export class Work {
     return `https://github.com/${this.repo}/blob/${commit}/${p.path.split('/').map(encodeURIComponent).join('/')}${lines}`;
   }
 }
-
-const through = async (stream, bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 
 function customFrom(text) {
   if (!text) return {};

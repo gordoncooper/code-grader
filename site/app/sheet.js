@@ -8,6 +8,8 @@ import { KIND, count, listed, nameOf } from './words.js';
 
 const { KINDS, RUBRICS, questionOf, report, rubricCode, rubricName } = codeGrader;
 
+const LONG = 4000; // characters: what Slack and others take in one message
+
 export function sheetView(work) {
   const slots = Object.fromEntries(['project', 'parts', 'fixes', 'others'].map((name) => [name, h('div', { class: `slot ${name}` })]));
   const fill = (name, view) => slots[name].replaceChildren(...[view].flat().filter(Boolean));
@@ -85,7 +87,11 @@ function projectView(work, g, act) {
   const names = listed(languages.slice(0, 3).map((l) => l.name));
   const facts = `${count(size.lines, 'line')} of ${names} and ${count(size.testLines, 'line')} of tests${work.sha ? `, at commit ${work.sha}` : ''}`;
   const asReport = () => report(work.grade(), { codeAt: (place, id) => work.codeAt(place, id) });
-  const link = async () => `${location.origin}${location.pathname}${await work.toLink()}`;
+  const copyLink = async () => {
+    const link = `${location.origin}${location.pathname}${await work.toLink()}`;
+    const tip = link.length > LONG ? ' It is long, because the whole page is in it. Some chats cut it short: then send the report.' : '';
+    return copy(link, `Link copied. Whoever opens it sees this page, answers and all.${tip}`);
+  };
   return [
     h(
       'header',
@@ -100,7 +106,7 @@ function projectView(work, g, act) {
       h(
         'div',
         { class: 'acts' },
-        button('Copy link', async () => copy(await link(), 'Link copied. Whoever opens it sees this page, answers and all.'), { picture: 'link' }),
+        button('Copy link', copyLink, { picture: 'link' }),
         g.letter ? button('Copy report', () => copy(asReport(), 'Report copied'), { picture: 'copy' }) : null,
         g.letter ? button('Download report', () => download('code-grade.md', asReport()), { picture: 'download' }) : null,
       ),

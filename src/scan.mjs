@@ -1,6 +1,6 @@
 // The scanner. Takes a list of files and returns what a machine can settle (facts), what it can only point at (leads),
 // and where a grader should read first. It never calls a lead a problem: that takes judgement.
-import { CI_FILE } from './ci.mjs';
+import { CI_FILE, testCommands } from './ci.mjs';
 import { driftLeads } from './drift.mjs';
 import { ECOSYSTEMS, factsOf } from './facts.mjs';
 import { isAside, isGenerated, isTest, readCode, worthReading } from './files.mjs';
@@ -105,7 +105,7 @@ function commandsFound(files) {
       /^\s*(?:run:|-|\$|\d\.)?\s*`?((?:python3? -m )?(?:pytest|tox|nox|cargo (?:test|build|clippy)|go (?:test|build|vet)|make \w+|npm (?:ci|test)|bun run \w+|docker compose up)\b[^`#\n]{0,60})/gm,
     ))
       out.add(m[1].replace(/\$\{\{.*?\}\}/g, '').trim());
-  return [...out].slice(0, 8);
+  return [...new Set([...testCommands(files).slice(0, 3), ...out])].slice(0, 8);
 }
 
 /** The files of a project without the folders to ignore, and what each one that holds code is. */
@@ -150,6 +150,7 @@ export function scan(all, { kinds, ignore = [], changed = null, commits = [], is
     facts,
     leads,
     read: readingOrder(source, busyFiles(commits), doubtsByFile),
+    readLines: source.reduce((n, f) => n + f.text.split('\n').length, 0),
     commands: commandsFound(files),
     fits: suggest({ files, kinds: found, facts, commits, branch, now }),
   };

@@ -20,6 +20,7 @@ const MODULES = [
   'scan',
   'score',
   'render',
+  'link',
   'mistakes',
   'trial',
   'cli',
@@ -34,6 +35,7 @@ const API = [
   'CHECKS',
   'checksFor',
   'customProblems',
+  'isGentle',
   'picksOf',
   'questionOf',
   'readRubric',
@@ -62,6 +64,8 @@ const API = [
   'hideSecrets',
   'handbook',
   'SITE',
+  'linkTo',
+  'through',
 ];
 
 const at = (p) => new URL(p, import.meta.url);
