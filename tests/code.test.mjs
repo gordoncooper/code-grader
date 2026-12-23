@@ -99,6 +99,32 @@ test('braces in the arguments or the return type are not the body', () => {
   found('a.php', '<?php\nfunction go(array $a = []) {\n  $b = function ($x) use ($a) {\n  };\n}\n', ['go:2-5', '(anonymous):3-4']);
 });
 
+test('each language has its own ways, checked against its real parser', () => {
+  const found = (path, text, all) => assert.deepEqual(units(path, text), all, text);
+  found(
+    'A.cs',
+    'class A {\n  string a = @"C:\\";\n#if !(NET20 || NET35)\n  public A(int b) : this(b, 1) {\n    c();\n  }\n#endif\n  [Obsolete("no")]\n  public int D {\n    get { return 1; }\n  }\n  void IThing.Go() {\n    c();\n  }\n  public static bool operator ==(A a, A b) {\n    return true;\n  }\n}\n',
+    ['A:4-6', 'Go:12-14', 'operator ==:15-17'],
+  );
+  found('a.cs', 'var a = @"\n{ ""quoted"" {\n";\nvoid Go() {\n}\n', ['Go:4-5']);
+  found('a.kt', 'interface A {\n  fun a(): Int\n\n  companion object {\n    val b = 1\n  }\n  fun c() = run {\n    d()\n  }\n}\n', ['c:7-9']);
+  found(
+    'a.swift',
+    'protocol A {\n  func a() throws\n\n  var b: Int { get }\n}\nclass C {\n  init?(d: Int) {\n    super.init()\n  }\n  deinit {\n    e()\n  }\n}\n',
+    ['init:7-9', 'deinit:10-12'],
+  );
+  found('a.rb', 'def <=>(other)\n  1\nend\ndef a; 1 end\ndef b = 1\nprivate def self.[](c)\n  2\nend\n', ['<=>:1-3', 'a:4-4', 'b:5-5', 'self.[]:6-8']);
+  found('a.rs', 'fn a() -> [[u8; 2]; 5] {\n    b\n}\nfn c<T>()\nwhere\n    T: D,\n{\n    e\n}\n', ['a:1-3', 'c:4-9']);
+  found('a.c', '#define A(x) { \\\n  if (x) {\nstruct __attribute__((packed)) b {\n  int c;\n};\nint d(int e) {\n  return e;\n}\n', ['d:6-8']);
+  found('a.cpp', 'void a(int b) noexcept(true) {\n  c();\n}\n', ['a:1-3']);
+  found(
+    'a.dart',
+    'class A {\n  factory A.from(int b) {\n    return A();\n  }\n  int get c {\n    return 1;\n  }\n  Future<int> d() async {\n    return 1;\n  }\n}\n',
+    ['from:2-4', 'c:5-7', 'd:8-10'],
+  );
+  found('A.java', 'class A {\n  public void select() {\n    b();\n  }\n}\n', ['select:2-4']);
+});
+
 test('a class is not one big function, whatever stands before its name', () => {
   const body = '{\n  int go(int x) {\n    return x;\n  }\n}\n';
   for (const [path, header] of [

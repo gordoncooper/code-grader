@@ -832,10 +832,10 @@ const LANGUAGES = {
   Rust: { ext: ['rs'], ...C_LIKE, quotes: ['"'], lifetimes: true, keyword: 'fn' },
   Java: { ext: ['java'], ...C_LIKE },
   Kotlin: { ext: ['kt', 'kts'], ...C_LIKE, quotes: ['"""', '"', "'"], keyword: 'fun' },
-  'C#': { ext: ['cs'], ...C_LIKE },
-  C: { ext: ['c', 'h'], ...C_LIKE },
-  'C++': { ext: ['cc', 'cpp', 'cxx', 'hpp', 'hh'], ...C_LIKE },
-  Swift: { ext: ['swift'], ...C_LIKE, quotes: ['"""', '"'], keyword: 'func' },
+  'C#': { ext: ['cs'], ...C_LIKE, quotes: ['"""', '"', "'"], directives: true, verbatim: true },
+  C: { ext: ['c', 'h'], ...C_LIKE, directives: true },
+  'C++': { ext: ['cc', 'cpp', 'cxx', 'hpp', 'hh'], ...C_LIKE, directives: true },
+  Swift: { ext: ['swift'], ...C_LIKE, quotes: ['"""', '"'], keyword: 'func|init|deinit' },
   PHP: { ext: ['php'], ...C_LIKE, line: ['//', '#'], keyword: 'function|fn' },
   Scala: { ext: ['scala'], ...C_LIKE, quotes: ['"""', '"'], keyword: 'def' },
   Dart: { ext: ['dart'], ...C_LIKE, quotes: ["'''", '"""', '"', "'"] },
@@ -885,6 +885,14 @@ function tokenAt(text, i, lang) {
     if (!text.startsWith(open, i)) continue;
     const end = text.indexOf(close, i + open.length);
     return { kind: 'comment', end: end < 0 ? text.length : end + close.length };
+  }
+  if (lang.directives && text[i] === '#' && /(^|\n)[^\S\n]*$/.test(text.slice(Math.max(0, i - 80), i))) {
+    const rest = /^(?:[^\\\n]|\\[^])*/.exec(text.slice(i, i + 20_000))[0]; // `#define` and the like, with the lines it goes on for
+    return { kind: 'string', end: i + rest.length };
+  }
+  if (lang.verbatim && text[i] === '"' && /@\$?$/.test(text.slice(Math.max(0, i - 2), i))) {
+    const rest = /^"(?:[^"]|"")*"?/.exec(text.slice(i))[0]; // C#: in @"…" a backslash is a backslash, and "" is a quote
+    return { kind: 'string', end: i + rest.length };
   }
   const quote = lang.quotes.find((q) => text.startsWith(q, i));
   if (quote) return { kind: 'string', end: stringEnd(text, i, quote) };
@@ -989,14 +997,30 @@ function pythonFunctions(bare) {
 const unit = (name, start, end, text, style) => ({ name, start, end, lines: codeLines(text), branches: branches(text, style) });
 
 const NOT_FUNCTIONS = new Set(
-  'if await for foreach while switch catch with do else elseif try finally return new match select when using lock synchronized loop unsafe guard fixed describe it test super this'.split(
-    ' ',
-  ),
+  'if for foreach while switch catch with do else elseif try finally return new using lock synchronized fixed super this await'.split(' '),
 );
 
 const AFTER_ARGUMENTS = { Go: 'map', PHP: 'use' }; // `func(a int) map[string]int {`, `function ($a) use ($b) {`
 /** The keyword, then what may stand before the name (`*`, or Go's receiver), then the name if there is one. */
-const functionWord = (lang) => new RegExp(`\\b(?:${lang.keyword})\\b\\s*\\*?\\s*(?:\\([^)]*\\)\\s*)?([\\w$]+(?=\\s*[(<[]))?`, 'g');
+const functionWord = (lang) => new RegExp(`(?<![.\\w])(${lang.keyword})\\b\\s*\\*?\\s*(?:\\([^)]*\\)\\s*)?([\\w$]+(?=\\s*[(<[]))?`, 'g');
+
+/** Lines that can still belong to a header after its arguments: a return type, a constraint, `throws`. */
+const HEADER_GOES_ON = /^(where|throws|rethrows|async|->|:|=|_|\[|[)>,|&])/;
+const LINE_GOES_ON = /(,|->|:|=|\(|<|\bwhere|&|\|)$/;
+
+/** Whether the text from a function keyword on is one header. Without semicolons, a function without a body may come before something else. */
+function isOneHeader(text) {
+  const open = text.indexOf('(');
+  let depth = 0;
+  let end = 0;
+  for (let i = Math.max(open, 0); i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) end = i + 1;
+    if (end && !/^\s*([\w$]+\s*)?[(<]/.test(text.slice(end, end + 80))) break; // Go's receiver comes before the name and the arguments
+  }
+  const lines = text.slice(end).split('\n');
+  return lines.every((line, i) => i === 0 || !line.trim() || HEADER_GOES_ON.test(line.trim()) || LINE_GOES_ON.test(lines[i - 1].trim()));
+}
 
 /** The last function keyword of a header, passing over functions that were arguments and are over: `on(function () { … })`. */
 function lastFunction(header, lang) {
@@ -1006,7 +1030,7 @@ function lastFunction(header, lang) {
     if (header[i] === ')') closed++;
     else if (header[i] === '(') closed = Math.max(0, closed - 1);
     if (i !== words.at(-1).index) continue;
-    if (!closed) return words.at(-1);
+    if (!closed) return isOneHeader(header.slice(i)) ? words.at(-1) : null;
     words.pop();
   }
   return null;
@@ -1014,34 +1038,48 @@ function lastFunction(header, lang) {
 
 const HOLDS_FUNCTIONS = /\b(class|interface|enum|struct|record|namespace|trait|union)\b/;
 
+function nameOf([, word, name], lang) {
+  if (name && name !== AFTER_ARGUMENTS[lang.name]) return name;
+  return /init$/.test(word) ? word : '(anonymous)'; // Swift's init and deinit are their own names
+}
+
 /** The function name in the text before a `{`, or null when that brace opens something else. */
 function functionName(header, lang) {
   const h = header
     .replace(/[^\S\n]+/g, ' ')
     .replace(/ ?\n[ \n]*/g, '\n')
     .trim();
-  if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h.slice(-500))?.[1] ?? '(arrow)';
+  if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=(?!>)\s*(?:async\s*)?[^=]*=>$/.exec(h.slice(-500))?.[1] ?? '(arrow)';
   const named = lang.keyword && lastFunction(h, lang);
-  if (named) return !named[1] || named[1] === AFTER_ARGUMENTS[lang.name] ? '(anonymous)' : named[1];
+  if (named) return nameOf(named, lang);
+  const getter = lang.name === 'Dart' && /\bget\s+(\w+)(\s+(async|sync)\*?)?$/.exec(h);
+  if (getter) return getter[1];
   return lang.keyword && !lang.methods ? null : methodName(h, lang);
 }
+
+const AFTER_NAME = new Set(['noexcept', 'throw', 'requires', 'decltype', 'alignas', '__attribute__', '__declspec']); // C++: more brackets after the arguments
 
 /** The name in `type name(args) modifiers`, read backwards from the last bracket. Each step only moves left, so it can't stall. */
 function methodName(signature, lang) {
   const header = signature.replace(/\)\s*where\s+\w+\s*:[^{]*$/, ')'); // C#: `where T : class`
   const tail = header.slice(header.lastIndexOf(')') + 1).replace('->', ' ');
-  if (HOLDS_FUNCTIONS.test(tail)) return null; // `@Annotation(x) class A` is a class
+  if (HOLDS_FUNCTIONS.test(tail) || /^\s*\]/.test(tail)) return null; // `@Note(x) class A` is a class, `[Note(x)] int B` a property
   if (!/^[\w\s<>[\]|.,:?&*]*$/.test(tail) || /[:,]\s*$|\n\s*\w+\??\s*:/.test(tail)) return null;
   for (let close = header.lastIndexOf(')'); close >= 0; ) {
     const open = openingBracket(header, close);
     if (open < 0) return null;
-    const name = /([\w$~]+)\s*(?:<[^<>]*>)?\s*$/.exec(header.slice(Math.max(0, open - 120), open));
-    if (!name || NOT_FUNCTIONS.has(name[1])) return null;
+    const name = /(operator\s*[^\w\s(]{1,3}|[\w$~]+)\s*(?:<[^<>]*>)?\s*$/.exec(header.slice(Math.max(0, open - 120), open));
+    if (!name) return null;
     const before = header.slice(0, open - name[0].length).trimEnd();
-    if (/\b(class|record|new)$/.test(before)) return null; // `record Point(int x)`, `new Runnable()`
-    const isField = /,$|(^|[^:]):$/.test(before) && !(lang.arrows && before.endsWith(','));
-    if (!isField) return /[=.(]$/.test(before) ? null : name[1];
-    close = before.lastIndexOf(')'); // C++: `A::A(int x) : b(x)` sets up a field; the name is further left
+    // C++ and C#: `A(int x) : b(x)` sets up a field or a parent; the name is further left, as it is before `noexcept(…)`
+    const isAside = AFTER_NAME.has(name[1]) || (/,$|(^|[^:]):$/.test(before) && !(lang.arrows && before.endsWith(',')));
+    if (isAside) {
+      close = before.lastIndexOf(')');
+      continue;
+    }
+    if (NOT_FUNCTIONS.has(name[1]) || /\b(class|record|new)$/.test(before)) return null; // `record Point(int x)`, `new Runnable()`
+    const isPartOfName = (lang.name === 'C#' && /\w\s+[\w.<>]+\.$/.test(before)) || (lang.name === 'Dart' && /\w\.$/.test(before)); // `void IThing.Go()`, `Thing.from()`
+    return /[=.(]$/.test(before) && !isPartOfName ? null : name[1];
   }
   return null;
 }
@@ -1064,6 +1102,7 @@ class Header {
   #text = '';
   #copied; // the code up to here is in #text
   #brackets = []; // where each unclosed ( opened
+  #squares = 0; // unclosed [
   #angles = 0; // unclosed < of a type
   #last = ''; // the last two characters that aren't spaces
   #argument;
@@ -1079,9 +1118,16 @@ class Header {
     return this.#brackets.length > 0;
   }
 
+  /** Whether a `;` here ends the statement. In `for (;;)` and in Rust's `[u8; 4]` it doesn't. */
+  get canEnd() {
+    return !this.inBrackets && !this.#squares;
+  }
+
   read(ch, i) {
     if (ch === '(') this.#brackets.push({ text: this.#text.length + i + 1 - this.#copied, at: i + 1 });
     else if (ch === ')') this.#brackets.pop();
+    else if (ch === '[') this.#squares++;
+    else if (ch === ']') this.#squares = Math.max(0, this.#squares - 1);
     else if (ch === '<' && !this.inBrackets && /\w/.test(this.#bare[i - 1] ?? ''))
       this.#angles++; // `Promise<`, not `a < b`
     else if (ch === '>' && !this.inBrackets && !this.#last.endsWith('=')) this.#angles = Math.max(0, this.#angles - 1);
@@ -1139,7 +1185,7 @@ function braceFunctions(bare, lang) {
         header = before;
         header.skip(open, i, !owned);
       } else header = new Header(bare, i + 1);
-    } else if (ch === ';' && !header.inBrackets) header = new Header(bare, i + 1);
+    } else if (ch === ';' && header.canEnd) header = new Header(bare, i + 1);
     else if (ch > ' ') header.read(ch, i);
   }
   return found.sort((a, b) => a.start - b.start);
@@ -1154,14 +1200,17 @@ function headerStart(bare, name, start, open) {
   return from + bare.slice(from).search(/\S/);
 }
 
-/** Ruby: a method runs from `def` to the `end` at the same indent. */
+const RUBY_DEF = /^(\s*)(?:\w+\s+)*?def\s+((?:\w+\.)?(?:\w+[?!=]?|\[\]=?|<=>|[<>=]=|===|=~|![=~]?|<<|>>|[-+~]@?|\*\*|[*/%&|^<>`]))(?=[\s(;]|$)(.*)$/;
+
+/** Ruby: a method runs from `def` to the `end` at the same indent, or it is all on one line. */
 function rubyFunctions(bare) {
   const lines = bare.split('\n');
   return lines.flatMap((line, i) => {
-    const def = /^(\s*)def\s+([\w.?!=]+)/.exec(line);
-    if (!def) return [];
-    const length = lines.slice(i).findIndex((l) => l.startsWith(`${def[1]}end`));
-    return length < 1 ? [] : [unit(def[2], i + 1, i + length + 1, lines.slice(i, i + length + 1).join('\n'), 'braces')];
+    const [, indent, name, rest] = RUBY_DEF.exec(line) ?? [];
+    if (!name) return [];
+    const onOneLine = /\bend\s*$/.test(rest) || /^\s*(\([^)]*\))?\s*=\s/.test(rest); // `def a; 1 end`, `def a = 1`
+    const length = onOneLine ? 0 : lines.slice(i).findIndex((l) => l.startsWith(`${indent}end`));
+    return length < 0 ? [] : [unit(name, i + 1, i + length + 1, lines.slice(i, i + length + 1).join('\n'), 'braces')];
   });
 }
 
@@ -1532,7 +1581,10 @@ function upkeep(history, now) {
   return {
     alive: verdict(age > 2 * YEAR ? 'fail' : age > YEAR ? 'part' : 'pass', last),
     ...(recent.length >= 5 && {
-      shared: verdict(share > 95 ? 'fail' : share > 80 ? 'part' : 'pass', people === 1 ? `One person made the latest ${count(recent.length, 'change')}` : spread),
+      shared: verdict(
+        share > 95 ? 'fail' : share > 80 ? 'part' : 'pass',
+        people === 1 ? `One person made the latest ${count(recent.length, 'change')}` : spread,
+      ),
     }),
   };
 }

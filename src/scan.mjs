@@ -281,7 +281,10 @@ function upkeep(history, now) {
   return {
     alive: verdict(age > 2 * YEAR ? 'fail' : age > YEAR ? 'part' : 'pass', last),
     ...(recent.length >= 5 && {
-      shared: verdict(share > 95 ? 'fail' : share > 80 ? 'part' : 'pass', people === 1 ? `One person made the latest ${count(recent.length, 'change')}` : spread),
+      shared: verdict(
+        share > 95 ? 'fail' : share > 80 ? 'part' : 'pass',
+        people === 1 ? `One person made the latest ${count(recent.length, 'change')}` : spread,
+      ),
     }),
   };
 }
