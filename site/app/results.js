@@ -44,12 +44,7 @@ export function fixesView(work, g, act) {
         button(nameOf(checks.get(id)), () => act.goTo(id), { look: 'link' }),
         h('p', {}, ...gist(results.get(id))),
       ),
-      h(
-        'span',
-        { class: `then is-${then.letter.toLowerCase()}`, title: `By then the grade is ${then.letter}, ${then.score} out of 100` },
-        h('b', {}, then.letter),
-        String(then.score),
-      ),
+      h('span', { class: 'then', title: `By then the grade is ${then.letter}, ${then.score} out of 100` }, letterTile(then.letter), String(then.score)),
     );
   });
   const list = h('ol', {}, items.slice(0, FIRST));

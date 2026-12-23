@@ -96,11 +96,13 @@ test('a GitHub repo is scanned, answered by hand and graded, all in the page', a
 test("an agent's answers are pasted in, shown with the code, and kept by the link", async () => {
   const { page, problems } = await open();
   await scanSample(page);
+  await page.waitForFunction(() => location.hash.length > 100);
+  const before = await page.evaluate(() => location.hash);
   await paste(page, ANSWERS);
   await (await unfold(page, 'main-paths')).locator('.found pre').waitFor();
   assert.equal(await page.locator('#check-errors-surface img').count(), 0, 'text from answers is never HTML');
   assert.match(await page.locator('#check-errors-surface').innerText(), /<img src=x onerror=alert\(1\)>/);
-  await page.waitForFunction(() => location.hash.length > 100);
+  await page.waitForFunction((hash) => location.hash !== hash, before); // the answers are in the address
   await page.reload();
   await page.getByRole('heading', { name: 'someone/ledger' }).waitFor();
   assert.match(await page.locator('#check-main-paths').innerText(), /The last day of a month is left out/);
@@ -154,7 +156,7 @@ test('one set of answers can settle several questions', async () => {
   await page.getByRole('button', { name: 'Is it basically sound? Yes, 100 out of 100' }).click();
   const grade = page.getByRole('region', { name: 'Grade' });
   await grade.getByText('Yes.').waitFor();
-  assert.equal(await grade.locator('.step.is-a.here').count(), 1, 'the A has opened up');
+  assert.equal(await grade.locator('.rung.is-a.here').count(), 1, 'the track says A');
   await page.getByText('Every check passed.').waitFor();
   assert.equal(await page.locator('.check').count(), 9);
   await page.getByRole('combobox').selectOption('overall');
@@ -492,7 +494,7 @@ test('a grade comes with its reasons, the fixes in order, and a list for the age
   await paste(page, await FULL(page));
   const grade = page.getByRole('region', { name: 'Grade' });
   await grade.getByText(/\d+ out of 100/).waitFor();
-  assert.equal(await grade.locator('.step.here').count(), 1);
+  assert.equal(await grade.locator('.rung.here').count(), 1);
   await grade
     .getByRole('button', { name: /^After \d fix/ })
     .first()

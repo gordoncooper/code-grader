@@ -1,7 +1,7 @@
 // One rubric: read it, change it, and grade with it or pass it on as a link, a prompt or a file.
 import { button, copy, copyBox, h, openDialog } from './dom.js';
 import { icon } from './icons.js';
-import { stairs } from './scale.js';
+import { meanings } from './scale.js';
 import { agentPrompt } from './start.js';
 import { AREA_ASKS, KIND, asButtons, count } from './words.js';
 
@@ -252,6 +252,6 @@ function shareView(custom, use) {
         ? 'A pass earns all the points of a check. Anything else earns none.'
         : 'A pass earns all the points of a check, and "partly" earns half. The grade is the share you earn:',
     ),
-    stairs(custom),
+    meanings(custom),
   );
 }

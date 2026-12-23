@@ -2,8 +2,8 @@
 import { button, copyBox, h } from './dom.js';
 import { icon } from './icons.js';
 import { repoIn } from './load.js';
-import { stairs } from './scale.js';
-import { RUBRIC, count } from './words.js';
+import { letterTile, scaleView, wordsOf } from './scale.js';
+import { RUBRIC, count, nameOf } from './words.js';
 
 const { RUBRICS, SITE, checksFor, pageOf, questionOf, rubricCode, rubricName } = codeGrader;
 const ALL_KINDS = ['service', 'web', 'library', 'cli', 'ml'];
@@ -67,7 +67,37 @@ function nextSteps() {
 
 const isChange = (custom) => rubricName(custom) === 'change';
 
-const hero = (scale) =>
+/** What a result looks like, for the question that is chosen. */
+function sampleView(custom) {
+  const [, ...fixes] = checksFor({ custom })
+    .filter((c) => c.by !== 'scan' && !c.blocker)
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 3)
+    .map(nameOf);
+  const then = [
+    { letter: 'B', score: 87 },
+    { letter: 'A', score: 91 },
+  ];
+  const scale = scaleView();
+  scale.show({ letter: 'B', word: wordsOf(custom).B, score: 84, answered: 100, blockers: [], parts: [], fixFirst: then.map((t) => ({ then: t })) });
+  return h(
+    'div',
+    { class: 'sample', role: 'img', 'aria-label': 'An example of a result: a letter, a score, and what to fix first' },
+    h(
+      'div',
+      { inert: true },
+      h('header', {}, h('b', {}, questionOf(custom)), h('small', {}, 'Example')),
+      scale.el,
+      h(
+        'ol',
+        {},
+        fixes.map((name, i) => h('li', {}, h('span', {}, `Fix "${name}"`), letterTile(then[i].letter), String(then[i].score))),
+      ),
+    ),
+  );
+}
+
+const hero = (sample) =>
   h(
     'section',
     { class: 'hero' },
@@ -77,7 +107,7 @@ const hero = (scale) =>
       h('h1', {}, 'What grade would your code get?'),
       h('p', {}, 'Ask a question about any codebase. You get a grade, the reasons for it, and what to fix first. Nothing to install, and nothing is uploaded.'),
     ),
-    scale,
+    sample,
   );
 
 /** The three places code can be: { tabs, places, show }. `show` words them for a rubric. */
@@ -139,10 +169,10 @@ export function startView(chosen, load) {
 
   const where = placesView(input, go, read, tell);
   const about = h('p', { class: 'about' });
-  const scale = h('div', { class: 'scale-of' });
+  const sample = h('div', { class: 'beside' });
   const show = () => {
     about.replaceChildren(...aboutQuestion(chosen.custom));
-    scale.replaceChildren(stairs(chosen.custom));
+    sample.replaceChildren(sampleView(chosen.custom));
     where.show(chosen.custom);
   };
   const pick = (custom) => {
@@ -154,7 +184,7 @@ export function startView(chosen, load) {
   return h(
     'div',
     { class: 'front' },
-    hero(scale),
+    hero(sample),
     h(
       'form',
       { class: 'wide panel start', onsubmit },
