@@ -3789,7 +3789,8 @@ const through = async (stream, bytes) => new Uint8Array(await new Response(new B
 /** The part of the address from the # on. */
 async function linkTo(sheet) {
   const text = JSON.stringify(sheetState(sheet));
-  const bytes = await through(new CompressionStream('deflate-raw'), new TextEncoder().encode(text));
+  const wrapped = await through(new CompressionStream('deflate'), new TextEncoder().encode(text));
+  const bytes = wrapped.slice(2, -4); // without its header and checksum it's "deflate-raw", which Node 18 can't make
   const binary = Array.from(bytes, (b) => String.fromCharCode(b)).join('');
   return `#g=${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
 }

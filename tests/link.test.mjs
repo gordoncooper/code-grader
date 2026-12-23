@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { linkTo, sheetPage, sheetState, through } from '../src/link.mjs';
+import { inflateRawSync } from 'node:zlib';
+import { linkTo, sheetPage, sheetState } from '../src/link.mjs';
 import { scan } from '../src/scan.mjs';
 
 const files = [{ path: 'src/a.py', text: 'eval(x)\ntry:\n    go()\nexcept Exception:\n    pass\n' }];
@@ -13,8 +14,8 @@ test('a link holds the whole sheet, without the leads that have done their work'
   assert.deepEqual([Object.keys(sheetState(sheet([])).scanned.leads).length, sheetState(sheet([])).scanned.isCut], [2, false]);
   const link = await linkTo(sheet([answer]));
   assert.match(link, /^#g=[\w-]+$/);
-  const text = await through(new DecompressionStream('deflate-raw'), Buffer.from(link.slice(3), 'base64url'));
-  assert.deepEqual(JSON.parse(new TextDecoder().decode(text)), JSON.parse(JSON.stringify(sheetState(sheet([answer])))));
+  const text = inflateRawSync(Buffer.from(link.slice(3), 'base64url'));
+  assert.deepEqual(JSON.parse(text), JSON.parse(JSON.stringify(sheetState(sheet([answer])))));
 });
 
 test('nothing in the page is taken for HTML', async () => {
