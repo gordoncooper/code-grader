@@ -29,7 +29,10 @@ const RULES = `**Answers**
 
 // A review with no checklist finds more bugs than one that only answers questions, so the looking comes first.
 const HUNT = `Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Settle each doubt with a short script. Write down everything you confirm, small things too.`;
-const hunts = (checks) => checks.some((c) => c.id === 'edge-cases');
+const HUNT_SHAPE = `Look at how it's built the same way. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format, another place to store things or one more field, and list every spot they touch. Which steps are written out more than once?`;
+const asks = (checks, id) => checks.some((c) => c.id === id);
+/** What to look for before answering, for rubrics that ask about bugs or about structure. */
+const huntFor = (checks) => [asks(checks, 'edge-cases') && HUNT, asks(checks, 'boundaries') && HUNT_SHAPE].filter(Boolean);
 
 const EXAMPLES = [
   'errors-surface fail src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller',
@@ -129,6 +132,7 @@ export function brief(
   );
   const kind = scanned.kinds.join(', ') || 'none';
   const { size } = scanned;
+  const hunt = huntFor(open);
   return `# ${questionOf(custom)} (Code Grader ${VERSION})
 
 Grade this project's code, to answer that question with a letter from A to F.${custom.strict ? ' This one is strict: `part` earns nothing, and every blocker needs an answer.' : ''}
@@ -140,10 +144,10 @@ ${change ? 'Read the diff first, then only what you need around it.' : readingLi
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
 
 ## 2. Run
-Run the tests once${scanned.commands.length ? ` (commands found: ${scanned.commands.map((c) => `\`${c}\``).join(', ')})` : ''}, and the README's first steps. Work in a copy, and run the project's code without your own tokens or keys in its environment.${hunts(open) ? `\n\n${HUNT}` : ' When a check hangs on a doubt, settle it with a five-line script.'}
+Run the tests once${scanned.commands.length ? ` (commands found: ${scanned.commands.map((c) => `\`${c}\``).join(', ')})` : ''}, and the README's first steps. Work in a copy, and run the project's code without your own tokens or keys in its environment.${hunt.length ? `\n\n${hunt.join('\n\n')}` : ' When a check hangs on a doubt, settle it with a five-line script.'}
 
 ## 3. Answer
-${hunts(open) ? 'First put each problem on your list under the check it fits, then answer the checks that are left. ' : ''}One line per problem: \`id answer file:line | what's wrong | how to fix it\`. One line for a check with none: \`id pass file | what you did and saw\`. Save it as a text file, outside the project if you can:
+${hunt.length ? 'First put each problem on your list under the check it fits, then answer the checks that are left. ' : ''}One line per problem: \`id answer file:line | what's wrong | how to fix it\`. One line for a check with none: \`id pass file | what you did and saw\`. Save it as a text file, outside the project if you can:
 ${sampleSheet(open, { repo, rubric: sheetRubric, kind })}
 ${RULES}
 
@@ -276,7 +280,9 @@ Another question? ${otherRubrics(name)}
 
 1. **Pick the kind:** ${Object.keys(KINDS).join(', ')}. A project can be several, or none.
 2. **Read.** ${rubric.onlyChange ? 'Read the change first, then the code around it. Leave out problems that were there before.' : read}
-3. **Run** the tests${picks.has('quickstart') ? " and the README's first steps" : ''}, if you can.${hunts(checks) ? ` ${HUNT}` : ''}
+3. **Run** the tests${picks.has('quickstart') ? " and the README's first steps" : ''}, if you can.${huntFor(checks)
+    .map((h) => ` ${h}`)
+    .join('')}
 4. **Answer** every check. One line per problem: \`id answer file:line | what's wrong | how to fix it\`. One line for a check with none: \`id pass file | what you did and saw\`.
 
 ${sampleSheet(checks, { rubric: name })}

@@ -1,5 +1,5 @@
 {
-  "about": "What maintainers cleaned up later: three small projects just before a clean-up, and after it. The commits say what they found hard to work on. This list was written before any grader saw the projects, and nothing was tuned on them.",
+  "about": "What maintainers cleaned up later: small projects just before a clean-up, and after it. The commits say what they found hard to work on. Each list was written before any grader saw the project.",
   "repos": {
     "hyperfine": {
       "url": "https://github.com/sharkdp/hyperfine",
@@ -120,6 +120,71 @@
           "checks": ["readable", "honest-types", "small-surface", "no-dead-weight", "boundaries"],
           "says": "processFilters|sanitise|splitCompound|normalise|(name|value) .{0,40}(unused|unchanged|both|never)",
           "what": "Each parsing step took and returned both name and value, though it used one."
+        }
+      ]
+    },
+    "archiver": {
+      "url": "https://github.com/mholt/archiver",
+      "before": "306182f",
+      "after": "15b6746",
+      "kinds": ["library", "cli"],
+      "defects": [
+        {
+          "id": "formats-listed-in-the-command",
+          "fixed": "15b6746",
+          "checks": ["easy-to-change", "boundaries", "one-home", "consistent"],
+          "says": "fileFormats|(new|another|adding|each) .{0,20}format|format .{0,60}(command|main\\.go|cmd)",
+          "what": "The command had its own list of formats and file endings, so a new format meant changes in both. The library now has the list."
+        },
+        {
+          "id": "shared-code-in-one-formats-file",
+          "fixed": "15b6746",
+          "checks": ["boundaries", "readable", "consistent", "easy-to-change"],
+          "says": "(zip|targz|tarbz2|rar)\\.go.{0,160}(helper|shared|writeNewFile|mkdir|tarball|untar|belong|lives|used by)|(helper|shared|writeNewFile|mkdir|tarball|untar).{0,160}(zip|targz)\\.go",
+          "what": "Code that all formats use sat in the files for zip and tar.gz. It moved to files of its own."
+        }
+      ]
+    },
+    "CliFx": {
+      "url": "https://github.com/Tyrrrz/CliFx",
+      "before": "58df63a",
+      "after": "7d3d79b",
+      "kinds": ["library"],
+      "defects": [
+        {
+          "id": "one-class-of-all-messages",
+          "fixed": "7d3d79b",
+          "checks": ["boundaries", "readable", "easy-to-change", "small-units"],
+          "says": "CliFxException",
+          "what": "One exception class held all 37 error messages of the project. They moved to where the errors happen."
+        },
+        {
+          "id": "schemas-that-convert-and-bind",
+          "fixed": "7d3d79b",
+          "checks": ["boundaries", "readable", "easy-to-change"],
+          "says": "(Argument|Option|Command|Parameter)Schema.{0,200}(bind|convert|valid)|(bind|convert).{0,200}Schema",
+          "what": "The classes that describe a command also converted, checked and assigned its values. That became a binder."
+        },
+        {
+          "id": "application-does-it-all",
+          "fixed": "7d3d79b",
+          "checks": ["boundaries", "readable", "easy-to-change", "small-units"],
+          "says": "CliApplication",
+          "what": "CliApplication ran commands and also drew the input and the errors. Drawing moved to formatters."
+        },
+        {
+          "id": "checks-written-out-per-rule",
+          "fixed": "7d3d79b",
+          "checks": ["small-units", "one-home", "readable", "boundaries", "easy-to-change"],
+          "says": "RootSchema|ValidateOptions|ValidateParameters",
+          "what": "RootSchema checked every rule in long, repetitive functions."
+        },
+        {
+          "id": "help-writer-in-the-domain",
+          "fixed": "7d3d79b",
+          "checks": ["boundaries", "readable", "big-picture", "small-units"],
+          "says": "HelpTextWriter",
+          "what": "The code that prints help stood among the classes that describe commands."
         }
       ]
     }

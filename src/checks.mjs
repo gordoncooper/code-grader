@@ -366,7 +366,8 @@ const clear = [
   {
     id: 'boundaries',
     ask: 'Does each module have one job, with dependencies pointing one way?',
-    fail: 'Core rules are tangled with I/O, UI or database code, modules import each other in a circle, or one large file does several jobs.',
+    fail: 'Core rules are tangled with I/O, UI or database code, modules import each other in a circle, or one file or class does several jobs.',
+    look: 'Write down the job of each main file and class in one sentence. An "and" between things that change for different reasons means two jobs. That nothing goes in circles is only half of it.',
   },
   {
     id: 'big-picture',
@@ -405,7 +406,8 @@ const clear = [
     id: 'one-home',
     by: 'scan',
     ask: 'Does each piece of logic live in one place?',
-    fail: 'More than 10% of source lines are copies of other lines. (Part: more than 4%.)',
+    fail: 'The same rule or the same steps are written out in several places, or more than 10% of source lines are copies. (Part: one such place, or more than 4%.)',
+    look: 'The scanner only finds copied blocks. Look for the same thing under other names: the same handling around every call, the same list of cases in several functions.',
   },
   {
     id: 'no-dead-weight',

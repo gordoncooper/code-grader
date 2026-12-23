@@ -205,7 +205,7 @@ function stampView(g) {
 }
 
 /** The two halves of the grade, when the question has two. The lower one is the grade. */
-const partsView = ({ parts }) =>
+const partsView = ({ parts, letter, score }) =>
   parts.length > 1
     ? h(
         'div',
@@ -213,9 +213,11 @@ const partsView = ({ parts }) =>
         h(
           'dl',
           {},
-          parts.map((p) => h('div', {}, h('dt', {}, p.asks), h('dd', {}, partSays(p)))),
+          parts.map((p) =>
+            h('div', { class: letter && p.letter === letter && p.score === score ? 'lower' : '' }, h('dt', {}, p.asks), h('dd', {}, partSays(p))),
+          ),
         ),
-        h('p', {}, 'The grade is the lower of the two.'),
+        h('p', {}, 'The lower one is the grade.'),
       )
     : null;
 

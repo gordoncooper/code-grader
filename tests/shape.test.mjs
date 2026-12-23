@@ -142,6 +142,8 @@ test('a project made of examples is graded for what it is', () => {
   const { size } = project({ [pet('main')]: 'class Pet {\n}\n', [pet('test')]: 'class PetTest {\n}\n' });
   assert.deepEqual([size.files, size.lines, size.testLines], [1, 2, 2], 'samples is part of the package name');
   assert.equal(project({ 'examples/a.py': 'x = 1\n' }).size.files, 1);
+  const bench = project({ 'src/benchmark.rs': 'fn a() {\n}\n', 'src/benchmark/run.rs': 'fn b() {\n}\n', 'benchmarks/big.rs': 'fn c() {\n}\n' });
+  assert.equal(bench.size.files, 2, 'a benchmarking tool has a benchmark folder in src');
   const net = project({
     'src/Shop/Cart.cs': 'class Cart {\n}\n',
     'src/Shop.Tests/CartChecks.cs': 'class CartChecks {\n}\n',

@@ -18,7 +18,7 @@ const PROBLEMS = {
 };
 const answersFor = (settings, changes = {}) =>
   checksFor(settings)
-    .filter((c) => c.by !== 'scan')
+    .filter((c) => c.by !== 'scan' || c.id === 'one-home') // the scanner leaves that one open when it finds no copies
     .map((c) => ({ ...PROBLEMS, ...changes })[c.id] ?? `${c.id} pass test_app.py | Read it and ran the tests; all pass`)
     .join('\n');
 

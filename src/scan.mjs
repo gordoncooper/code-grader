@@ -12,8 +12,9 @@ const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g|gen|freezed|designer)\.\w+
 const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|go\.sum)$/;
 const TEST_PATH =
   /(^|\/)(tests?|test-d|__tests__|specs?|e2e|testdata|fixtures?|testing|features\/(steps|support|step_definitions))\/|(^|\/)[\w.-]*Tests?\/|(_test|_spec|\.test|\.spec|\.cy|-test)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
-const ASIDE =
-  /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|profiling|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|Bench(mark)?s?\.\w+$/i;
+const ASIDE_FOLDER = /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|profiling|demos?)\//i;
+const ASIDE_FILE =
+  /(^|\/)migrations\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|\wBench(marks?)?\.(php|java|kt|cs|scala|swift)$/;
 
 /** Whether a file is the project's own: not installed, built or generated. */
 export const isOwn = (path) => !IGNORED.test(path) && !GENERATED.test(path);
@@ -23,7 +24,8 @@ export const worthReading = (path) => isOwn(path) && !LOCKFILE.test(path);
 /** The path without Java's package folders: `org/springframework/samples/petclinic` holds no samples. */
 const placeOf = (path) => path.replace(/((^|\/)src\/\w+\/(java|kotlin|scala|groovy)\/).*\//, '$1');
 const isTest = (path) => TEST_PATH.test(placeOf(path));
-const isAside = (path) => ASIDE.test(placeOf(path));
+/** Beside the product: examples, documents, set-up. Inside src/ a folder called benchmark is the product. */
+const isAside = (path) => ASIDE_FILE.test(path) || ASIDE_FOLDER.test(placeOf(path).replace(/((^|\/)(src|lib|app)\/).*$/, '$1'));
 
 export const isSource = (path) => worthReading(path) && !isTest(path) && !isAside(path);
 
@@ -110,14 +112,18 @@ function unitSizes(source) {
   );
 }
 
+/** Copied blocks are a problem when there are many. When there are few, a grader still has to look for copies in other words. */
 function duplication(source) {
   const c = copies(source);
   const share = pct(c.lines, c.total);
+  if (share <= 4) return null;
   const top = c.pairs.slice(0, 2);
-  const note = c.lines
-    ? `${share}% of source lines are copies; the largest: ${top.map((p) => `${p.a} and ${p.b} (${count(p.lines, 'line')})`).join('; ')}`
-    : 'No copied blocks of 8 lines or more';
-  return verdict(share > 10 ? 'fail' : share > 4 ? 'part' : 'pass', note, share > 4 ? top.flatMap((p) => [p.a, p.b]) : []);
+  const largest = top.map((p) => `${p.a} and ${p.b} (${count(p.lines, 'line')})`).join('; ');
+  return verdict(
+    share > 10 ? 'fail' : 'part',
+    `${share}% of source lines are copies; the largest: ${largest}`,
+    top.flatMap((p) => [p.a, p.b]),
+  );
 }
 
 const CI_FILE =
@@ -671,7 +677,7 @@ export function scan(all, { kinds, ignore = [], changed = null, commits = [], is
   const found = kinds ?? guessKinds(files, code);
   const languages = {};
   for (const f of source) languages[f.lang.name] = (languages[f.lang.name] ?? 0) + f.lines;
-  const facts = {
+  const settled = {
     'has-tests': testAmount(code),
     'small-units': unitSizes(source),
     'one-home': duplication(source),
@@ -682,6 +688,7 @@ export function scan(all, { kinds, ignore = [], changed = null, commits = [], is
     'report-holes': holesReportable(files),
     ...upkeep(isCut ? commits.slice(0, 1) : commits, now),
   };
+  const facts = Object.fromEntries(Object.entries(settled).filter(([, fact]) => fact)); // null: a grader has to look
   const worth = files.filter((f) => worthReading(f.path));
   const others = [
     ...shapeLeads(worth, code, commits),

@@ -35,7 +35,7 @@ test('every rubric asks one question, picks real checks, and stays small enough 
       assert.ok(asked >= 9 && asked <= 30, `${name} asks ${asked} questions of a ${kind}`);
     }
     const words = handbook(name).split(/\s+/).length;
-    assert.ok(words < 2800, `${name} takes ${words} words`);
+    assert.ok(words < 2900, `${name} takes ${words} words`);
   }
   assert.deepEqual(
     ids(CHECKS).filter((id) => !used.has(id)),

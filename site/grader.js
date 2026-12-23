@@ -372,7 +372,8 @@ const clear = [
   {
     id: 'boundaries',
     ask: 'Does each module have one job, with dependencies pointing one way?',
-    fail: 'Core rules are tangled with I/O, UI or database code, modules import each other in a circle, or one large file does several jobs.',
+    fail: 'Core rules are tangled with I/O, UI or database code, modules import each other in a circle, or one file or class does several jobs.',
+    look: 'Write down the job of each main file and class in one sentence. An "and" between things that change for different reasons means two jobs. That nothing goes in circles is only half of it.',
   },
   {
     id: 'big-picture',
@@ -411,7 +412,8 @@ const clear = [
     id: 'one-home',
     by: 'scan',
     ask: 'Does each piece of logic live in one place?',
-    fail: 'More than 10% of source lines are copies of other lines. (Part: more than 4%.)',
+    fail: 'The same rule or the same steps are written out in several places, or more than 10% of source lines are copies. (Part: one such place, or more than 4%.)',
+    look: 'The scanner only finds copied blocks. Look for the same thing under other names: the same handling around every call, the same list of cases in several functions.',
   },
   {
     id: 'no-dead-weight',
@@ -598,7 +600,7 @@ const RUBRICS = {
       secrets 5!  injection 5!  access 5!  sign-in 2  safe-defaults 2  limits 2  deps-safe 2
       errors-surface 5  bad-input 2  outside-calls 2  recovers 2  api-errors 2  ui-states 2  good-guest 1  exit-codes 2  data-checked 2
       has-tests 5  tests-bite 5  tests-failures 2
-      readable 5  boundaries 5  easy-to-change 5  small-units 2  one-home 2  no-dead-weight 2  honest-types 1  small-surface 2  one-style 1
+      readable 5  boundaries 5  easy-to-change 5  small-units 2  one-home 2  no-dead-weight 2  small-surface 2  one-style 1
       quickstart 5  docs-true 2  keyboard 2  page-weight 1  help 1  pipes 1
       dev-setup 2  settings 1  ci 2  locked-deps 2  deployable 2  versioning 2  reproducible 2  license 1`,
   },
@@ -2058,8 +2060,9 @@ const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g|gen|freezed|designer)\.\w+
 const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|go\.sum)$/;
 const TEST_PATH =
   /(^|\/)(tests?|test-d|__tests__|specs?|e2e|testdata|fixtures?|testing|features\/(steps|support|step_definitions))\/|(^|\/)[\w.-]*Tests?\/|(_test|_spec|\.test|\.spec|\.cy|-test)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
-const ASIDE =
-  /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|profiling|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|Bench(mark)?s?\.\w+$/i;
+const ASIDE_FOLDER = /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|profiling|demos?)\//i;
+const ASIDE_FILE =
+  /(^|\/)migrations\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|\wBench(marks?)?\.(php|java|kt|cs|scala|swift)$/;
 
 /** Whether a file is the project's own: not installed, built or generated. */
 const isOwn = (path) => !IGNORED.test(path) && !GENERATED.test(path);
@@ -2069,7 +2072,8 @@ const worthReading = (path) => isOwn(path) && !LOCKFILE.test(path);
 /** The path without Java's package folders: `org/springframework/samples/petclinic` holds no samples. */
 const placeOf = (path) => path.replace(/((^|\/)src\/\w+\/(java|kotlin|scala|groovy)\/).*\//, '$1');
 const isTest = (path) => TEST_PATH.test(placeOf(path));
-const isAside = (path) => ASIDE.test(placeOf(path));
+/** Beside the product: examples, documents, set-up. Inside src/ a folder called benchmark is the product. */
+const isAside = (path) => ASIDE_FILE.test(path) || ASIDE_FOLDER.test(placeOf(path).replace(/((^|\/)(src|lib|app)\/).*$/, '$1'));
 
 const isSource = (path) => worthReading(path) && !isTest(path) && !isAside(path);
 
@@ -2156,14 +2160,18 @@ function unitSizes(source) {
   );
 }
 
+/** Copied blocks are a problem when there are many. When there are few, a grader still has to look for copies in other words. */
 function duplication(source) {
   const c = copies(source);
   const share = pct(c.lines, c.total);
+  if (share <= 4) return null;
   const top = c.pairs.slice(0, 2);
-  const note = c.lines
-    ? `${share}% of source lines are copies; the largest: ${top.map((p) => `${p.a} and ${p.b} (${count(p.lines, 'line')})`).join('; ')}`
-    : 'No copied blocks of 8 lines or more';
-  return verdict(share > 10 ? 'fail' : share > 4 ? 'part' : 'pass', note, share > 4 ? top.flatMap((p) => [p.a, p.b]) : []);
+  const largest = top.map((p) => `${p.a} and ${p.b} (${count(p.lines, 'line')})`).join('; ');
+  return verdict(
+    share > 10 ? 'fail' : 'part',
+    `${share}% of source lines are copies; the largest: ${largest}`,
+    top.flatMap((p) => [p.a, p.b]),
+  );
 }
 
 const CI_FILE =
@@ -2717,7 +2725,7 @@ function scan(all, { kinds, ignore = [], changed = null, commits = [], isCut = f
   const found = kinds ?? guessKinds(files, code);
   const languages = {};
   for (const f of source) languages[f.lang.name] = (languages[f.lang.name] ?? 0) + f.lines;
-  const facts = {
+  const settled = {
     'has-tests': testAmount(code),
     'small-units': unitSizes(source),
     'one-home': duplication(source),
@@ -2728,6 +2736,7 @@ function scan(all, { kinds, ignore = [], changed = null, commits = [], isCut = f
     'report-holes': holesReportable(files),
     ...upkeep(isCut ? commits.slice(0, 1) : commits, now),
   };
+  const facts = Object.fromEntries(Object.entries(settled).filter(([, fact]) => fact)); // null: a grader has to look
   const worth = files.filter((f) => worthReading(f.path));
   const others = [
     ...shapeLeads(worth, code, commits),
@@ -3003,7 +3012,10 @@ const RULES = `**Answers**
 
 // A review with no checklist finds more bugs than one that only answers questions, so the looking comes first.
 const HUNT = `Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Settle each doubt with a short script. Write down everything you confirm, small things too.`;
-const hunts = (checks) => checks.some((c) => c.id === 'edge-cases');
+const HUNT_SHAPE = `Look at how it's built the same way. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format, another place to store things or one more field, and list every spot they touch. Which steps are written out more than once?`;
+const asks = (checks, id) => checks.some((c) => c.id === id);
+/** What to look for before answering, for rubrics that ask about bugs or about structure. */
+const huntFor = (checks) => [asks(checks, 'edge-cases') && HUNT, asks(checks, 'boundaries') && HUNT_SHAPE].filter(Boolean);
 
 const EXAMPLES = [
   'errors-surface fail src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller',
@@ -3103,6 +3115,7 @@ function brief(
   );
   const kind = scanned.kinds.join(', ') || 'none';
   const { size } = scanned;
+  const hunt = huntFor(open);
   return `# ${questionOf(custom)} (Code Grader ${VERSION})
 
 Grade this project's code, to answer that question with a letter from A to F.${custom.strict ? ' This one is strict: `part` earns nothing, and every blocker needs an answer.' : ''}
@@ -3114,10 +3127,10 @@ ${change ? 'Read the diff first, then only what you need around it.' : readingLi
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
 
 ## 2. Run
-Run the tests once${scanned.commands.length ? ` (commands found: ${scanned.commands.map((c) => `\`${c}\``).join(', ')})` : ''}, and the README's first steps. Work in a copy, and run the project's code without your own tokens or keys in its environment.${hunts(open) ? `\n\n${HUNT}` : ' When a check hangs on a doubt, settle it with a five-line script.'}
+Run the tests once${scanned.commands.length ? ` (commands found: ${scanned.commands.map((c) => `\`${c}\``).join(', ')})` : ''}, and the README's first steps. Work in a copy, and run the project's code without your own tokens or keys in its environment.${hunt.length ? `\n\n${hunt.join('\n\n')}` : ' When a check hangs on a doubt, settle it with a five-line script.'}
 
 ## 3. Answer
-${hunts(open) ? 'First put each problem on your list under the check it fits, then answer the checks that are left. ' : ''}One line per problem: \`id answer file:line | what's wrong | how to fix it\`. One line for a check with none: \`id pass file | what you did and saw\`. Save it as a text file, outside the project if you can:
+${hunt.length ? 'First put each problem on your list under the check it fits, then answer the checks that are left. ' : ''}One line per problem: \`id answer file:line | what's wrong | how to fix it\`. One line for a check with none: \`id pass file | what you did and saw\`. Save it as a text file, outside the project if you can:
 ${sampleSheet(open, { repo, rubric: sheetRubric, kind })}
 ${RULES}
 
@@ -3250,7 +3263,9 @@ Another question? ${otherRubrics(name)}
 
 1. **Pick the kind:** ${Object.keys(KINDS).join(', ')}. A project can be several, or none.
 2. **Read.** ${rubric.onlyChange ? 'Read the change first, then the code around it. Leave out problems that were there before.' : read}
-3. **Run** the tests${picks.has('quickstart') ? " and the README's first steps" : ''}, if you can.${hunts(checks) ? ` ${HUNT}` : ''}
+3. **Run** the tests${picks.has('quickstart') ? " and the README's first steps" : ''}, if you can.${huntFor(checks)
+    .map((h) => ` ${h}`)
+    .join('')}
 4. **Answer** every check. One line per problem: \`id answer file:line | what's wrong | how to fix it\`. One line for a check with none: \`id pass file | what you did and saw\`.
 
 ${sampleSheet(checks, { rubric: name })}

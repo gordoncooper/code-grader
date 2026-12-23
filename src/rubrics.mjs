@@ -21,7 +21,7 @@ export const RUBRICS = {
       secrets 5!  injection 5!  access 5!  sign-in 2  safe-defaults 2  limits 2  deps-safe 2
       errors-surface 5  bad-input 2  outside-calls 2  recovers 2  api-errors 2  ui-states 2  good-guest 1  exit-codes 2  data-checked 2
       has-tests 5  tests-bite 5  tests-failures 2
-      readable 5  boundaries 5  easy-to-change 5  small-units 2  one-home 2  no-dead-weight 2  honest-types 1  small-surface 2  one-style 1
+      readable 5  boundaries 5  easy-to-change 5  small-units 2  one-home 2  no-dead-weight 2  small-surface 2  one-style 1
       quickstart 5  docs-true 2  keyboard 2  page-weight 1  help 1  pipes 1
       dev-setup 2  settings 1  ci 2  locked-deps 2  deployable 2  versioning 2  reproducible 2  license 1`,
   },

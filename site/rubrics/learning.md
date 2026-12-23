@@ -62,7 +62,7 @@ Points are in brackets.
 - **comments** (2) Do comments say what the code can't? *Fail:* They repeat the code or are out of date, or a tricky part has none.
 - **tidy** (1) Is it neat? *Fail:* Spacing and indentation wander, or commented-out code and debug prints are left in.
 - **small-units** (2) Are functions short and simple? *Fail:* More than 10% of functions are over 60 lines or have over 15 branches. (Part: more than 3%.)
-- **one-home** (2) Does each piece of logic live in one place? *Fail:* More than 10% of source lines are copies of other lines. (Part: more than 4%.)
+- **one-home** (2) Does each piece of logic live in one place? *Fail:* The same rule or the same steps are written out in several places, or more than 10% of source lines are copies. (Part: one such place, or more than 4%.) *How:* The scanner only finds copied blocks. Look for the same thing under other names: the same handling around every call, the same list of cases in several functions.
 
 **Usable**
 - **quickstart** (2) Do the README's first steps work exactly as written? *Fail:* A step fails, or there are no steps. *How:* Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.

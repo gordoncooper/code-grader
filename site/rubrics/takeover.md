@@ -10,7 +10,7 @@ Another question? [Is this good code?](https://gordoncooper.github.io/code-grade
 
 1. **Pick the kind:** service, web, library, cli, ml. A project can be several, or none.
 2. **Read.** Read all the source if it's under 3,000 lines. Otherwise read about that much, starting with the biggest files that others depend on. Then read the README and the tests.
-3. **Run** the tests and the README's first steps, if you can.
+3. **Run** the tests and the README's first steps, if you can. Look at how it's built the same way. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format, another place to store things or one more field, and list every spot they touch. Which steps are written out more than once?
 4. **Answer** every check. One line per problem: `id answer file:line | what's wrong | how to fix it`. One line for a check with none: `id pass file | what you did and saw`.
 
 ```
@@ -57,12 +57,12 @@ Points are in brackets.
 **Clear**
 - **readable** (5) Can a newcomer follow a main flow the first time? *Fail:* A name says something the code doesn't do, or a tricky part gives no reason why it is that way.
 - **comments** (2) Do comments say what the code can't? *Fail:* They repeat the code or are out of date, or a tricky part has none.
-- **boundaries** (5) Does each module have one job, with dependencies pointing one way? *Fail:* Core rules are tangled with I/O, UI or database code, modules import each other in a circle, or one large file does several jobs.
+- **boundaries** (5) Does each module have one job, with dependencies pointing one way? *Fail:* Core rules are tangled with I/O, UI or database code, modules import each other in a circle, or one file or class does several jobs. *How:* Write down the job of each main file and class in one sentence. An "and" between things that change for different reasons means two jobs. That nothing goes in circles is only half of it.
 - **big-picture** (5) Is there a map of how it fits together? *Fail:* Nothing explains what the main parts are, how data moves between them, or why the odd choices were made.
 - **easy-to-change** (5) Can a likely change be made in one place? *Fail:* It takes matching edits in more than three places, and nothing tells you when you missed one. *How:* Pick a small, likely feature, such as a new field, option or format. List every place you would edit, and what would warn you.
 - **consistent** (2) Is the same thing done the same way throughout? *Fail:* Two libraries, patterns or error formats do the same job in different places.
 - **small-units** (2) Are functions short and simple? *Fail:* More than 10% of functions are over 60 lines or have over 15 branches. (Part: more than 3%.)
-- **one-home** (2) Does each piece of logic live in one place? *Fail:* More than 10% of source lines are copies of other lines. (Part: more than 4%.)
+- **one-home** (2) Does each piece of logic live in one place? *Fail:* The same rule or the same steps are written out in several places, or more than 10% of source lines are copies. (Part: one such place, or more than 4%.) *How:* The scanner only finds copied blocks. Look for the same thing under other names: the same handling around every call, the same list of cases in several functions.
 - **no-dead-weight** (2) Is everything there used and needed? *Fail:* Unused functions, files, dependencies or options, or layers built for a need that isn't there.
 - **honest-types** (2) Do interfaces say what they take and return? *Fail:* Most public functions have neither types nor docs, or type checking is switched off where data crosses a boundary.
 - **one-style** (1) Does a formatter or linter keep the style? *Fail:* None is set up. (Part: set up, but nothing runs it automatically.)

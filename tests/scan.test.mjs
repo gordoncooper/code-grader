@@ -66,12 +66,11 @@ test('style, size, copies and license are settled from the files', () => {
   assert.deepEqual([units(1, 0, long(59)), units(1, 0, long(60))], ['pass', 'fail'], '60 lines, the def included, is the limit');
   assert.deepEqual([units(1, 0, branchy(15)), units(1, 0, branchy(16))], ['pass', 'fail'], '15 branches is the limit');
   assert.deepEqual([units(1, 39, long(80)), units(1, 19, long(80)), units(3, 17, long(80))], ['pass', 'part', 'fail'], 'by share: 3% and 10%');
-  const copied = (n) =>
-    fact(
-      { 'src/app.py': lines(200, (i) => `a${i} = ${i}`), 'src/b.py': `${lines(n, (i) => `a${i} = ${i}`)}\n${lines(200 - n, (i) => `b${i} = ${i}`)}` },
-      'one-home',
-    );
-  assert.deepEqual([copied(8), copied(10), copied(20), copied(24)], ['pass', 'part', 'part', 'fail'], 'by share: 4% and 10%');
+  const copied = (n) => {
+    const half = `${lines(n, (i) => `a${i} = ${i}`)}\n${lines(200 - n, (i) => `b${i} = ${i}`)}`;
+    return project({ 'src/app.py': lines(200, (i) => `a${i} = ${i}`), 'src/b.py': half }).facts['one-home']?.verdict;
+  };
+  assert.deepEqual([copied(8), copied(10), copied(20), copied(24)], [undefined, 'part', 'part', 'fail'], 'by share: 4% and 10%; below that a grader looks');
   assert.equal(fact({ LICENSE: 'MIT' }, 'license'), 'pass');
 });
 
