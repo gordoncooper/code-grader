@@ -41,7 +41,7 @@ Version 8, December 2026. Each number is one fresh Sonnet agent. "Plain review" 
 
 ## Structure
 
-Version 8.1, December 2026, one fresh Sonnet agent each.
+Version 8, December 2026, one fresh Sonnet agent each.
 
 **An obvious mess is found, and it lands in the right half of the grade.** These are the two sample projects with their insides made messy. Their tests stay green, and they do exactly what the originals do.
 

@@ -1,4 +1,4 @@
-// Code Grader 8.1.0. Built from src/ by build.mjs; don't edit. MIT license.
+// Code Grader 8.0.0. Built from src/ by build.mjs; don't edit. MIT license.
 // Node:    curl -fsSL https://gordoncooper.github.io/code-grader/grader.js | node - scan .
 // Browser: <script src="grader.js"></script>, then codeGrader.scan(files)
 (() => {
@@ -583,7 +583,7 @@ const CHECKS = [
 // `checks` lists them with their points: 5 for what decides the answer, 2 for what matters, 1 for polish. A `!` makes it a
 // blocker: a confirmed fail there makes the whole grade an F. Checks for another kind of project are left out by themselves.
 
-const VERSION = '8.1.0';
+const VERSION = '8.0.0';
 const WEIGHTS = [1, 2, 5];
 const WORDS = { A: 'Yes', B: 'Mostly', C: 'Partly', D: 'Barely', F: 'No' };
 
