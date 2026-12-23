@@ -1,24 +1,18 @@
-// Code Grader 7.0.0. Built from src/ by build.mjs; don't edit. MIT license.
+// Code Grader 8.0.0. Built from src/ by build.mjs; don't edit. MIT license.
 // Node:    curl -fsSL https://gordoncooper.github.io/code-grader/grader.js | node - scan .
 // Browser: <script src="grader.js"></script>, then codeGrader.scan(files)
 (() => {
 'use strict';
-// ---------- src/rubric.mjs ----------
-// The rubric: every check is a yes/no question with a plain rule for "fail".
+// ---------- src/checks.mjs ----------
+// The bank: every question the grader knows. A rubric (rubrics.mjs) picks from it and says how much each one counts.
 //
-//   id      a word, not a number, so an answer reads on its own
-//   weight  5 points for what makes or breaks a project, 2 for what matters, 1 for polish
-//   ask     the question; "yes" is a pass
+//   id      a word or two, so an answer reads on its own
+//   ask     a yes/no question; "yes" is a pass
 //   fail    what makes it a fail
 //   look    how to find out (left out when it's obvious)
-//   by      'scan' when the scanner settles it from facts; otherwise a grader answers
-//   blocker a confirmed fail here makes the whole grade an F
 //   na      when it doesn't apply
-//   core    still asked when the stakes are 'prototype'
-
-const VERSION = '7.0.0';
-
-const WEIGHTS = [1, 2, 5];
+//   kinds   only asked of these kinds of project
+//   by      'scan' when the scanner settles it from facts; otherwise a grader answers
 
 const AREAS = {
   works: 'Works',
@@ -27,6 +21,7 @@ const AREAS = {
   tested: 'Tested',
   clear: 'Clear',
   usable: 'Usable',
+  kept: 'Looked after',
 };
 
 const KINDS = {
@@ -37,42 +32,57 @@ const KINDS = {
   ml: 'Data processing, training or evaluation',
 };
 
-const STAKES = {
-  prototype: 'Throwaway or early: only the core checks count',
-  normal: 'Real use: every check counts',
-  critical: 'Money, health, safety or many people: "part" earns nothing',
-};
-
 const works = [
   {
     id: 'runs',
-    weight: 5,
-    blocker: true,
-    core: true,
     ask: 'Does it build or start, and do its own tests pass?',
-    fail: 'The build breaks or a test fails because of the code. Not your sandbox, and not a test tool that needs a newer setup (that is dev-setup).',
+    fail: 'The build breaks or a test fails because of the code. Not your sandbox, and not a test tool that needs a newer setup.',
     look: "Run the documented build and test commands once. Can't run code? Answer skip.",
   },
   {
+    id: 'does-the-task',
+    ask: 'Does it do everything that was asked?',
+    fail: 'A required part is missing or gives a wrong result.',
+    look: 'Use the assignment if you have it, otherwise what the README says it should do. Check it point by point.',
+  },
+  {
+    id: 'as-described',
+    ask: 'Does the change do what it says?',
+    fail: 'The description and the code disagree, or a case it should cover is missed.',
+    look: 'Read the description or commit messages first. Write down what must be true afterwards, then check each one.',
+  },
+  {
+    id: 'for-real',
+    ask: 'Is everything it claims to do really built?',
+    fail: 'A feature in the docs or on screen is a stub, shows made-up data, or reports success without doing the work.',
+    look: 'List the features from the README, menus and buttons. Follow each one to the line that does the work.',
+  },
+  {
+    id: 'real-parts',
+    ask: 'Do the packages, functions and options it uses really exist?',
+    fail: "An import is in no manifest or registry, or a call doesn't exist in the version it uses.",
+    look: "Install it and import every module. Look up any package you don't know.",
+  },
+  {
     id: 'main-paths',
-    weight: 5,
-    core: true,
     ask: 'Do the main things it does give the right result?',
     fail: 'An ordinary, documented use gives a wrong result.',
     look: 'Trace the 2-3 main flows line by line and compare them with what the docs and names promise. Check any table of constants against the standard it names.',
   },
   {
+    id: 'breaks-nothing',
+    ask: 'Does everything that relied on the old behavior still work?',
+    fail: 'A caller, saved data, a setting or a client that worked before now breaks, and nothing says so.',
+    look: 'Search for every use of each function, field, option, route or file format that changed.',
+  },
+  {
     id: 'edge-cases',
-    weight: 2,
     ask: 'Does unusual but legal input work: zero, negative, empty, one, huge, Unicode, duplicates, time zones and clock changes?',
     fail: 'One of these gives a wrong answer, a hang or a crash in a core function.',
     look: 'Write a short script that tries them on every core function. If it handles local time, try both clock changes.',
   },
   {
     id: 'data-safe',
-    weight: 5,
-    blocker: true,
-    core: true,
     ask: 'Does it keep the data people trust it with?',
     fail: 'A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints).',
     look: 'Find every write and delete. Ask what each one replaces, and what happens on a second run or with each option.',
@@ -80,155 +90,347 @@ const works = [
   },
   {
     id: 'races',
-    weight: 2,
     ask: 'Can things overlap without breaking each other?',
     fail: 'Shared state is checked and then written with no lock, constraint or transaction, or a slow reply overwrites a newer one.',
     na: "Nothing runs at the same time, or the docs say plainly that it mustn't",
+  },
+  {
+    id: 'data-access',
+    kinds: ['service'],
+    ask: 'Will database use hold up as data grows?',
+    fail: 'A query runs once per row, a main lookup has no index, or a multi-step write has no transaction.',
+    na: 'No database',
+  },
+  {
+    id: 'grows',
+    ask: 'Does the work stay in proportion to the request?',
+    fail: 'An ordinary request reads or holds everything there is, or repeats a slow step for every item.',
+    look: 'Imagine 100 times the data and users. Which line gives way first?',
+  },
+  {
+    id: 'honest-eval',
+    kinds: ['ml'],
+    ask: 'Does the reported score measure what it claims?',
+    fail: "Test data leaks into training or tuning, evaluation runs in training mode, or the metric doesn't fit the claim.",
   },
 ];
 
 const secure = [
   {
     id: 'secrets',
-    weight: 5,
-    blocker: true,
-    core: true,
-    ask: 'Is the repo free of working credentials?',
-    fail: 'A real key, password or token is committed, or a secret has a built-in value that a real deployment would use.',
+    ask: 'Is it free of working credentials?',
+    fail: 'A real key, password or token is committed or sent to the browser, or a secret has a built-in value that a real deployment would use.',
   },
   {
     id: 'injection',
-    weight: 5,
-    blocker: true,
-    core: true,
     ask: 'Is outside input kept from running as code?',
     fail: "An outsider's input reaches SQL, a shell, HTML, a file path, eval or a deserializer unescaped.",
     na: 'It takes no input from outsiders',
   },
   {
     id: 'access',
-    weight: 5,
-    blocker: true,
-    core: true,
     ask: 'Does every action check who is asking?',
     fail: "A request can read or change someone else's data, or do an admin's job, without a check.",
     look: 'Go through the routes one by one.',
     na: 'It has no users or accounts',
   },
   {
+    id: 'sign-in',
+    ask: "Is it hard to get into an account that isn't yours?",
+    fail: 'Passwords are readable or hashed with a fast hash, a token is accepted without checking its signature or expiry, a reset can be guessed, or guesses are unlimited.',
+    na: 'Nobody signs in',
+  },
+  {
+    id: 'server-decides',
+    kinds: ['service', 'web'],
+    ask: 'Is what matters decided on the server?',
+    fail: 'A price, role, owner or limit is taken from the request, or a paid or one-time step can be skipped or repeated.',
+    look: 'For every field a client sends, ask what happens when it lies.',
+    na: 'Nothing a user sends could be to their advantage',
+  },
+  {
+    id: 'fails-closed',
+    ask: 'When a check breaks, does the door stay shut?',
+    fail: 'An error in a permission, payment or signature check lets the request through.',
+    na: 'It makes no such checks',
+  },
+  {
+    id: 'no-surprises',
+    ask: 'Does it do only what it says?',
+    fail: 'It sends data home without asking, hides what its code does, or touches files and accounts that have nothing to do with its job.',
+    look: 'List every network call, every install script and every write outside its own folders.',
+  },
+  {
     id: 'safe-defaults',
-    weight: 2,
-    ask: 'Are the security settings the safe ones?',
-    fail: 'Fast password hashing, TLS checks off, debug on, credentials in URLs or logs, or unlimited login attempts.',
+    ask: 'Are the settings it comes with the safe ones?',
+    fail: 'TLS checks off, debug on, credentials in URLs or logs, access wide open, or an unlocked admin page.',
     na: 'It handles nothing sensitive and opens no connections',
   },
   {
+    id: 'crypto',
+    ask: 'Is cryptography done the standard way?',
+    fail: 'A home-made or broken method, guessable random numbers for tokens, a fixed key or nonce, or sensitive data sent or kept unencrypted.',
+    na: 'It has nothing to encrypt, sign or keep secret',
+  },
+  {
+    id: 'memory-safe',
+    ask: 'Is memory handled safely?',
+    fail: 'A size or index from input is used without a limit, memory is used after it is freed, or an unsafe block gives no reason why it holds.',
+    na: 'No C, C++ or unsafe code',
+  },
+  {
+    id: 'server-fetch',
+    ask: 'Is it careful with addresses it is given?',
+    fail: 'It fetches or redirects to any address an outsider supplies, internal ones included.',
+    na: 'It never opens or forwards to an address it was given',
+  },
+  {
+    id: 'browser-guards',
+    kinds: ['service', 'web'],
+    ask: "Do its pages and cookies use the browser's protections?",
+    fail: "A session cookie lacks HttpOnly, Secure or SameSite, another site can send a signed-in user's request, or any site may read a reply meant for them.",
+    na: 'No browser sessions',
+  },
+  {
+    id: 'private-data',
+    ask: 'Does it show, send and keep only the personal data it needs?',
+    fail: 'Replies carry fields nobody asked for, personal data goes to logs or other companies unannounced, or it can never be deleted.',
+    na: 'It holds no personal data',
+  },
+  {
+    id: 'prompt-safe',
+    ask: 'Is its AI model kept from obeying strangers?',
+    fail: "Text from outsiders reaches a model that can use tools or private data, or the model's answer is run or shown unescaped.",
+    na: "It doesn't use an AI model",
+  },
+  {
+    id: 'limits',
+    kinds: ['service'],
+    ask: 'Is one caller kept from using it all up?',
+    fail: 'Lists have no page limit, bodies have no size limit, or costly routes have no rate limit.',
+  },
+  {
+    id: 'build-trust',
+    ask: 'Can only trusted code get into its builds and updates?',
+    fail: "A build runs strangers' code next to its secrets, or something is downloaded and run without checking what arrived.",
+    look: 'Read the CI files and install scripts, and anything that updates itself or loads plugins.',
+    na: 'It has no builds, installers or updates',
+  },
+  {
     id: 'deps-safe',
-    weight: 2,
     ask: 'Are the dependencies and the runtime supported and free of known serious holes?',
     fail: 'A version in use has a known high-severity hole, or everything it says it runs on is past end of life.',
     look: "Run the ecosystem's audit command once. Tools used only for development don't count. With no dependencies, judge the runtime alone. Still working on old versions, next to current ones, is fine.",
+  },
+  {
+    id: 'audit-trail',
+    ask: 'Would you notice an attack?',
+    fail: 'Failed sign-ins, refused access and admin actions leave no trace, or the logs hold passwords or tokens.',
+    na: 'It has no users or accounts',
   },
 ];
 
 const robust = [
   {
     id: 'errors-surface',
-    weight: 5,
-    core: true,
     ask: 'Are failures reported instead of swallowed?',
     fail: 'An error on a main path is ignored, hidden behind a normal-looking result, or shown without its cause.',
   },
   {
     id: 'bad-input',
-    weight: 2,
     ask: 'Is bad input refused at the door, with a message that says what to fix?',
     fail: 'Invalid input, or a misspelled setting, is quietly accepted or blows up somewhere deep inside.',
   },
   {
     id: 'outside-calls',
-    weight: 2,
     ask: 'Are calls to networks, databases and other programs bounded and safe to repeat?',
     fail: 'A call on a main path can hang forever (no timeout), or a retry repeats something that must happen once.',
     na: 'It calls nothing outside itself',
   },
   {
     id: 'recovers',
-    weight: 2,
     ask: 'After a failure halfway through, does the next run work?',
     fail: 'A crash or a failed step leaves half-written files, a stuck lock, a leaked connection, or other work that never runs. (Data lost only when it crashes goes here, not under data-safe.)',
     look: 'Take the longest operation, and any loop over jobs, files or requests. Make one step raise: what happens to the rest, and on the next run?',
+  },
+  {
+    id: 'degrades',
+    ask: 'If something it relies on is down, does the rest keep working?',
+    fail: 'One slow or missing service that only part of it needs takes everything down.',
+    na: 'It relies on nothing else',
+  },
+  {
+    id: 'api-errors',
+    kinds: ['service'],
+    ask: 'Does the API answer mistakes properly?',
+    fail: 'A failure returns 200, a status code misleads the caller, or a reply leaks internals.',
+  },
+  {
+    id: 'ui-states',
+    kinds: ['web'],
+    ask: 'Does each screen show loading, empty and error states?',
+    fail: 'A failed or empty request leaves a blank screen or an endless spinner.',
+  },
+  {
+    id: 'good-guest',
+    kinds: ['library'],
+    ask: 'Does it leave the host program alone?',
+    fail: 'It prints, exits, changes global state or does real work on import.',
+  },
+  {
+    id: 'exit-codes',
+    kinds: ['cli'],
+    ask: 'Does a failure exit non-zero, with the message on stderr?',
+    fail: 'A failed run exits 0, or errors are mixed into the output.',
+  },
+  {
+    id: 'data-checked',
+    kinds: ['ml'],
+    ask: 'Is bad data, or a run gone wrong, caught before it is used?',
+    fail: 'Missing, malformed or empty data, or a NaN loss, flows on silently.',
   },
 ];
 
 const tested = [
   {
     id: 'has-tests',
-    weight: 5,
     by: 'scan',
     ask: 'Is there a real amount of test code?',
     fail: 'No tests. (Part: less than 1 line of test for every 4 lines of source.)',
   },
   {
     id: 'tests-bite',
-    weight: 5,
     ask: 'Would the tests catch a break in the core?',
     fail: 'You could break a core function and the tests would stay green, or there are no tests.',
     look: 'In a copy, break 3 core functions one at a time, run the tests, and name the test that fails for each.',
   },
-  { id: 'tests-failures', weight: 2, ask: 'Do tests cover errors and edge cases?', fail: 'Nothing tests bad input, a failing dependency or an edge case.' },
+  {
+    id: 'tested-change',
+    ask: 'Would a test fail if this change were undone?',
+    fail: 'You could undo it and the tests would stay green.',
+    look: 'In a copy, undo the source part of the change, keep its tests and run them.',
+    na: 'It changes no behavior',
+  },
+  {
+    id: 'tests-honest',
+    ask: 'Do the tests test the code, and not themselves?',
+    fail: 'They check mocks or a copy of the logic, leave out the hard part, or the code has a branch just for them.',
+    na: 'No tests',
+  },
+  { id: 'tests-failures', ask: 'Do tests cover errors and edge cases?', fail: 'Nothing tests bad input, a failing dependency or an edge case.' },
+  {
+    id: 'tests-guard',
+    ask: "Do tests try to get in where they shouldn't?",
+    fail: 'No test acts as the wrong person, sends hostile input or uses an expired token.',
+    na: 'It has no users and takes no input from outsiders',
+  },
   {
     id: 'tests-steady',
-    weight: 1,
     ask: 'Do the tests give the same result every time?',
     fail: 'They depend on the real clock, sleeps, a live network, order or leftovers from other tests.',
     na: 'No tests',
+  },
+  {
+    id: 'own-check',
+    ask: 'Did the author check their own work?',
+    fail: 'No test, example or sample run shows it working.',
   },
 ];
 
 const clear = [
   {
     id: 'readable',
-    weight: 2,
-    core: true,
     ask: 'Can a newcomer follow a main flow the first time?',
     fail: "A name says something the code doesn't do, or a tricky part gives no reason why it is that way.",
   },
   {
+    id: 'names',
+    ask: 'Do names say what things are?',
+    fail: 'Several are vague, misleading or numbered (data2, doStuff), or bare numbers stand where a name should.',
+  },
+  {
+    id: 'one-job',
+    ask: 'Does each function do one thing?',
+    fail: 'Several mix reading input, working something out and showing it, or need an "and" to describe.',
+  },
+  {
+    id: 'flow',
+    ask: 'Is the flow easy to follow?',
+    fail: 'Deep nesting, repeated conditions, or flags where an early return would do.',
+  },
+  {
+    id: 'idiom',
+    ask: 'Does it use what the language already offers?',
+    fail: 'It rebuilds built-in functions by hand, or works against the way the language is meant to be used.',
+  },
+  {
+    id: 'comments',
+    ask: "Do comments say what the code can't?",
+    fail: 'They repeat the code or are out of date, or a tricky part has none.',
+  },
+  { id: 'tidy', ask: 'Is it neat?', fail: 'Spacing and indentation wander, or commented-out code and debug prints are left in.' },
+  {
     id: 'boundaries',
-    weight: 5,
     ask: 'Does each module have one job, with dependencies pointing one way?',
     fail: 'Core rules are tangled with I/O, UI or database code, modules import each other in a circle, or one large file does several jobs.',
   },
   {
+    id: 'big-picture',
+    ask: 'Is there a map of how it fits together?',
+    fail: 'Nothing explains what the main parts are, how data moves between them, or why the odd choices were made.',
+  },
+  {
+    id: 'easy-to-change',
+    ask: 'Can a likely change be made in one place?',
+    fail: 'It takes matching edits in more than three places, and nothing tells you when you missed one.',
+    look: 'Pick a small, likely feature, such as a new field, option or format. List every place you would edit, and what would warn you.',
+  },
+  {
+    id: 'one-thing',
+    ask: 'Is it one change?',
+    fail: 'Unrelated edits or reformatting are mixed in, so the real change is hard to see.',
+  },
+  {
+    id: 'fits-in',
+    ask: 'Does it fit the code around it?',
+    fail: 'It adds a second way to do something the project already does, or ignores its patterns.',
+    look: 'For every new function, search the project for one that already does it.',
+  },
+  {
+    id: 'consistent',
+    ask: 'Is the same thing done the same way throughout?',
+    fail: 'Two libraries, patterns or error formats do the same job in different places.',
+  },
+  {
     id: 'small-units',
-    weight: 2,
     by: 'scan',
     ask: 'Are functions short and simple?',
     fail: 'More than 10% of functions are over 60 lines or have over 15 branches. (Part: more than 3%.)',
   },
   {
     id: 'one-home',
-    weight: 2,
     by: 'scan',
     ask: 'Does each piece of logic live in one place?',
     fail: 'More than 10% of source lines are copies of other lines. (Part: more than 4%.)',
   },
   {
     id: 'no-dead-weight',
-    weight: 1,
     ask: 'Is everything there used and needed?',
     fail: "Unused functions, files, dependencies or options, or layers built for a need that isn't there.",
   },
   {
     id: 'honest-types',
-    weight: 1,
     ask: 'Do interfaces say what they take and return?',
     fail: 'Most public functions have neither types nor docs, or type checking is switched off where data crosses a boundary.',
   },
   {
+    id: 'small-surface',
+    kinds: ['library'],
+    ask: 'Is the public interface deliberate and documented?',
+    fail: 'Internals are exposed by accident, or public functions are missing from the docs.',
+  },
+  {
     id: 'one-style',
-    weight: 1,
     by: 'scan',
     ask: 'Does a formatter or linter keep the style?',
     fail: 'None is set up. (Part: set up, but nothing runs it automatically.)',
@@ -238,183 +440,130 @@ const clear = [
 const usable = [
   {
     id: 'quickstart',
-    weight: 5,
-    core: true,
     ask: "Do the README's first steps work exactly as written?",
     fail: 'A step fails, or there are no steps.',
     look: "Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.",
   },
   {
     id: 'docs-true',
-    weight: 2,
     ask: 'Do the docs match the code?',
     fail: 'A documented option, default, example or result is wrong. (When the code is fine and only the docs are wrong, it goes here.)',
     look: "Work out what the code does for each documented example, option and stated result. Don't skim: one wrong result hides among many right ones.",
   },
   {
     id: 'dev-setup',
-    weight: 2,
     ask: 'Can a contributor, human or agent, set up and test it with documented commands?',
     fail: "The commands aren't written down, or one of them fails.",
     look: 'Run them in a fresh environment on a current version of the language.',
   },
   {
+    id: 'light',
+    ask: 'Is it light to carry?',
+    fail: 'It brings many packages for a small job, or runs scripts when it is installed.',
+  },
+  {
+    id: 'keyboard',
+    kinds: ['web'],
+    ask: 'Can everything be done with a keyboard and a screen reader?',
+    fail: "Something clickable isn't a button or link, an input has no label, or an image has no text.",
+  },
+  {
+    id: 'page-weight',
+    kinds: ['web'],
+    ask: 'Does a page load only what it needs?',
+    fail: 'Everything ships up front, or large files block the first view.',
+  },
+  {
+    id: 'help',
+    kinds: ['cli'],
+    ask: 'Does --help cover every option, with correct defaults?',
+    fail: 'An option is missing from --help or described wrongly.',
+  },
+  {
+    id: 'pipes',
+    kinds: ['cli'],
+    ask: 'Does it behave in a script or a pipe?',
+    fail: "It prompts, colors or draws progress bars when the output isn't a terminal, or crashes when the pipe closes.",
+  },
+];
+
+const kept = [
+  {
+    id: 'deployable',
+    kinds: ['service', 'web'],
+    ask: 'Can it be deployed by written or automated steps?',
+    fail: 'The steps are missing, or one of them fails.',
+  },
+  {
+    id: 'watched',
+    ask: "Would you know it's broken before the users tell you?",
+    fail: 'There is no health check, and errors go nowhere a person would see them.',
+  },
+  {
+    id: 'way-back',
+    ask: 'Can a bad release be undone?',
+    fail: "There is no written or automatic way back, or a data change can't be reversed and nothing says so.",
+  },
+  {
+    id: 'backups',
+    ask: 'Can lost data be brought back?',
+    fail: 'Nothing sets up backups, or nothing says how to restore one.',
+    na: 'It keeps no data',
+  },
+  {
+    id: 'runbook',
+    ask: 'Does it say what to do when it breaks?',
+    fail: 'Nothing tells the person on duty how to restart it, what it relies on, or where to look first.',
+  },
+  {
+    id: 'traceable',
+    ask: 'When it goes wrong in use, does its output say what failed and where?',
+    fail: "It logs nothing, or its messages don't say which item or step failed.",
+  },
+  {
+    id: 'settings',
+    ask: 'Is whatever differs between machines set outside the code, and documented?',
+    fail: 'An address, path or credential that varies is written into the code, or a setting it needs is mentioned nowhere.',
+    na: 'Nothing varies between machines',
+  },
+  {
     id: 'ci',
-    weight: 2,
     by: 'scan',
     ask: 'Do tests run automatically on every change?',
     fail: 'No CI. (Part: CI that runs no tests, or not on every change.)',
   },
   {
     id: 'locked-deps',
-    weight: 2,
     by: 'scan',
     ask: 'Does everyone who installs it get the same versions?',
     fail: "Dependencies aren't declared. (Part: declared but not locked, where a lockfile is expected.)",
     na: 'It has no dependencies',
   },
   {
-    id: 'settings',
-    weight: 1,
-    ask: 'Is whatever differs between machines set outside the code, and documented?',
-    fail: 'An address, path or credential that varies is written into the code.',
-    na: 'Nothing varies between machines',
-  },
-  {
-    id: 'traceable',
-    weight: 1,
-    ask: 'When it goes wrong in use, does its output say what failed and where?',
-    fail: "It logs nothing, or its messages don't say which item or step failed.",
-  },
-];
-
-const service = [
-  {
-    id: 'api-errors',
-    area: 'robust',
-    weight: 2,
-    ask: 'Does the API answer mistakes properly?',
-    fail: 'A failure returns 200, a status code misleads the caller, or a reply leaks internals.',
-  },
-  {
-    id: 'limits',
-    area: 'secure',
-    weight: 2,
-    ask: 'Is one caller kept from using it all up?',
-    fail: 'Lists have no page limit, bodies have no size limit, or costly routes have no rate limit.',
-  },
-  {
-    id: 'data-access',
-    area: 'works',
-    weight: 2,
-    ask: 'Will database use hold up as data grows?',
-    fail: 'A query runs once per row, a main lookup has no index, or a multi-step write has no transaction.',
-    na: 'No database',
-  },
-  {
-    id: 'deployable',
-    area: 'usable',
-    weight: 2,
-    ask: 'Can it be deployed, checked and rolled back by written or automated steps?',
-    fail: 'There are no such steps, or there is no health check.',
-  },
-];
-
-const web = [
-  {
-    id: 'keyboard',
-    area: 'usable',
-    weight: 2,
-    ask: 'Can everything be done with a keyboard and a screen reader?',
-    fail: "Something clickable isn't a button or link, an input has no label, or an image has no text.",
-  },
-  {
-    id: 'ui-states',
-    area: 'robust',
-    weight: 2,
-    ask: 'Does each screen show loading, empty and error states?',
-    fail: 'A failed or empty request leaves a blank screen or an endless spinner.',
-  },
-  {
-    id: 'page-weight',
-    area: 'usable',
-    weight: 1,
-    ask: 'Does a page load only what it needs?',
-    fail: 'Everything ships up front, or large files block the first view.',
-  },
-];
-
-const library = [
-  {
-    id: 'small-surface',
-    area: 'clear',
-    weight: 2,
-    ask: 'Is the public interface deliberate and documented?',
-    fail: 'Internals are exposed by accident, or public functions are missing from the docs.',
-  },
-  {
     id: 'versioning',
-    area: 'usable',
-    weight: 2,
+    kinds: ['library'],
     ask: 'Do breaking changes come only with a major version and a note?',
     fail: 'A minor or patch release removed or changed something public. (Before 1.0, a new middle number counts as major.)',
     look: 'Compare the last two release tags with git diff. No tags or history? Answer skip.',
   },
   {
-    id: 'good-guest',
-    area: 'robust',
-    weight: 1,
-    ask: 'Does it leave the host program alone?',
-    fail: 'It prints, exits, changes global state or does real work on import.',
+    id: 'reproducible',
+    kinds: ['ml'],
+    ask: 'Can a run be repeated?',
+    fail: "Seeds, settings, data version or package versions aren't recorded.",
   },
+  { id: 'license', by: 'scan', ask: 'Is there a license?', fail: 'No license file.' },
+  { id: 'alive', by: 'scan', ask: 'Is someone looking after it?', fail: 'No change in two years. (Part: none in one year.)' },
+  {
+    id: 'shared',
+    by: 'scan',
+    ask: 'Would it survive losing one person?',
+    fail: "One person made over 95% of the last year's changes. (Part: over 80%.)",
+  },
+  { id: 'report-holes', by: 'scan', ask: 'Can someone report a security hole privately?', fail: 'No security policy (SECURITY.md).' },
 ];
 
-const license = { id: 'license', area: 'usable', weight: 1, by: 'scan', ask: 'Is there a license?', fail: 'No license file.' };
-
-const cli = [
-  {
-    id: 'help',
-    area: 'usable',
-    weight: 1,
-    ask: 'Does --help cover every option, with correct defaults?',
-    fail: 'An option is missing from --help or described wrongly.',
-  },
-  {
-    id: 'exit-codes',
-    area: 'robust',
-    weight: 2,
-    ask: 'Does a failure exit non-zero, with the message on stderr?',
-    fail: 'A failed run exits 0, or errors are mixed into the output.',
-  },
-  {
-    id: 'pipes',
-    area: 'usable',
-    weight: 1,
-    ask: 'Does it behave in a script or a pipe?',
-    fail: "It prompts, colors or draws progress bars when the output isn't a terminal, or crashes when the pipe closes.",
-  },
-];
-
-const ml = [
-  {
-    id: 'honest-eval',
-    area: 'works',
-    weight: 5,
-    ask: 'Does the reported score measure what it claims?',
-    fail: "Test data leaks into training or tuning, evaluation runs in training mode, or the metric doesn't fit the claim.",
-  },
-  { id: 'reproducible', area: 'usable', weight: 2, ask: 'Can a run be repeated?', fail: "Seeds, settings, data version or package versions aren't recorded." },
-  {
-    id: 'data-checked',
-    area: 'robust',
-    weight: 2,
-    ask: 'Is bad data, or a run gone wrong, caught before it is used?',
-    fail: 'Missing, malformed or empty data, or a NaN loss, flows on silently.',
-  },
-];
-
-const inArea = (area, checks) => checks.map((c) => ({ area, ...c }));
-const forKinds = (kinds, checks) => checks.map((c) => ({ ...c, kinds }));
+const inArea = (area, checks) => checks.map((c) => ({ ...c, area }));
 
 const CHECKS = [
   ...inArea('works', works),
@@ -423,38 +572,166 @@ const CHECKS = [
   ...inArea('tested', tested),
   ...inArea('clear', clear),
   ...inArea('usable', usable),
-  ...forKinds(['service'], service),
-  ...forKinds(['web'], web),
-  ...forKinds(['library'], library),
-  ...forKinds(['library', 'cli'], [license]),
-  ...forKinds(['cli'], cli),
-  ...forKinds(['ml'], ml),
+  ...inArea('kept', kept),
 ];
 
-/** The checks that apply to a project, with its own changes from code-grade.json applied. */
-function checksFor({ kinds = [], stakes = 'normal', custom = {} } = {}) {
-  const skipped = custom.skip ?? {};
-  const weights = custom.weights ?? {};
-  const own = (custom.checks ?? []).map((c) => ({ area: 'works', weight: 2, core: true, ...c, own: true }));
-  return [...CHECKS, ...own]
+// ---------- src/rubrics.mjs ----------
+// The rubrics. Each one answers a question somebody really has, by picking checks from the bank (checks.mjs).
+//
+// `checks` lists them with their points: 5 for what decides the answer, 2 for what matters, 1 for polish. A `!` makes it a
+// blocker: a confirmed fail there makes the whole grade an F. Checks for another kind of project are left out by themselves.
+
+const VERSION = '8.0.0';
+const WEIGHTS = [1, 2, 5];
+const WORDS = { A: 'Yes', B: 'Mostly', C: 'Partly', D: 'Barely', F: 'No' };
+
+const RUBRICS = {
+  overall: {
+    asks: 'Is this good code?',
+    about: 'A bit of everything. Start here if you only want one grade.',
+    checks: `
+      runs 5!  main-paths 5  edge-cases 2  data-safe 5!  races 2  data-access 2  honest-eval 5
+      secrets 5!  injection 5!  access 5!  sign-in 2  safe-defaults 2  limits 2  deps-safe 2
+      errors-surface 5  bad-input 2  outside-calls 2  recovers 2  api-errors 2  ui-states 2  good-guest 1  exit-codes 2  data-checked 2
+      has-tests 5  tests-bite 5  tests-failures 2
+      readable 2  boundaries 5  small-units 2  one-home 2  honest-types 1  small-surface 2  one-style 1
+      quickstart 5  docs-true 2  dev-setup 2  keyboard 2  page-weight 1  help 1  pipes 1
+      settings 1  ci 2  locked-deps 2  deployable 2  versioning 2  reproducible 2  license 1`,
+  },
+  quick: {
+    asks: 'Is it basically sound?',
+    about: 'Nine questions, a few minutes. For a prototype, or a first look.',
+    checks: 'runs 5!  main-paths 5  data-safe 5!  secrets 5!  injection 5!  access 5!  errors-surface 5  readable 2  quickstart 5',
+  },
+  security: {
+    asks: 'Is it safe from attackers?',
+    about: 'Who can get in, what they can reach, and whether you would notice. Covers the OWASP Top 10 of 2025.',
+    checks: `
+      access 5!  sign-in 5!  injection 5!  secrets 5!  server-decides 5  fails-closed 5  memory-safe 5
+      safe-defaults 2  crypto 2  server-fetch 2  browser-guards 2  private-data 2  limits 2  prompt-safe 2
+      build-trust 2  deps-safe 2  locked-deps 2  audit-trail 2  bad-input 2  tests-guard 2  report-holes 1`,
+  },
+  launch: {
+    asks: 'Is it ready for real users?',
+    about: 'What decides whether launch day is quiet: it works, it holds up, you would notice trouble, and you can go back.',
+    checks: `
+      runs 5!  main-paths 5  data-safe 5!  grows 2
+      secrets 5!  access 5!  injection 5!  private-data 2  limits 2  deps-safe 2
+      errors-surface 5  outside-calls 2  recovers 2  degrades 2  api-errors 2  ui-states 2
+      has-tests 2  tests-bite 2  keyboard 2  page-weight 2
+      watched 5  way-back 5  backups 5  deployable 5  runbook 2  traceable 2  settings 2  ci 2  locked-deps 2`,
+  },
+  adopt: {
+    asks: 'Can I depend on it?',
+    about: "For someone else's library or tool, before you build on it.",
+    checks: `
+      runs 5!  main-paths 5  edge-cases 2
+      no-surprises 5!  injection 5!  memory-safe 2  deps-safe 2
+      errors-surface 2  good-guest 2  exit-codes 1  has-tests 2  tests-bite 2
+      readable 2  small-surface 2  quickstart 5  docs-true 5  light 2
+      license 5!  alive 5  shared 2  versioning 5  ci 2  report-holes 1`,
+  },
+  takeover: {
+    asks: 'Could someone new take it over?',
+    about: 'For handing a project on, or before you inherit one. A person or an agent has to find their way without the author.',
+    checks: `
+      runs 5!  readable 5  boundaries 5  big-picture 5  easy-to-change 5
+      comments 2  consistent 2  small-units 2  one-home 2  no-dead-weight 2  honest-types 2  one-style 1
+      has-tests 5  tests-bite 5  tests-steady 2
+      dev-setup 5  quickstart 2  docs-true 2  settings 2  traceable 2  ci 2  locked-deps 2  deps-safe 2`,
+  },
+  'ai-built': {
+    asks: 'Did the AI do the job properly?',
+    about: 'Looks where AI-written code goes wrong most: features that only look finished, missing locks, tests that prove nothing.',
+    checks: `
+      runs 5!  for-real 5!  real-parts 5  main-paths 5  edge-cases 2  data-access 2
+      secrets 5!  access 5!  injection 5!  server-decides 5  limits 2  prompt-safe 2  deps-safe 2
+      errors-surface 5  outside-calls 2
+      has-tests 2  tests-bite 5  tests-honest 2
+      boundaries 2  one-home 2  no-dead-weight 2  consistent 2  docs-true 2  locked-deps 2`,
+  },
+  learning: {
+    asks: 'Is it good work for someone learning?',
+    about: 'For a course, a kata or a take-home test. No blockers, and what went well comes first.',
+    words: { A: 'Excellent', B: 'Good', C: 'Getting there', D: 'A start', F: 'Not yet' },
+    praiseFirst: true,
+    checks: `
+      does-the-task 5  runs 5  edge-cases 2  bad-input 2
+      names 5  one-job 5  flow 2  idiom 2  comments 2  tidy 1  small-units 2  one-home 2
+      own-check 2  quickstart 2`,
+  },
+  change: {
+    asks: 'Is this change safe to merge?',
+    about: 'For a branch or a pull request. Judges the change alone, not the code that was already there.',
+    words: { A: 'Yes', B: 'Yes, after small fixes', C: 'Not yet', D: 'Not yet', F: 'No' },
+    onlyChange: true,
+    checks: `
+      as-described 5  runs 5!  breaks-nothing 5!  edge-cases 2  data-safe 5!  races 2
+      secrets 5!  injection 5!  access 5!  errors-surface 2  outside-calls 2
+      tested-change 5  readable 2  one-thing 2  fits-in 2  no-dead-weight 2  docs-true 2`,
+  },
+};
+
+const BANK = new Map(CHECKS.map((c) => [c.id, c]));
+
+/** What a rubric picks: check id to { weight, blocker }. */
+function picksOf(name) {
+  const words = RUBRICS[name].checks.trim().split(/\s+/);
+  const pairs = words.flatMap((word, i) => (i % 2 ? [] : [[word, { weight: parseInt(words[i + 1], 10), blocker: words[i + 1].endsWith('!') }]]));
+  return new Map(pairs);
+}
+
+const rubricName = ({ rubric } = {}) => rubric ?? 'overall';
+
+/** The question a rubric answers, in its owner's words if they gave some. */
+const questionOf = (custom) => custom?.asks ?? RUBRICS[rubricName(custom)].asks;
+
+/** The word that answers the question, for a letter. */
+const wordFor = (letter, custom) => (RUBRICS[rubricName(custom)].words ?? WORDS)[letter];
+
+/** The checks to answer: a rubric's own, plus and minus what the project or the person changed, for the kinds it is. */
+function checksFor({ kinds = [], custom = {} } = {}) {
+  const { skip = {}, weights = {}, add = [], checks = [] } = custom;
+  const picks = picksOf(rubricName(custom));
+  for (const id of add) if (!picks.has(id)) picks.set(id, { weight: 2, blocker: false });
+  const own = checks.map((c) => ({ area: 'works', weight: 2, blocker: false, ...c, own: true }));
+  return [...CHECKS.filter((c) => picks.has(c.id)).map((c) => ({ ...c, ...picks.get(c.id) })), ...own]
     .filter((c) => !c.kinds || c.kinds.some((k) => kinds.includes(k)))
-    .filter((c) => stakes !== 'prototype' || c.core)
-    .filter((c) => !(c.id in skipped))
+    .filter((c) => !(c.id in skip))
     .map((c) => (c.id in weights ? { ...c, weight: weights[c.id] } : c));
 }
 
+// ---- a rubric of your own ------------------------------------------------------------------------------------------
+
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isText = (v) => typeof v === 'string' && v.trim() !== '';
 const isTexts = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
-const SETTINGS = {
-  kinds: [isTexts, 'a list, like ["cli"]'],
-  stakes: [(v) => typeof v === 'string', 'one word, like "critical"'],
-  ignore: [isTexts, 'a list of folders'],
+const isFlag = (v) => typeof v === 'boolean';
+const areKinds = (v) => isTexts(v) && v.length > 0 && v.every((k) => Object.hasOwn(KINDS, k));
+
+/** Settings that say which questions are asked and how they count. They travel when a rubric is shared. */
+const RUBRIC_SETTINGS = {
+  rubric: [(v) => typeof v === 'string', 'the name of a rubric, like "security"'],
+  asks: [isText, 'the question your rubric answers'],
+  strict: [isFlag, 'true or false'],
+  add: [isTexts, 'a list of check names'],
   skip: [isObject, 'check names, each with the reason'],
   weights: [isObject, 'check names, each with 1, 2 or 5'],
   checks: [(v) => Array.isArray(v) && v.every(isObject), 'a list of checks'],
 };
+/** Settings about the project itself. They stay with it. */
+const PROJECT_SETTINGS = {
+  kinds: [isTexts, 'a list, like ["cli"]'],
+  ignore: [isTexts, 'a list of folders'],
+};
+const SETTINGS = { ...RUBRIC_SETTINGS, ...PROJECT_SETTINGS };
 
-/** Problems in a code-grade.json, as sentences. An empty list means it's fine. */
+const only = (custom, settings) => Object.fromEntries(Object.entries(custom).filter(([key]) => Object.hasOwn(settings, key)));
+
+/** Settings with another rubric in place of their own. What they say about the project stays. */
+const withRubric = (custom, rubric) => ({ ...only(custom, PROJECT_SETTINGS), ...only(rubric, RUBRIC_SETTINGS) });
+
+/** Problems in a code-grade.json or a shared rubric, as sentences. An empty list means it's fine. */
 function customProblems(custom) {
   if (!isObject(custom)) return ['it must be a set of settings in { }'];
   const shape = Object.entries(custom).flatMap(([key, value]) => {
@@ -465,17 +742,16 @@ function customProblems(custom) {
   return shape.length ? shape : [...nameProblems(custom), ...(custom.checks ?? []).flatMap(ownCheckProblems)];
 }
 
-const KNOWN = new Set(CHECKS.map((c) => c.id));
+const unknownRubric = (name) => `there is no rubric called "${name}" (use ${Object.keys(RUBRICS).join(', ')})`;
 
-function nameProblems({ kinds = [], stakes, skip = {}, weights = {} }) {
+function nameProblems({ kinds = [], rubric = 'overall', add = [], skip = {}, weights = {}, checks = [] }) {
+  const own = new Set(checks.map((c) => c.id));
   return [
     ...kinds.filter((k) => !Object.hasOwn(KINDS, k)).map((k) => `unknown kind "${k}" (use ${Object.keys(KINDS).join(', ')})`),
-    ...(stakes === undefined || Object.hasOwn(STAKES, stakes) ? [] : [`unknown stakes "${stakes}" (use ${Object.keys(STAKES).join(', ')})`]),
-    ...Object.keys({ ...skip, ...weights })
-      .filter((id) => !KNOWN.has(id))
-      .map((id) => `no check called "${id}"`),
+    ...(Object.hasOwn(RUBRICS, rubric) ? [] : [unknownRubric(rubric)]),
+    ...[...add, ...Object.keys({ ...skip, ...weights })].filter((id) => !BANK.has(id) && !own.has(id)).map((id) => `no check called "${id}"`),
     ...Object.entries(skip)
-      .filter(([, why]) => typeof why !== 'string' || !why.trim())
+      .filter(([, why]) => !isText(why))
       .map(([id]) => `skip: say why "${id}" is skipped`),
     ...Object.entries(weights)
       .filter(([, w]) => !WEIGHTS.includes(w))
@@ -483,9 +759,6 @@ function nameProblems({ kinds = [], stakes, skip = {}, weights = {} }) {
   ];
 }
 
-const isText = (v) => typeof v === 'string' && v.trim() !== '';
-const isFlag = (v) => typeof v === 'boolean';
-const areKinds = (v) => isTexts(v) && v.length > 0 && v.every((k) => Object.hasOwn(KINDS, k));
 /** What a project's own check can say besides its id: [whether it's needed, whether it fits, what it must be]. */
 const OWN_CHECK = {
   ask: [true, isText, 'a question'],
@@ -495,19 +768,49 @@ const OWN_CHECK = {
   area: [false, (v) => typeof v === 'string' && Object.hasOwn(AREAS, v), `one of ${Object.keys(AREAS).join(', ')}`],
   weight: [false, (v) => WEIGHTS.includes(v), '1, 2 or 5'],
   kinds: [false, areKinds, `a list with any of ${Object.keys(KINDS).join(', ')}`],
-  core: [false, isFlag, 'true or false'],
   blocker: [false, isFlag, 'true or false'],
 };
 
 function ownCheckProblems({ id, ...check }) {
   const out = [];
   if (typeof id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(id)) out.push(`"${id}" isn't a valid id (use lowercase words joined by -)`);
-  if (KNOWN.has(id)) out.push(`"${id}" is already in the rubric`);
+  if (BANK.has(id)) out.push(`"${id}" is already in the bank`);
   for (const field of Object.keys(check))
     if (!Object.hasOwn(OWN_CHECK, field)) out.push(`"${id}" has an unknown field "${field}" (use id, ${Object.keys(OWN_CHECK).join(', ')})`);
   for (const [field, [needed, fits, means]] of Object.entries(OWN_CHECK))
     if (field in check ? !fits(check[field]) : needed) out.push(`"${id}" needs "${field}" to be ${means}`);
   return out.map((problem) => `checks: ${problem}`);
+}
+
+// ---- sharing one ---------------------------------------------------------------------------------------------------
+
+/** A rubric as one short piece of text that fits in a link and in a command. A plain rubric is just its name. */
+function rubricCode(custom) {
+  const rubric = only(custom, RUBRIC_SETTINGS);
+  const changed = Object.keys(rubric).filter((key) => key !== 'rubric');
+  if (!changed.length) return rubricName(rubric);
+  if (changed.length === 1 && rubric.strict) return `${rubricName(rubric)}+strict`;
+  const bytes = new TextEncoder().encode(JSON.stringify(rubric));
+  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
+/** Reads a rubric back from its name, its code or a link that ends in one: { custom } or { problem }. */
+function readRubric(text) {
+  const code = text.trim().replace(/^.*#r=/, '');
+  const [name, strict] = code.split('+');
+  if (Object.hasOwn(RUBRICS, name) && (strict === undefined || strict === 'strict')) return { custom: { rubric: name, ...(strict && { strict: true }) } };
+  let custom;
+  try {
+    const bytes = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    custom = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return { problem: code.length > 30 ? 'That rubric is damaged or cut short. Copy the whole link or code again.' : `${unknownRubric(code)}.` };
+  }
+  const [problem] = customProblems(custom);
+  return problem ? { problem: `That rubric has a problem: ${problem}.` } : { custom };
 }
 
 // ---------- src/code.mjs ----------
@@ -1206,6 +1509,34 @@ function styleKept(files) {
     : verdict('fail', 'No formatter or linter is set up');
 }
 
+function holesReportable(files) {
+  const f = has(files, /^(\.github\/|docs\/)?SECURITY(\.\w+)?$/i);
+  return f ? verdict('pass', 'Security policy found', [f.path]) : verdict('fail', 'No security policy (SECURITY.md)');
+}
+
+const YEAR = 365 * 24 * 3600 * 1000;
+const BOT = /\[bot\]|\bbot\b|dependabot|renovate/i;
+
+/** Upkeep, from the project's history: [{ date, author }], newest first. */
+function upkeep(history, now) {
+  const byPeople = history.filter((c) => !BOT.test(c.author));
+  if (!byPeople.length) return {};
+  const age = now - Date.parse(byPeople[0].date);
+  const last = `Last changed on ${byPeople[0].date.slice(0, 10)}`;
+  const recent = byPeople.filter((c) => now - Date.parse(c.date) < YEAR);
+  const counts = {};
+  for (const { author } of recent) counts[author.toLowerCase()] = (counts[author.toLowerCase()] ?? 0) + 1;
+  const share = pct(Math.max(0, ...Object.values(counts)), recent.length);
+  const people = Object.keys(counts).length;
+  const spread = `${count(people, 'person', 'people')} made the ${count(recent.length, 'change')} of the last year; one of them made ${share}%`;
+  return {
+    alive: verdict(age > 2 * YEAR ? 'fail' : age > YEAR ? 'part' : 'pass', last),
+    ...(recent.length >= 5 && {
+      shared: verdict(share > 95 ? 'fail' : share > 80 ? 'part' : 'pass', people === 1 ? 'One person made every change of the last year' : spread),
+    }),
+  };
+}
+
 function licensed(files) {
   const f = has(files, /^(LICEN[CS]E|COPYING|UNLICENSE)[^/]*$/i);
   return f ? verdict('pass', 'License file found', [f.path]) : verdict('fail', 'No license file');
@@ -1245,7 +1576,72 @@ const LEADS = [
   ],
   ['injection', /\.innerHTML\s*=|dangerouslySetInnerHTML|v-html|\{@html|bypassSecurityTrust|\[innerHTML\]/, 'puts raw HTML on the page'],
   ['safe-defaults', /verify\s*=\s*False|InsecureSkipVerify:\s*true|rejectUnauthorized:\s*false|CURLOPT_SSL_VERIFYPEER,\s*(0|false)/, 'TLS checks are off'],
-  ['safe-defaults', /\b(md5|sha1)\s*\(|createHash\(\s*["'](md5|sha1)/i, 'a weak hash; fine for checksums, not for secrets'],
+  ['crypto', /\b(md5|sha1)\s*\(|createHash\(\s*["'](md5|sha1)/i, 'a weak hash; fine for checksums, not for secrets'],
+  ['crypto', /MODE_ECB|createCipher\(|\bDES\b|\brc4\b/i, 'an old or broken cipher'],
+  [
+    'crypto',
+    /(token|secret|password|session|otp|code|nonce|key)\w*\s*[:=].*(Math\.random\(|random\.(random|randint|choice)\(|\brand\(|rand\.Int)/i,
+    'a guessable random number where a secret one may be needed',
+  ],
+  [
+    'sign-in',
+    /jwt\.decode\(|verify_signature["']?\s*:\s*False|algorithms?["']?\s*[:=]\s*\[?\s*["']none|ignoreExpiration/i,
+    'a token that may be read without being checked',
+  ],
+  ['sign-in', /\b(md5|sha1|sha256|sha512)\b.*passw|passw\w*.*\b(md5|sha1|sha256|sha512)\b/i, 'a password and a fast hash'],
+  [
+    'server-decides',
+    /\b(req|request)\.(body|json|form|data|query|params)\b.*\b(price|amount|total|role|is_?admin|owner|user_?id|discount|credits)\b/i,
+    'something valuable, taken from the request',
+  ],
+  [
+    'server-fetch',
+    /\b(fetch|axios(\.\w+)?|requests\.\w+|urlopen|http\.Get|got)\(\s*(req|request|params|args|body|query|url|target|input)\b|\bredirect\(\s*(req|request|params|args|next|url)\b/,
+    'opens or forwards to an address that may come from outside',
+  ],
+  [
+    'browser-guards',
+    /csrf_exempt|\b(set_cookie|res\.cookie|setCookie|http\.SetCookie)\(|origin:\s*(true|["']\*["'])|\bcors\(\s*\)|supports_credentials/,
+    'a cookie or a cross-site setting',
+  ],
+  ['fails-closed', /catch\s*(\([^)]*\))?\s*\{\s*(return\s+(true|next\(\))|next\(\))|except[^:]*:\s*return\s+True/, 'an error that may let a request through'],
+  [
+    'prompt-safe',
+    /\b(openai|anthropic|generativeai|langchain|ollama)\b|chat\.completions|messages\.create\(|generateContent\(|generateText\(/i,
+    'talks to an AI model',
+  ],
+  ['memory-safe', /\b(strcpy|strcat|sprintf|gets|memcpy|alloca)\(|\bunsafe\b/, 'memory handled by hand', ['C', 'C++', 'Rust', 'Go']],
+  [
+    'build-trust',
+    /pull_request_target|curl [^|\n]*\|\s*(sudo )?(ba)?sh\b|uses:\s*(?!actions\/|\.\/)[^@\s]+@(main|master|v?\d+)\b/,
+    "somebody else's code in a build",
+    null,
+    'all',
+  ],
+  ['light', /"(pre|post)?install"\s*:/, 'runs a script when it is installed', null, 'manifest'],
+  [
+    'for-real',
+    /\b(not implemented|coming soon|placeholder|mock(ed)? data|dummy data|lorem ipsum|simulat(e|ed|ing) (an? )?(api|call|request|delay|response|network))\b|NotImplementedError|\bunimplemented!|\btodo!\(/i,
+    'may only look finished',
+    null,
+    'source',
+    null,
+    'text',
+  ],
+  [
+    'tests-honest',
+    /expect\(true\)\.|assert\.ok\(true\)|assert True\b|assertTrue\(true\)|toBeDefined\(\);?\s*$/i,
+    'a test that may prove nothing',
+    null,
+    'test',
+  ],
+  [
+    'way-back',
+    /\bDROP (TABLE|COLUMN)\b|\bdrop_(column|table)\(|\bRENAME (TO|COLUMN)\b|IrreversibleMigration/i,
+    "a data change that can't simply be undone",
+    null,
+    'all',
+  ],
   ['safe-defaults', /\bDEBUG\s*=\s*True\b|debug\s*=\s*True\)|Access-Control-Allow-Origin["'],?\s*:?\s*["']\*/, 'an open or debug setting'],
   [
     'errors-surface',
@@ -1311,16 +1707,18 @@ const LEADS = [
 const MARKUP = /\.(html?|jsx|tsx|vue|svelte|ts|js)$/;
 const PER_CHECK = 4;
 
-function placesToLook(files, code) {
+function placesToLook(files, code, changed) {
   const roles = {
     source: code.filter((f) => f.role === 'source'),
     test: code.filter((f) => f.role === 'test'),
     all: files.filter((f) => f.text && worthReading(f.path)),
+    manifest: files.filter((f) => f.text && /(^|\/)package\.json$/.test(f.path) && worthReading(f.path)),
     markup: files.filter((f) => f.text && MARKUP.test(f.path) && worthReading(f.path) && !TEST_PATH.test(f.path)),
   };
   const found = {};
-  for (const [check, pattern, means, , role = 'source', unless, field = 'code'] of LEADS) {
+  for (const [check, pattern, means, languages, role = 'source', unless, field = 'code'] of LEADS) {
     for (const f of roles[role]) {
+      if ((languages && !languages.includes(f.lang.name)) || (changed && !changed.includes(f.path))) continue;
       (f[field] ?? f.text).split('\n').forEach((line, i) => {
         if (line.length > 500 || !pattern.test(line) || unless?.test(line)) return;
         (found[check] ??= []).push({ path: f.path, n: i + 1, means, line });
@@ -1466,8 +1864,11 @@ function isGenerated(text) {
     });
 }
 
-/** Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left out. */
-function scan(all, { kinds, churn = {}, ignore = [] } = {}) {
+/**
+ * Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left
+ * out. With `changed`, a list of paths, only those files are searched for leads. `history` is [{ date, author }], newest first.
+ */
+function scan(all, { kinds, churn = {}, ignore = [], changed = null, history = [], now = Date.now() } = {}) {
   const files = all
     .filter((f) => !ignore.some((folder) => f.path === folder || f.path.startsWith(`${folder.replace(/\/$/, '')}/`)))
     .map((f) => (f.text && isGenerated(f.text) ? { ...f, text: null, generated: true } : f));
@@ -1492,8 +1893,10 @@ function scan(all, { kinds, churn = {}, ignore = [] } = {}) {
       ci: continuousTests(files),
       'locked-deps': lockedVersions(files, code),
       license: licensed(files),
+      'report-holes': holesReportable(files),
+      ...upkeep(history, now),
     },
-    leads: placesToLook(files, code),
+    leads: placesToLook(files, code, changed),
     read: readingOrder(source, churn),
     commands: commandsFound(files),
   };
@@ -1537,7 +1940,7 @@ function parseAnswers(text, isFile) {
   const head = {};
   const answers = [];
   for (const raw of text.split(/\r?\n/)) {
-    const h = /^\s*(repo|kinds?|stakes)\s*:\s*(.+?)\s*$/i.exec(raw);
+    const h = /^\s*(repo|kinds?|rubric)\s*:\s*(.+?)\s*$/i.exec(raw);
     if (h) {
       head[h[1].toLowerCase().replace('kinds', 'kind')] = h[2];
       continue;
@@ -1556,13 +1959,14 @@ function parseAnswers(text, isFile) {
 /** The commit an answer sheet says it graded, if it does. */
 const commitIn = (head) => /@\s*([0-9a-f]{7,64})\b/.exec(head.repo ?? '')?.[1];
 
-/** Kinds and stakes as an answer sheet names them, or a sentence saying what's wrong with them. */
+/** The kinds and the rubric an answer sheet names, or a sentence saying what's wrong with them. A rubric of the project's own is left out. */
 function settingsIn(head) {
   const kinds = head.kind?.split(/[,\s+]+/).filter((k) => k && k !== 'none');
   const badKind = kinds?.find((k) => !Object.hasOwn(KINDS, k));
   if (badKind) return { problem: `"${badKind}" isn't one of the kinds: ${Object.keys(KINDS).join(', ')}.` };
-  if (head.stakes && !Object.hasOwn(STAKES, head.stakes)) return { problem: `"${head.stakes}" isn't one of the stakes: ${Object.keys(STAKES).join(', ')}.` };
-  return { kinds, stakes: head.stakes };
+  if (!head.rubric || /^own\b/.test(head.rubric)) return { kinds };
+  const { custom, problem } = readRubric(head.rubric);
+  return problem ? { problem } : { kinds, rubric: custom };
 }
 
 /** The cited lines, five at most, without the indent they share. */
@@ -1603,25 +2007,28 @@ function answerProblems({ id, verdict, where, problem }, checks, lineCount) {
   return [...Object.keys(wrong).filter((what) => wrong[what]), ...misplaced].map((what) => `${id}: ${what}`);
 }
 
-/** What a grader still has to fix before the sheet can be trusted. */
-function sheetProblems(answers, checks, lineCount) {
+/** The checks a grader answers: all but those the scanner settled. */
+const askedOf = (checks, facts, kinds) => checks.filter((c) => c.by !== 'scan' || !factFor(facts, c.id, kinds));
+
+/** What a grader still has to fix before the sheet can be trusted. `asked` are the checks that need an answer. */
+function sheetProblems(answers, checks, lineCount, asked = askedOf(checks, {}, [])) {
   const out = answers.flatMap((a) => answerProblems(a, checks, lineCount));
   const lost = out.filter((p) => p.includes('no file called')).length;
   if (lost > 5) out.unshift("most of the cited files aren't here: is this the project's folder?");
-  const missing = checks.filter((c) => c.by !== 'scan' && !answers.some((a) => a.id === c.id)).map((c) => c.id);
+  const missing = asked.filter((c) => !answers.some((a) => a.id === c.id)).map((c) => c.id);
   if (missing.length) out.push(`not answered yet: ${missing.join(', ')}`);
   return out;
 }
 
 const letterFor = (score) => (score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F');
 
-const worth = (verdict, stakes) => ({ pass: 1, part: stakes === 'critical' ? 0 : 0.5, fail: 0 })[verdict];
+const worth = (verdict, strict) => ({ pass: 1, part: strict ? 0 : 0.5, fail: 0 })[verdict];
 const counts = (r) => r.verdict in { pass: 1, part: 1, fail: 1 };
 
-function percent(results, stakes, lift = () => false) {
+function percent(results, strict, lift = () => false) {
   const total = results.reduce((n, r) => n + r.weight, 0);
   if (!total) return null;
-  return Math.round((100 * results.reduce((n, r) => n + r.weight * (lift(r) ? 1 : worth(r.verdict, stakes)), 0)) / total);
+  return Math.round((100 * results.reduce((n, r) => n + r.weight * (lift(r) ? 1 : worth(r.verdict, strict)), 0)) / total);
 }
 
 /** One result per check: the worse of its answers, a fact when nobody answered, or unanswered. */
@@ -1639,59 +2046,64 @@ function resolve(check, answers, facts, kinds) {
   return { ...base, verdict: fact.verdict, by: 'scan', where: fact.where, note: fact.note, problems };
 }
 
-/** The grade. `facts` come from the scanner, `answers` from a grader. */
-function grade({ facts = {}, answers = [], kinds = [], stakes = 'normal', custom = {}, repo = '' }) {
-  const checks = checksFor({ kinds, stakes, custom });
+/** The grade. `facts` come from the scanner, `answers` from a grader, and `custom` says which rubric it is. */
+function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo = '' }) {
+  const strict = Boolean(custom.strict);
+  const checks = checksFor({ kinds, custom });
   const results = checks.map((c) => resolve(c, answers, facts, kinds));
   const counted = results.filter(counts);
   const applicable = results.filter((r) => r.verdict !== 'na');
   const points = (list) => list.reduce((n, r) => n + r.weight, 0);
   const answered = points(counted) / (points(applicable) || 1);
   const blockers = counted.filter((r) => r.blocker && r.verdict === 'fail');
-  const openBlockers = stakes === 'critical' ? applicable.filter((r) => r.blocker && !counts(r)) : [];
+  const openBlockers = strict ? applicable.filter((r) => r.blocker && !counts(r)) : [];
   const complete = answered >= NEEDED && !openBlockers.length;
-  const score = percent(counted, stakes);
-  const cleared = percent(counted, stakes, (r) => blockers.includes(r));
+  const score = percent(counted, strict);
+  const cleared = percent(counted, strict, (r) => blockers.includes(r));
+  const letter = !complete ? null : blockers.length ? 'F' : letterFor(score);
   const areas = Object.entries(AREAS).map(([id, name]) => ({
     id,
     name,
     score: percent(
       counted.filter((r) => r.area === id),
-      stakes,
+      strict,
     ),
   }));
   return {
     repo,
     kinds,
-    stakes,
+    rubric: rubricName(custom),
+    asks: questionOf(custom),
+    strict,
     score,
     areas,
     results,
     complete,
-    letter: !complete ? null : blockers.length ? 'F' : letterFor(score),
+    letter,
+    word: letter && wordFor(letter, custom),
     blockers: blockers.map((r) => r.id),
     withoutBlockers: blockers.length ? { score: cleared, letter: letterFor(cleared) } : null,
     answered: Math.round(answered * 100),
-    fixFirst: fixFirst(counted, stakes),
+    fixFirst: fixFirst(counted, strict),
     changes: {
       ignored: custom.ignore ?? [],
       skipped: Object.keys(custom.skip ?? {}),
       reweighted: Object.keys(custom.weights ?? {}),
-      added: (custom.checks ?? []).map((c) => c.id),
+      added: [...(custom.add ?? []), ...(custom.checks ?? []).map((c) => c.id)],
     },
   };
 }
 
 /** What to fix, most valuable first: blockers, then the points each would earn; with the grade after each step. */
-function fixFirst(counted, stakes) {
-  const lost = (r) => r.weight * (1 - worth(r.verdict, stakes));
+function fixFirst(counted, strict) {
+  const lost = (r) => r.weight * (1 - worth(r.verdict, strict));
   const order = counted
     .filter((r) => lost(r) > 0)
     .sort((a, b) => Number(b.blocker && b.verdict === 'fail') - Number(a.blocker && a.verdict === 'fail') || lost(b) - lost(a));
   const done = new Set();
   return order.map((r) => {
     done.add(r);
-    const score = percent(counted, stakes, (x) => done.has(x));
+    const score = percent(counted, strict, (x) => done.has(x));
     const blocked = counted.some((x) => x.blocker && x.verdict === 'fail' && !done.has(x));
     return { id: r.id, then: { score, letter: blocked ? 'F' : letterFor(score) } };
   });
@@ -1702,6 +2114,7 @@ function fixFirst(counted, stakes) {
 
 const SITE = 'https://gordoncooper.github.io/code-grader/';
 const COMMAND = `curl -fsSL ${SITE}grader.js | node -`;
+const pageOf = (rubric) => (rubric === 'overall' ? 'grade.md' : `rubrics/${rubric}.md`);
 
 const MARK = { pass: '✅', part: '🟡', fail: '❌', skip: '⏭️', na: '➖', open: '❔' };
 const BUDGET = 3000;
@@ -1721,16 +2134,30 @@ const RULES = `**Answers**
 - Blockers (⛔) fail the whole grade, so for each one say who does what and what goes wrong. If you can't, it's a \`part\`.
 - Something that fails only because of your sandbox (no network, running as root) doesn't count against the code.`;
 
-const FORMAT = `\`\`\`
-repo: NAME @ COMMIT
-kind: KINDS
-stakes: STAKES
-errors-surface fail src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
-edge-cases part src/cart.py:88 | A quantity of 0 is priced as 1 | Test for None instead of falsy
-main-paths pass src/pay.py | Traced checkout and refund by hand; both totals match the README
-quickstart pass README.md | Ran all 3 commands in a new venv; the last printed the order
-races na
-\`\`\``;
+const EXAMPLES = [
+  'errors-surface fail src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller',
+  "access fail src/orders.py:41 | Any signed-in user can read another's order by changing its number | Check that the order is theirs",
+  'boundaries fail src/orders.py:10-95 | Prices are worked out inside the page handlers | Move them to a module of their own',
+  'names fail src/stats.py:3-9 | d, d2 and tmp hold prices, totals and a date | Name them after what they hold',
+  'edge-cases part src/cart.py:88 | A quantity of 0 is priced as 1 | Test for None instead of falsy',
+  'bad-input part src/cart.py:88 | A quantity of -1 is accepted and lowers the total | Refuse anything below 1',
+  'readable part src/cart.py:20 | save() also sends an email | Rename it or split it',
+  'main-paths pass src/pay.py | Traced checkout and refund by hand; both totals match the README',
+  'injection pass src/search.py | Followed the search text to the query; it is a parameter, and a quote in it did no harm',
+  'does-the-task pass src/main.py | Ran each of the 6 points of the assignment; all gave the expected result',
+  'as-described pass src/pay.py | Refunds over the limit are now refused, as the description says; tried at, below and above it',
+  'dev-setup pass README.md | Ran the 3 setup commands in a new environment, then the tests; all passed',
+  'races na',
+  'prompt-safe na',
+];
+
+/** What an answer sheet looks like: its first lines, then an example of each kind of answer that uses these checks. */
+function sampleSheet(checks, { repo = 'NAME @ COMMIT', rubric, kind = 'KINDS' }) {
+  const ids = new Set(checks.map((c) => c.id));
+  const example = (verdict) => EXAMPLES.find((line) => ids.has(line.split(' ')[0]) && line.split(' ')[1] === verdict);
+  const answers = ['fail', 'part', 'pass', 'na'].map(example).filter(Boolean);
+  return `\`\`\`\nrepo: ${repo}\nrubric: ${rubric}\nkind: ${kind}\n${answers.join('\n')}\n\`\`\``;
+}
 
 const checkLine = (c) => {
   const extra = [c.look, c.na && `Doesn't apply when: ${c.na.charAt(0).toLowerCase()}${c.na.slice(1)}.`].filter(Boolean).join(' ');
@@ -1770,19 +2197,30 @@ function readingList(read) {
     : `Read about ${BUDGET.toLocaleString('en-US')} lines, starting with the files that matter most: ${files}`;
 }
 
-/** The brief: everything a grader needs, sized to this project. */
-function brief(scanned, { repo = 'NAME @ COMMIT', stakes = 'normal', custom = {}, change = null, scoreCommand = `${COMMAND} score answers.txt` } = {}) {
-  const checks = checksFor({ kinds: scanned.kinds, stakes, custom });
-  const open = checks.filter((c) => c.by !== 'scan');
+/**
+ * The brief: everything a grader needs, sized to this project. `custom` is the rubric, and `sheetRubric` is how the answer
+ * sheet names it: by its name, by its code, or as the project's own.
+ */
+function brief(
+  scanned,
+  { repo = 'NAME @ COMMIT', custom = {}, sheetRubric = rubricCode(custom), change = null, scoreCommand = `${COMMAND} score answers.txt` } = {},
+) {
+  const checks = checksFor({ kinds: scanned.kinds, custom });
+  const open = askedOf(checks, scanned.facts, scanned.kinds);
   const facts = checks
-    .filter((c) => c.by === 'scan')
+    .filter((c) => !open.includes(c))
     .map((c) => [c.id, factFor(scanned.facts, c.id, scanned.kinds)])
     .map(([id, fact]) => `- ${id} ${fact.verdict}: ${fact.note}`);
+  const settled = facts.length
+    ? `\n### Already settled by the scanner\nLeave these out, unless one is wrong; then answer it yourself and say why.\n${facts.join('\n')}\n`
+    : '';
   const kind = scanned.kinds.join(', ') || 'none';
   const { size } = scanned;
-  return `# Grade this code (Code Grader ${VERSION})
+  return `# ${questionOf(custom)} (Code Grader ${VERSION})
 
-**${repo}** · kind: ${kind} · stakes: ${stakes} · ${size.lines.toLocaleString('en-US')} lines of source in ${size.files} files, ${size.testLines.toLocaleString('en-US')} of tests · ${scanned.languages.map((l) => l.name).join(', ')}
+Grade this project's code, to answer that question with a letter from A to F.${custom.strict ? ' This one is strict: `part` earns nothing, and every blocker needs an answer.' : ''}
+
+**${repo}** · rubric: ${rubricName(custom)} · kind: ${kind} · ${size.lines.toLocaleString('en-US')} lines of source in ${size.files} files, ${size.testLines.toLocaleString('en-US')} of tests · ${scanned.languages.map((l) => l.name).join(', ')}
 ${change ? `\n${change}\n` : ''}
 ## 1. Read
 ${change ? 'Read the diff first, then only what you need around it.' : readingList(scanned.read)}
@@ -1793,7 +2231,7 @@ Run the tests once${scanned.commands.length ? ` (found: ${scanned.commands.map((
 
 ## 3. Answer
 One line per check: \`id answer file:line | what's wrong | how to fix it\`, or for a pass, \`id pass file | what you did and saw\`. Save it as a text file, outside the project if you can:
-${FORMAT.replace('NAME @ COMMIT', repo).replace('KINDS', kind).replace('STAKES', stakes)}
+${sampleSheet(open, { repo, rubric: sheetRubric, kind })}
 ${RULES}
 
 ### Checks (points in brackets)
@@ -1802,11 +2240,7 @@ ${byArea(open)}
 ### Worth a look
 The scanner found these lines. Each is a maybe, not a problem.
 ${leadLines(scanned.leads, open)}
-
-### Already settled by the scanner
-Leave these out, unless one is wrong; then answer it yourself and say why.
-${facts.join('\n')}
-
+${settled}
 ## 4. Score
 First take the three passes you're least sure of and try to break each one. Then, in the project's folder, run \`${scoreCommand}\`, with the path to your answers. Fix anything it asks about, then reply with the report it prints. Can't run it? Reply with just the answers; pasting them at ${SITE} makes the report.
 `;
@@ -1823,8 +2257,7 @@ function afterBlockers({ blockers, withoutBlockers: { letter, score } }, bold = 
 }
 
 function headline(g) {
-  if (!g.letter)
-    return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.stakes === 'critical' ? ' and every blocker' : ''}.`;
+  if (!g.letter) return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.strict ? ' and every blocker' : ''}.`;
   if (!g.blockers.length) return `**${g.letter}** · ${g.score}/100`;
   return `**F** · blocked by ${g.blockers.map((b) => `**${b}**`).join(' and ')}. ${afterBlockers(g)}`;
 }
@@ -1838,7 +2271,7 @@ function customNote({ ignored, skipped, reweighted, added }) {
     reweighted.length && `reweights ${reweighted.join(', ')}`,
     added.length && `adds ${added.join(', ')}`,
   ].filter(Boolean);
-  return parts.length ? `\n> Changed rubric: this project ${parts.join('; ')}. Don't compare the score with a standard one.\n` : '';
+  return parts.length ? `\n> Changed rubric: this project ${parts.join('; ')}. Don't compare the score with the standard one.\n` : '';
 }
 
 /** The report, as Markdown. `codeAt(place, check)` returns the cited lines, so nobody has to copy them out. */
@@ -1865,63 +2298,81 @@ function report(g, { codeAt = () => '' } = {}) {
     .filter((r) => ['skip', 'open'].includes(r.verdict))
     .map((r) => `${r.id}${r.problems[0]?.problem ? ` (${r.problems[0].problem})` : ''}`);
   const na = g.results.filter((r) => r.verdict === 'na').map((r) => r.id);
-  return `# Code grade: ${g.repo || 'this project'}
+  const toFix = fixes.length
+    ? `## Fix first\nEach line shows the grade once it and everything above it are fixed.\n\n${fixes.join('\n')}`
+    : '## Nothing to fix';
+  const heldUp = `## What held up\n${[...shown, bare.length && `- Also: ${bare.join(', ')}`].filter(Boolean).join('\n') || '- Nothing yet'}`;
+  return `# ${g.asks} ${g.word ? `${g.word}.` : ''}
 
-${headline(g)}
+${headline(g)} · ${g.repo || 'this project'}
 ${customNote(g.changes)}
 | Area | Score |
 |---|---|
 ${g.areas.map((a) => `| ${a.name} | ${bar(a.score)} |`).join('\n')}
 
-${fixes.length ? `## Fix first\nEach line shows the grade once it and everything above it are fixed.\n\n${fixes.join('\n')}` : '## Nothing to fix'}
+${(RUBRICS[g.rubric].praiseFirst ? [heldUp, toFix] : [toFix, heldUp]).join('\n\n')}
 
-## What held up
-${[...shown, bare.length && `- Also: ${bare.join(', ')}`].filter(Boolean).join('\n') || '- Nothing yet'}
-
-${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.kinds.join(', ') || 'any kind'} · ${g.stakes} stakes · ${g.answered}% of points answered · [how grades work](${SITE}grade.md)*
+${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · [how grades work](${SITE}${pageOf(g.rubric)})*
 `;
 }
 
-/** grade.md: the whole method on one page, for an agent or person with no tools at all. */
-function handbook() {
-  const core = CHECKS.filter((c) => !c.kinds);
-  const packs = Object.entries(KINDS).map(
-    ([k, about]) =>
-      `### Also for: ${k}\n${about}.\n\n${CHECKS.filter((c) => c.kinds?.includes(k))
-        .map(checkLine)
-        .join('\n')}`,
-  );
-  return `# Grade code with one page
+/** The other rubrics, as a list of links. */
+function otherRubrics(name) {
+  return Object.keys(RUBRICS)
+    .filter((other) => other !== name)
+    .map((other) => `[${RUBRICS[other].asks}](${SITE}${pageOf(other)})`)
+    .join(' · ');
+}
 
-**Can you run commands?** Then run \`${COMMAND} scan .\` in the project and follow what it prints. It installs nothing, answers the mechanical checks, and prints only the checks that apply. (It needs Node 18 or later.)
+/** One rubric with the whole method on one page, for an agent or person with no tools at all. */
+function handbook(name = 'overall') {
+  const rubric = RUBRICS[name];
+  const picks = picksOf(name);
+  const checks = CHECKS.filter((c) => picks.has(c.id)).map((c) => ({ ...c, ...picks.get(c.id) }));
+  const flag = name === 'overall' ? '' : ` --rubric ${name}`;
+  const packs = Object.entries(KINDS)
+    .map(([kind, about]) => [kind, about, checks.filter((c) => c.kinds?.includes(kind))])
+    .filter(([, , list]) => list.length)
+    .map(([kind, about, list]) => `### Also for: ${kind}\n${about}.\n\n${list.map(checkLine).join('\n')}`);
+  const scan = rubric.onlyChange ? 'scan . --since main' : `scan .${flag}`;
+  const read = `Read all the source if it's under ${BUDGET.toLocaleString('en-US')} lines. Otherwise read about that much, starting with the biggest files that others depend on. Then read the README and the tests.`;
+  const words = Object.entries(rubric.words ?? WORDS)
+    .map(([letter, word]) => `${letter} "${word}"`)
+    .join(', ');
+  return `# ${rubric.asks}
 
-**Can't?** Everything you need is below.
+${rubric.about} This page is everything you need to answer that question about a project's code.
 
-1. **Pick the kind** (${Object.keys(KINDS).join(', ')}; a project can be several, or none) **and the stakes:** ${Object.entries(STAKES)
-    .map(([k, v]) => `*${k}* (${v.charAt(0).toLowerCase()}${v.slice(1)})`)
-    .join(', ')}.
-2. **Read.** Read all the source if it's under ${BUDGET.toLocaleString('en-US')} lines. Otherwise read about that much, starting with the biggest files that others depend on. Then read the README and the tests.
-3. **Run** the tests and the README's first steps, if you can.
+Another question? ${otherRubrics(name)}
+
+**Can you run commands?** Then run \`${COMMAND} ${scan}\` in the project and follow what it prints. It installs nothing, answers the mechanical checks, and prints only the checks that apply. (It needs Node 18 or later.)
+
+**Can't?** Everything is below.
+
+1. **Pick the kind:** ${Object.keys(KINDS).join(', ')}. A project can be several, or none.
+2. **Read.** ${rubric.onlyChange ? 'Read the change first, then the code around it. Leave out problems that were there before.' : read}
+3. **Run** the tests${picks.has('quickstart') ? " and the README's first steps" : ''}, if you can.
 4. **Answer** every check, one line each: \`id answer file:line | what's wrong | how to fix it\`, or for a pass, \`id pass file | what you did and saw\`.
 
-${FORMAT}
+${sampleSheet(checks, { rubric: name })}
 
 ${RULES}
 
-5. **Score.** Add up the points of every check you answered \`pass\`, plus half for \`part\` (nothing for \`part\` when stakes are critical). Divide by the points of every check you answered \`pass\`, \`part\` or \`fail\`, and multiply by 100. **A** is 90 or more, **B** 80, **C** 70, **D** 60, and **F** below that. If any blocker (⛔) failed, the grade is **F**; also say what it would be with the blocker fixed. If you answered less than three quarters of the points, say it's not graded yet.
-6. **Report** the grade, then what to fix first: blockers, then the failed checks with the most points. Or paste your answers at ${SITE} to get the full report.
+5. **Score.** Add up the points of every check you answered \`pass\`, plus half for \`part\`. Divide by the points of every check you answered \`pass\`, \`part\` or \`fail\`, and multiply by 100. **A** is 90 or more, **B** 80, **C** 70, **D** 60, and **F** below that.${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what it would be with the blocker fixed.' : ''} If you answered less than three quarters of the points, say it's not graded yet.
+6. **Report** the question with its answer (${words}) and the grade, then ${rubric.praiseFirst ? 'what went well, then what to work on' : 'what to fix first: blockers, then the failed checks with the most points'}. Or paste your answers at ${SITE} to get the full report.
 
-## Checks for every project
-Points are in brackets. With *prototype* stakes, answer only: ${core
-    .filter((c) => c.core)
-    .map((c) => c.id)
-    .join(', ')}.
+## Checks
+Points are in brackets.
 
-${byArea(core)}
-
-${packs.join('\n\n')}
-`;
+${byArea(checks.filter((c) => !c.kinds))}
+${packs.length ? `\n${packs.join('\n\n')}\n` : ''}`;
 }
+
+/** The rubrics by name, for the command line. */
+const rubricList = () =>
+  Object.entries(RUBRICS)
+    .map(([name, { asks, about }]) => `  ${name.padEnd(10)} ${asks}\n${' '.repeat(13)}${about}`)
+    .join('\n');
 
 // ---------- src/cli.mjs ----------
 // The command line. Everything that touches files, git or the terminal is here; the rest of the code is pure.
@@ -1929,7 +2380,7 @@ ${packs.join('\n\n')}
 const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
 
   scan [DIR]            print the brief: what to read, what to answer, and what's already settled
-      --since REF       grade only what this branch changed since it left REF
+      --since REF       grade only what this branch changed since it left REF (with the change rubric)
       --answers FILE    re-grade: list the earlier answers that the changes since then may have made stale
       --json            the raw facts and leads
   score FILE [DIR]      turn answers into a report; exits 2 when an answer doesn't hold up
@@ -1937,19 +2388,22 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
       --save            also keep the answers in the project, as code-grade.txt
   check [DIR]           for CI: score the saved answers against the code as it is now
       --min LETTER      exit 1 below this grade, or when there are no saved answers
-  rubric                print the whole method on one page
+  rubrics               list the rubrics: each one answers a question
+  rubric [NAME]         print one rubric, with the whole method, on one page
 
+  --rubric R            ${Object.keys(RUBRICS).join(', ')}
+                        (overall when left out), a shared rubric's link or code, or a .json file
+  --strict              "part" earns nothing, and every blocker needs an answer
   --kind a,b            ${Object.keys(KINDS).join(', ')}, or none (guessed when left out)
-  --stakes S            ${Object.keys(STAKES).join(', ')} (normal when left out)
   --version, --help
 
-Settings that belong to the project go in code-grade.json: kinds, stakes, ignore, skip, weights and checks.`;
+Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, skip, weights, add and checks.`;
 
 const MAX_BYTES = 1_000_000; // a bigger file isn't read as code
 const MAX_COMPARED = 100_000_000; // nor is one this big compared with its earlier self
 const SAVED = 'code-grade.txt';
-const FLAGS_WITH_VALUES = ['kind', 'stakes', 'since', 'answers', 'min'];
-const FLAGS = [...FLAGS_WITH_VALUES, 'json', 'save', 'help', 'version'];
+const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min'];
+const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'help', 'version'];
 
 class Refusal extends Error {}
 const refuse = (message) => {
@@ -2101,12 +2555,40 @@ function removedNames(project) {
     .map(([name, path]) => ({ where: path, means: `public in ${before}, gone in ${now}`, line: name }));
 }
 
-/** Kinds and stakes: a flag wins, then the answer sheet, then code-grade.json, then the scanner's guess. */
-function settle(project, flags, head = {}) {
-  const custom = settingsOf(project);
-  const asked = settingsIn({ kind: flags.kind ?? head.kind, stakes: flags.stakes ?? head.stakes });
-  if (asked.problem) refuse(asked.problem);
-  return { custom, stakes: asked.stakes ?? custom.stakes ?? 'normal', kinds: asked.kinds ?? custom.kinds };
+/** The rubric that --rubric names: a built-in one, a shared one, or a file. */
+function rubricAsked(text, node) {
+  if (!text.endsWith('.json')) {
+    const { custom, problem } = readRubric(text);
+    return custom ?? refuse(problem);
+  }
+  let custom;
+  try {
+    custom = JSON.parse(readFile(text, node));
+  } catch (e) {
+    refuse(e instanceof Refusal ? e.message : `${text} isn't valid JSON: ${e.message}`);
+  }
+  const problems = customProblems(custom);
+  return problems.length ? refuse(`Fix ${text} first:\n- ${problems.join('\n- ')}`) : custom;
+}
+
+/**
+ * The rubric and the kinds. A flag wins, then the answer sheet, then code-grade.json, then the scanner's guess. A rubric that
+ * was asked for replaces the project's own, so a project can't soften somebody else's.
+ */
+function settle(project, flags, node, head = {}) {
+  const own = settingsOf(project);
+  const named = settingsIn({ kind: flags.kind ?? head.kind, rubric: flags.rubric ? undefined : head.rubric });
+  if (named.problem) refuse(named.problem);
+  const asked = flags.rubric ? rubricAsked(flags.rubric, node) : (named.rubric ?? (flags.since ? { rubric: 'change' } : null));
+  const custom = asked ? withRubric(own, asked) : own;
+  return { custom: flags.strict ? { ...custom, strict: true } : custom, kinds: named.kinds ?? own.kinds, isOwn: !asked && !flags.strict };
+}
+
+/** The last changes, newest first. An incomplete clone can't say who did how much, so there it's only the last one. */
+function historyOf(project) {
+  const log = (project.git('log', '-n', '3000', '--no-merges', '--format=%aI%x09%aN') ?? '').split('\n').filter(Boolean);
+  const cut = project.git('rev-parse', '--is-shallow-repository')?.trim() === 'true';
+  return log.slice(0, cut ? 1 : undefined).map((line) => ({ date: line.split('\t')[0], author: line.split('\t')[1] ?? '' }));
 }
 
 function churnOf(project) {
@@ -2116,8 +2598,8 @@ function churnOf(project) {
   return churn;
 }
 
-const scanProject = (project, kinds, { ignore } = {}) => {
-  const scanned = scan(project.files, { kinds, ignore, churn: churnOf(project) });
+const scanProject = (project, kinds, { ignore } = {}, changed = null) => {
+  const scanned = scan(project.files, { kinds, ignore, changed, churn: churnOf(project), history: historyOf(project) });
   if (!scanned.size.lines) refuse(`No source code found in ${project.dir}.`);
   const gone = scanned.kinds.includes('library') ? removedNames(project) : [];
   if (gone.length) scanned.leads.versioning = { total: gone.length, shown: gone.slice(0, 6) };
@@ -2183,40 +2665,45 @@ function regradeNote(project, sheet, file) {
 Answer again: ${staleAnswers(sheet, changed, ['runs']).join(', ') || 'none of them cites a changed file'}. For the other checks, read only the diff (\`git diff ${from}\`) and change an answer only if the diff changes it. Then put the new commit in the first line.`;
 }
 
-function changeNote(project, ref) {
+/** What a branch changed: the files, and what to tell the grader. */
+function changeOf(project, ref) {
   const from = branchPoint(project, ref);
-  const changed = changedSince(project, from) ?? refuse(`Can't tell what changed since ${ref}. ${gitSays(project)}`);
-  if (!changed.length) refuse(`Nothing has changed since ${ref}.`);
-  return `**Grade only the change** since ${ref} (\`git diff ${from}\`): ${changed.join(', ')}.
-Each check asks whether the change breaks it. Answer \`na\` for a check the change doesn't touch, and leave out problems that were there before.`;
+  const files = changedSince(project, from) ?? refuse(`Can't tell what changed since ${ref}. ${gitSays(project)}`);
+  if (!files.length) refuse(`Nothing has changed since ${ref}.`);
+  const note = `**Grade only the change** since ${ref} (\`git diff ${from}\`): ${files.join(', ')}.
+Answer \`na\` for a check the change doesn't touch, and leave out problems that were there before.`;
+  return { files, note };
 }
 
 function runScan([dir = '.'], flags, node) {
   const project = openProject(dir, node);
   const sheet = flags.answers ? parseAnswers(readFile(flags.answers, node), project.has) : null;
-  const { custom, stakes, kinds } = settle(project, flags, sheet?.head);
-  const scanned = scanProject(project, kinds, custom);
+  const { custom, kinds, isOwn: own } = settle(project, flags, node, sheet?.head);
+  const change = flags.since && !sheet ? changeOf(project, flags.since) : null;
+  const scanned = scanProject(project, kinds, custom, change?.files);
   if (flags.json) {
     const facts = Object.fromEntries(Object.keys(scanned.facts).map((id) => [id, factFor(scanned.facts, id, scanned.kinds)]));
     return { text: JSON.stringify({ ...scanned, facts }, null, 2) };
   }
   const where = dir === '.' ? '' : ` ${dir}`;
-  const change = sheet ? regradeNote(project, sheet, flags.answers) : flags.since ? changeNote(project, flags.since) : '';
-  if (change === null) {
+  const note = sheet ? regradeNote(project, sheet, flags.answers) : (change?.note ?? '');
+  if (note === null) {
     return {
       text: `Nothing has changed since ${flags.answers} was written, so its answers still stand. Score them with: ${node.command} score ${flags.answers}${where}`,
     };
   }
   const repo = `${project.name} @ ${project.commit || 'no commit'}`;
-  return { text: brief(scanned, { repo, stakes, custom, change, scoreCommand: `${node.command} score answers.txt${where}` }) };
+  const sheetRubric = own && Object.keys(custom).some((k) => !['kinds', 'ignore'].includes(k)) ? 'own (code-grade.json)' : rubricCode(custom);
+  return { text: brief(scanned, { repo, custom, sheetRubric, change: note, scoreCommand: `${node.command} score answers.txt${where}` }) };
 }
 
-function gradeSheet(project, text, flags) {
+function gradeSheet(project, text, flags, node) {
   const sheet = parseAnswers(text, project.has);
-  const { custom, stakes, kinds } = settle(project, flags, sheet.head);
+  const { custom, kinds } = settle(project, flags, node, sheet.head);
   const scanned = scanProject(project, kinds, custom);
-  const about = { kinds: scanned.kinds, stakes, custom };
-  const problems = sheetProblems(sheet.answers, checksFor(about), project.lineCount);
+  const about = { kinds: scanned.kinds, custom };
+  const checks = checksFor(about);
+  const problems = sheetProblems(sheet.answers, checks, project.lineCount, askedOf(checks, scanned.facts, scanned.kinds));
   const g = grade({ ...about, facts: scanned.facts, answers: sheet.answers, repo: sheet.head.repo ?? project.name });
   return { sheet, g, problems };
 }
@@ -2230,7 +2717,7 @@ function runScore([file, dir = '.'], flags, node) {
   if (!file) refuse('Which file has the answers? For example: score answers.txt');
   const project = openProject(dir, node);
   const text = readFile(file, node);
-  const { g, problems } = gradeSheet(project, text, flags);
+  const { g, problems } = gradeSheet(project, text, flags, node);
   if (flags.save && !problems.length) save(node.path.join(dir, SAVED), text, node);
   const todo = problems.length ? `Fix these in ${file} and score it again${flags.save ? ' (not saved yet)' : ''}:\n- ${problems.join('\n- ')}\n` : '';
   return {
@@ -2241,10 +2728,10 @@ function runScore([file, dir = '.'], flags, node) {
 }
 
 /** The scanner's facts alone, for a project whose checks nobody has answered yet. */
-function factsOnly(project, flags) {
-  const { stakes, kinds, custom } = settle(project, flags);
+function factsOnly(project, flags, node) {
+  const { kinds, custom } = settle(project, flags, node);
   const scanned = scanProject(project, kinds, custom);
-  const { results } = grade({ kinds: scanned.kinds, stakes, custom, facts: scanned.facts });
+  const { results } = grade({ kinds: scanned.kinds, custom, facts: scanned.facts });
   const short = results.filter((r) => ['fail', 'part'].includes(r.verdict)).map((r) => `- **${r.id}** (${r.verdict}): ${r.problems[0].problem}`);
   return `# Code Grader\n\nNo ${SAVED} in this project yet, so only the scanner's facts were checked.\n\n${short.join('\n') || 'All of them are fine.'}\n`;
 }
@@ -2255,8 +2742,12 @@ function runCheck([dir = '.'], flags, node) {
   const project = openProject(dir, node);
   const saved = project.files.find((f) => f.path === SAVED)?.text;
   if (!saved)
-    return { text: factsOnly(project, flags), note: min ? `There is no ${SAVED} to grade, so this can't be shown to reach ${min}.\n` : '', code: min ? 1 : 0 };
-  const { sheet, g, problems } = gradeSheet(project, saved, flags);
+    return {
+      text: factsOnly(project, flags, node),
+      note: min ? `There is no ${SAVED} to grade, so this can't be shown to reach ${min}.\n` : '',
+      code: min ? 1 : 0,
+    };
+  const { sheet, g, problems } = gradeSheet(project, saved, flags, node);
   const from = commitIn(sheet.head);
   const changed = from ? changedSince(project, from) : [];
   const stale = changed ? staleAnswers(sheet, changed) : [];
@@ -2277,10 +2768,11 @@ function runCheck([dir = '.'], flags, node) {
 
 /** Each command, how many words it takes, and its options. */
 const COMMANDS = {
-  scan: [runScan, 1, ['since', 'answers', 'json', 'kind', 'stakes']],
-  score: [runScore, 2, ['json', 'save', 'kind', 'stakes']],
-  check: [runCheck, 1, ['min', 'kind', 'stakes']],
-  rubric: [() => ({ text: handbook() }), 0, []],
+  scan: [runScan, 1, ['since', 'answers', 'json', 'rubric', 'strict', 'kind']],
+  score: [runScore, 2, ['json', 'save', 'rubric', 'strict', 'kind']],
+  check: [runCheck, 1, ['min', 'rubric', 'strict', 'kind']],
+  rubric: [([name = 'overall']) => ({ text: Object.hasOwn(RUBRICS, name) ? handbook(name) : refuse(`${unknownRubric(name)}.`) }), 1, []],
+  rubrics: [() => ({ text: rubricList() }), 0, []],
 };
 
 /** Run one command and return { text, note, code }. Mistakes in the input come back as a sentence, not a stack trace. */
@@ -2332,6 +2824,6 @@ async function main(argv) {
   if (summary && text && argv[0] === 'check') tools.fs.appendFileSync(summary, `${text}\n${note}`);
 }
 
-globalThis.codeGrader = { VERSION, AREAS, KINDS, STAKES, WEIGHTS, CHECKS, checksFor, customProblems, scan, isOwn, worthReading, grade, parseAnswers, parsePlace, excerpt, answerProblems, commitIn, lineCounter, placesIn, letterFor, brief, report, afterBlockers, settingsIn, hideSecrets, handbook, SITE };
+globalThis.codeGrader = { VERSION, AREAS, KINDS, RUBRICS, WORDS, WEIGHTS, CHECKS, checksFor, customProblems, picksOf, questionOf, readRubric, rubricCode, rubricName, withRubric, askedOf, pageOf, scan, isOwn, worthReading, grade, parseAnswers, parsePlace, excerpt, answerProblems, commitIn, lineCounter, placesIn, letterFor, brief, report, afterBlockers, settingsIn, hideSecrets, handbook, SITE };
 if (typeof document === 'undefined' && typeof process !== 'undefined' && !globalThis.codeGraderNoMain) main(process.argv.slice(2));
 })();

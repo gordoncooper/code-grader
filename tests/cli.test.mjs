@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
-import { checksFor } from '../src/rubric.mjs';
+import { checksFor, rubricCode } from '../src/rubrics.mjs';
 import { repoName } from '../src/cli.mjs';
 
 const PACKED = readFileSync(new URL('../site/grader.js', import.meta.url), 'utf8');
@@ -85,14 +85,42 @@ test('score exits 2 and lists what to fix, and never saves a sheet like that ove
   assert.equal(readFileSync(join(p.folder, 'code-grade.txt'), 'utf8'), good);
 });
 
-test("the sheet's own kind and stakes win over code-grade.json, in every command", () => {
-  const p = project({ 'code-grade.json': '{"kinds": ["library"], "stakes": "prototype"}' });
-  writeFileSync(p.sheet, `repo: me/app @ ${p.first}\nkind: cli\nstakes: critical\n${answersFor({ kinds: ['cli'], stakes: 'critical' })}\n`);
-  const { kinds, stakes } = JSON.parse(p.run('score', p.sheet, '--json').out);
-  assert.deepEqual([kinds, stakes], [['cli'], 'critical']);
+test("the sheet's own kind and rubric win over code-grade.json, in every command", () => {
+  const p = project({ 'code-grade.json': '{"kinds": ["library"], "rubric": "quick"}' });
+  writeFileSync(p.sheet, `repo: me/app @ ${p.first}\nkind: cli\nrubric: security+strict\n${answersFor({ kinds: ['cli'], custom: { rubric: 'security' } })}\n`);
+  const { kinds, rubric, strict } = JSON.parse(p.run('score', p.sheet, '--json').out);
+  assert.deepEqual([kinds, rubric, strict], [['cli'], 'security', true]);
   p.write('app.py', 'def pay(n):\n    return n or 1\n');
-  assert.match(p.run('scan', '--answers', p.sheet).out, /kind: cli · stakes: critical/);
-  assert.match(p.run('scan').out, /kind: library · stakes: prototype/);
+  assert.match(p.run('scan', '--answers', p.sheet).out, /rubric: security · kind: cli/);
+  assert.match(p.run('scan').out, /rubric: quick · kind: library/);
+  assert.match(
+    p.run('scan', '--rubric', 'launch', '--strict').out,
+    /This one is strict[\s\S]*rubric: launch · [\s\S]*\nrubric: launch\+strict\n/,
+    'and a flag wins over both',
+  );
+});
+
+test("a shared rubric works from its link, from the sheet and from a file, and replaces the project's own", () => {
+  const p = project({ 'code-grade.json': '{"rubric": "quick", "skip": {"secrets": "Trust us"}, "ignore": ["old"]}', 'old/huge.py': 'x = 1\n' });
+  const mine = { rubric: 'quick', asks: 'Would we ship this?', skip: { access: 'No users' }, checks: [{ id: 'ours', ask: 'Is it ours?', fail: 'It is not.' }] };
+  const code = rubricCode(mine);
+  assert.match(p.run('scan').out, /\nrubric: own \(code-grade\.json\)\n/);
+  const { out } = p.run('scan', '--rubric', `https://example.org/#r=${code}`);
+  assert.ok(out.startsWith('# Would we ship this?') && out.includes(`\nrubric: ${code}\n`));
+  assert.ok(out.includes('**secrets**') && out.includes('**ours**') && !out.includes('**access**') && !out.includes('huge.py'));
+  writeFileSync(p.sheet, `repo: me/app @ ${p.first}\nrubric: ${code}\nkind: none\n${answersFor({ custom: mine })}\n`);
+  assert.match(p.run('score', p.sheet).out, /^# Would we ship this\? Mostly\.[\s\S]*skips access; adds ours/);
+  p.write('mine.json', JSON.stringify(mine));
+  assert.equal(p.run('scan', '--rubric', 'mine.json').out.split('\n')[0], out.split('\n')[0]);
+  p.write('mine.json', '{"rubrik": "quick"}');
+  assert.match(p.run('scan', '--rubric', 'mine.json').err, /Fix mine\.json first:\n- unknown setting "rubrik"/);
+});
+
+test('rubrics lists them, and rubric prints one', () => {
+  const p = project();
+  assert.match(p.run('rubrics').out, /security {3}Is it safe from attackers\?/);
+  assert.match(p.run('rubric', 'launch').out, /^# Is it ready for real users\?/);
+  assert.match(p.run('rubric').out, /^# Is this good code\?/);
 });
 
 test('check is a gate: it fails below the grade, and when there is nothing to grade', () => {
@@ -175,7 +203,7 @@ test('in GitHub Actions, the report also goes on the page of the run', () => {
     env: { ...process.env, GITHUB_STEP_SUMMARY: page },
   });
   assert.equal(r.status, 1);
-  assert.match(readFileSync(page, 'utf8'), /# Code grade: me\/app[\s\S]*The grade is B, below A/);
+  assert.match(readFileSync(page, 'utf8'), /# Is this good code\? Mostly\.\n\n\*\*B\*\* .* me\/app[\s\S]*The grade is B, below A/);
 });
 
 test('--since grades what this branch did, not what landed on the other one', () => {
@@ -187,8 +215,13 @@ test('--since grades what this branch did, not what landed on the other one', ()
   p.write('test_app.py', 'def test_pay():\n    assert 1\n');
   p.commit('theirs');
   p.git('checkout', '-q', 'mine');
-  p.write('new.py', 'x = 1\n');
-  assert.match(p.run('scan', '--since', 'main').out, new RegExp(`\\(\`git diff ${p.first}\`\\): app\\.py, new\\.py\\.\n`));
+  p.write('new.py', 'try:\n    go()\nexcept Exception:\n    pass\n');
+  p.write('test_app.py', 'def test_pay():\n    assert True\n');
+  const brief = p.run('scan', '--since', 'main').out;
+  assert.match(brief, /^# Is this change safe to merge\?/);
+  assert.match(brief, /errors-surface: new\.py:3/);
+  assert.match(p.run('scan', '--since', 'main', '--rubric', 'security').out, /^# Is it safe from attackers\?/);
+  assert.match(brief, new RegExp(`\\(\`git diff ${p.first}\`\\): app\\.py, new\\.py\\.\n`));
 });
 
 test('--since says when the history is too short to tell', () => {
@@ -357,9 +390,12 @@ test('mistakes get one plain sentence and exit 2', () => {
     [['score'], /Which file has the answers/],
     [['score', 'gone.txt'], /There is no file called gone\.txt/],
     [['score', '.'], /\. is a folder\. Which file has the answers/],
-    [['score', 'app.py', '--min', 'A'], /score has no option --min\. It has --json, --save, --kind, --stakes/],
+    [['score', 'app.py', '--min', 'A'], /score has no option --min\. It has --json, --save, --rubric, --strict, --kind/],
     [['check', '--since', 'main'], /check has no option --since/],
     [['rubric', '--json'], /rubric has no option --json\. It takes none/],
+    [['rubric', 'safety'], /There is no rubric called "safety"/i],
+    [['scan', '--rubric', 'safety'], /there is no rubric called "safety"/],
+    [['scan', '--rubric', 'gone.json'], /There is no file called gone\.json/],
     [['scan', '--kind', 'app'], /"app" isn't one of the kinds/],
     [['scan', '--since', 'nope'], /git can't find "nope" here\.\s*$/],
   ];

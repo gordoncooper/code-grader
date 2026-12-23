@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CHECKS } from '../src/rubric.mjs';
+import { CHECKS } from '../src/checks.mjs';
 import { mark } from '../evals/mark.mjs';
 import { keyOf, plant } from '../evals/plant.mjs';
 

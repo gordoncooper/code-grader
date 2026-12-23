@@ -258,6 +258,34 @@ function styleKept(files) {
     : verdict('fail', 'No formatter or linter is set up');
 }
 
+function holesReportable(files) {
+  const f = has(files, /^(\.github\/|docs\/)?SECURITY(\.\w+)?$/i);
+  return f ? verdict('pass', 'Security policy found', [f.path]) : verdict('fail', 'No security policy (SECURITY.md)');
+}
+
+const YEAR = 365 * 24 * 3600 * 1000;
+const BOT = /\[bot\]|\bbot\b|dependabot|renovate/i;
+
+/** Upkeep, from the project's history: [{ date, author }], newest first. */
+function upkeep(history, now) {
+  const byPeople = history.filter((c) => !BOT.test(c.author));
+  if (!byPeople.length) return {};
+  const age = now - Date.parse(byPeople[0].date);
+  const last = `Last changed on ${byPeople[0].date.slice(0, 10)}`;
+  const recent = byPeople.filter((c) => now - Date.parse(c.date) < YEAR);
+  const counts = {};
+  for (const { author } of recent) counts[author.toLowerCase()] = (counts[author.toLowerCase()] ?? 0) + 1;
+  const share = pct(Math.max(0, ...Object.values(counts)), recent.length);
+  const people = Object.keys(counts).length;
+  const spread = `${count(people, 'person', 'people')} made the ${count(recent.length, 'change')} of the last year; one of them made ${share}%`;
+  return {
+    alive: verdict(age > 2 * YEAR ? 'fail' : age > YEAR ? 'part' : 'pass', last),
+    ...(recent.length >= 5 && {
+      shared: verdict(share > 95 ? 'fail' : share > 80 ? 'part' : 'pass', people === 1 ? 'One person made every change of the last year' : spread),
+    }),
+  };
+}
+
 function licensed(files) {
   const f = has(files, /^(LICEN[CS]E|COPYING|UNLICENSE)[^/]*$/i);
   return f ? verdict('pass', 'License file found', [f.path]) : verdict('fail', 'No license file');
@@ -297,7 +325,72 @@ const LEADS = [
   ],
   ['injection', /\.innerHTML\s*=|dangerouslySetInnerHTML|v-html|\{@html|bypassSecurityTrust|\[innerHTML\]/, 'puts raw HTML on the page'],
   ['safe-defaults', /verify\s*=\s*False|InsecureSkipVerify:\s*true|rejectUnauthorized:\s*false|CURLOPT_SSL_VERIFYPEER,\s*(0|false)/, 'TLS checks are off'],
-  ['safe-defaults', /\b(md5|sha1)\s*\(|createHash\(\s*["'](md5|sha1)/i, 'a weak hash; fine for checksums, not for secrets'],
+  ['crypto', /\b(md5|sha1)\s*\(|createHash\(\s*["'](md5|sha1)/i, 'a weak hash; fine for checksums, not for secrets'],
+  ['crypto', /MODE_ECB|createCipher\(|\bDES\b|\brc4\b/i, 'an old or broken cipher'],
+  [
+    'crypto',
+    /(token|secret|password|session|otp|code|nonce|key)\w*\s*[:=].*(Math\.random\(|random\.(random|randint|choice)\(|\brand\(|rand\.Int)/i,
+    'a guessable random number where a secret one may be needed',
+  ],
+  [
+    'sign-in',
+    /jwt\.decode\(|verify_signature["']?\s*:\s*False|algorithms?["']?\s*[:=]\s*\[?\s*["']none|ignoreExpiration/i,
+    'a token that may be read without being checked',
+  ],
+  ['sign-in', /\b(md5|sha1|sha256|sha512)\b.*passw|passw\w*.*\b(md5|sha1|sha256|sha512)\b/i, 'a password and a fast hash'],
+  [
+    'server-decides',
+    /\b(req|request)\.(body|json|form|data|query|params)\b.*\b(price|amount|total|role|is_?admin|owner|user_?id|discount|credits)\b/i,
+    'something valuable, taken from the request',
+  ],
+  [
+    'server-fetch',
+    /\b(fetch|axios(\.\w+)?|requests\.\w+|urlopen|http\.Get|got)\(\s*(req|request|params|args|body|query|url|target|input)\b|\bredirect\(\s*(req|request|params|args|next|url)\b/,
+    'opens or forwards to an address that may come from outside',
+  ],
+  [
+    'browser-guards',
+    /csrf_exempt|\b(set_cookie|res\.cookie|setCookie|http\.SetCookie)\(|origin:\s*(true|["']\*["'])|\bcors\(\s*\)|supports_credentials/,
+    'a cookie or a cross-site setting',
+  ],
+  ['fails-closed', /catch\s*(\([^)]*\))?\s*\{\s*(return\s+(true|next\(\))|next\(\))|except[^:]*:\s*return\s+True/, 'an error that may let a request through'],
+  [
+    'prompt-safe',
+    /\b(openai|anthropic|generativeai|langchain|ollama)\b|chat\.completions|messages\.create\(|generateContent\(|generateText\(/i,
+    'talks to an AI model',
+  ],
+  ['memory-safe', /\b(strcpy|strcat|sprintf|gets|memcpy|alloca)\(|\bunsafe\b/, 'memory handled by hand', ['C', 'C++', 'Rust', 'Go']],
+  [
+    'build-trust',
+    /pull_request_target|curl [^|\n]*\|\s*(sudo )?(ba)?sh\b|uses:\s*(?!actions\/|\.\/)[^@\s]+@(main|master|v?\d+)\b/,
+    "somebody else's code in a build",
+    null,
+    'all',
+  ],
+  ['light', /"(pre|post)?install"\s*:/, 'runs a script when it is installed', null, 'manifest'],
+  [
+    'for-real',
+    /\b(not implemented|coming soon|placeholder|mock(ed)? data|dummy data|lorem ipsum|simulat(e|ed|ing) (an? )?(api|call|request|delay|response|network))\b|NotImplementedError|\bunimplemented!|\btodo!\(/i,
+    'may only look finished',
+    null,
+    'source',
+    null,
+    'text',
+  ],
+  [
+    'tests-honest',
+    /expect\(true\)\.|assert\.ok\(true\)|assert True\b|assertTrue\(true\)|toBeDefined\(\);?\s*$/i,
+    'a test that may prove nothing',
+    null,
+    'test',
+  ],
+  [
+    'way-back',
+    /\bDROP (TABLE|COLUMN)\b|\bdrop_(column|table)\(|\bRENAME (TO|COLUMN)\b|IrreversibleMigration/i,
+    "a data change that can't simply be undone",
+    null,
+    'all',
+  ],
   ['safe-defaults', /\bDEBUG\s*=\s*True\b|debug\s*=\s*True\)|Access-Control-Allow-Origin["'],?\s*:?\s*["']\*/, 'an open or debug setting'],
   [
     'errors-surface',
@@ -363,16 +456,18 @@ const LEADS = [
 const MARKUP = /\.(html?|jsx|tsx|vue|svelte|ts|js)$/;
 const PER_CHECK = 4;
 
-function placesToLook(files, code) {
+function placesToLook(files, code, changed) {
   const roles = {
     source: code.filter((f) => f.role === 'source'),
     test: code.filter((f) => f.role === 'test'),
     all: files.filter((f) => f.text && worthReading(f.path)),
+    manifest: files.filter((f) => f.text && /(^|\/)package\.json$/.test(f.path) && worthReading(f.path)),
     markup: files.filter((f) => f.text && MARKUP.test(f.path) && worthReading(f.path) && !TEST_PATH.test(f.path)),
   };
   const found = {};
-  for (const [check, pattern, means, , role = 'source', unless, field = 'code'] of LEADS) {
+  for (const [check, pattern, means, languages, role = 'source', unless, field = 'code'] of LEADS) {
     for (const f of roles[role]) {
+      if ((languages && !languages.includes(f.lang.name)) || (changed && !changed.includes(f.path))) continue;
       (f[field] ?? f.text).split('\n').forEach((line, i) => {
         if (line.length > 500 || !pattern.test(line) || unless?.test(line)) return;
         (found[check] ??= []).push({ path: f.path, n: i + 1, means, line });
@@ -518,8 +613,11 @@ function isGenerated(text) {
     });
 }
 
-/** Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left out. */
-export function scan(all, { kinds, churn = {}, ignore = [] } = {}) {
+/**
+ * Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left
+ * out. With `changed`, a list of paths, only those files are searched for leads. `history` is [{ date, author }], newest first.
+ */
+export function scan(all, { kinds, churn = {}, ignore = [], changed = null, history = [], now = Date.now() } = {}) {
   const files = all
     .filter((f) => !ignore.some((folder) => f.path === folder || f.path.startsWith(`${folder.replace(/\/$/, '')}/`)))
     .map((f) => (f.text && isGenerated(f.text) ? { ...f, text: null, generated: true } : f));
@@ -544,8 +642,10 @@ export function scan(all, { kinds, churn = {}, ignore = [] } = {}) {
       ci: continuousTests(files),
       'locked-deps': lockedVersions(files, code),
       license: licensed(files),
+      'report-holes': holesReportable(files),
+      ...upkeep(history, now),
     },
-    leads: placesToLook(files, code),
+    leads: placesToLook(files, code, changed),
     read: readingOrder(source, churn),
     commands: commandsFound(files),
   };

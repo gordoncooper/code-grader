@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checksFor } from '../src/rubric.mjs';
+import { checksFor } from '../src/rubrics.mjs';
 import { excerpt, grade, letterFor, lineCounter, parseAnswers, placesIn, settingsIn, sheetProblems } from '../src/score.mjs';
 import { report } from '../src/render.mjs';
 
@@ -29,9 +29,13 @@ this line fails to be an answer`);
 });
 
 test('an answer survives Windows line endings, bars in code, and a sheet names its own settings', () => {
-  const { head, answers } = parseAnswers('kind: cli\r\nstakes: critical\r\nbad-input fail a.js:1 | `a || b` hides 0 | Use a ?? b | or test for null\r\n');
+  const { head, answers } = parseAnswers(
+    'kind: cli\r\nrubric: security+strict\r\nbad-input fail a.js:1 | `a || b` hides 0 | Use a ?? b | or test for null\r\n',
+  );
   assert.deepEqual([answers[0].problem, answers[0].fix], ['`a || b` hides 0', 'Use a ?? b | or test for null']);
-  assert.deepEqual(settingsIn(head), { kinds: ['cli'], stakes: 'critical' });
+  assert.deepEqual(settingsIn(head), { kinds: ['cli'], rubric: { rubric: 'security', strict: true } });
+  assert.deepEqual(settingsIn({ rubric: 'own (code-grade.json)' }), { kinds: undefined }, "the project's own");
+  assert.match(settingsIn({ rubric: 'safety' }).problem, /no rubric called "safety"/);
   assert.match(settingsIn({ kind: 'app' }).problem, /"app" isn't one of the kinds/);
   assert.deepEqual(settingsIn({ kind: 'none' }).kinds, []);
 });
@@ -66,9 +70,9 @@ test('a failed blocker is an F that says what fixing it gives; a partial one is 
   assert.match(report(graded(worse)), /Fixing them alone still leaves an \*\*F\*\*/);
 });
 
-test('critical stakes give nothing for "part", and want every blocker answered', () => {
-  assert.ok(graded({ 'main-paths': 'part' }, { stakes: 'critical' }).score < graded({ 'main-paths': 'part' }).score);
-  assert.equal(graded({ access: 'skip' }, { stakes: 'critical' }).letter, null);
+test('a strict rubric gives nothing for "part", and wants every blocker answered', () => {
+  assert.ok(graded({ 'main-paths': 'part' }, { custom: { strict: true } }).score < graded({ 'main-paths': 'part' }).score);
+  assert.equal(graded({ access: 'skip' }, { custom: { strict: true } }).letter, null);
   assert.equal(graded({ access: 'skip' }).letter, 'A');
 });
 
@@ -141,7 +145,7 @@ test('the report leads with the grade, shows the cited code, and admits a change
   const custom = { skip: { races: 'One process' } };
   const answers = all('pass', { 'main-paths': 'fail' }).filter((a) => a.id !== 'races');
   const text = report(grade({ answers, custom, repo: 'me/app' }), { codeAt: () => 'x = 1' });
-  assert.match(text, /^# Code grade: me\/app\n\n\*\*A\*\* · 9\d\/100/);
+  assert.match(text, /^# Is this good code\? Yes\.\n\n\*\*A\*\* · 9\d\/100 · me\/app/);
   assert.match(text, /1\. ❌ \*\*main-paths\*\* → A \(100\)\n {3}p \(`a\.py:1`\)\n\n {3}```\n {3}x = 1\n {3}```\n {3}\*\*Fix:\*\* f/);
   assert.match(text, /Changed rubric: this project skips races/);
 });

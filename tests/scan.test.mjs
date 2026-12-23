@@ -71,6 +71,24 @@ test('style, size, copies and license are settled from the files', () => {
   assert.equal(fact({ LICENSE: 'MIT' }, 'license'), 'pass');
 });
 
+test('upkeep is read from the history, bots left out', () => {
+  const now = Date.parse('2026-12-01');
+  const facts = (...commits) => {
+    const history = commits.flatMap(([author, daysAgo, n = 1]) =>
+      Array.from({ length: n }, () => ({ author, date: new Date(now - daysAgo * 86_400_000).toISOString() })),
+    );
+    const { alive, shared } = scan([{ path: 'a.py', text: 'x = 1' }], { history, now }).facts;
+    return [alive?.verdict, shared?.verdict];
+  };
+  assert.deepEqual(facts(['Ana', 10, 6], ['Bo', 20, 4]), ['pass', 'pass']);
+  assert.deepEqual(facts(['dependabot[bot]', 1, 50], ['Ana', 400, 9]), ['part', undefined], 'only a robot is still working on it');
+  assert.deepEqual(facts(['Ana', 800]), ['fail', undefined]);
+  assert.deepEqual(facts(['Ana', 5, 9], ['Bo', 5]), ['pass', 'part']);
+  assert.deepEqual(facts(['Ana', 5, 9], ['ana', 9]), ['pass', 'fail'], 'one person with two spellings');
+  assert.deepEqual(facts(), [undefined, undefined], 'no history, no verdict: a grader answers');
+  assert.equal(fact({ '.github/SECURITY.md': 'Write to us.' }, 'report-holes'), 'pass');
+});
+
 test('leads point at lines, and leave placeholders, comments and tests alone', () => {
   const { leads } = project({
     'src/app.py':
