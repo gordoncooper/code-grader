@@ -5,6 +5,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency: # a newer push to a pull request replaces the older one's run
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     name: tests (Node ${{ matrix.node }}, ${{ matrix.system }})
