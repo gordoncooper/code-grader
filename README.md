@@ -75,7 +75,7 @@ To keep that for the next grade, put it in the project's `code-grade.json`. The 
 { "accept": [{ "check": "boundaries", "where": "src/cli.py:40", "why": "One file is easier to follow here" }] }
 ```
 
-It's about that one place: when the code there has moved more than 20 lines, the finding counts again and somebody looks at it once more. What can cost others data, money or a secret can't be set aside, and neither can a failed blocker.
+Each entry is about one finding, the nearest one to that line. When the code there has moved more than 20 lines, the finding counts again and somebody looks at it once more. Two findings at the same line are told apart by `what`, the words of the finding, which the page fills in. What can cost others data, money or a secret can't be set aside, and neither can a failed blocker.
 
 ### Do the tests notice a mistake?
 

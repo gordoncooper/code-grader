@@ -114,8 +114,8 @@ export class Work {
   }
 
   /** Leaves a finding out of the grade, because it's on purpose. */
-  setAside(id, { where: [where] }, why) {
-    this.custom = { ...this.custom, accept: [...(this.custom.accept ?? []), { check: id, ...(where && { where }), why }] };
+  setAside(id, { where: [where], problem }, why) {
+    this.custom = { ...this.custom, accept: [...(this.custom.accept ?? []), { check: id, ...(where && { where }), what: problem, why }] };
     this.keep();
   }
 

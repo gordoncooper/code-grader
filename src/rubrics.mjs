@@ -157,7 +157,7 @@ const RUBRIC_SETTINGS = {
 const PROJECT_SETTINGS = {
   kinds: [isTexts, 'a list, like ["cli"]'],
   ignore: [isTexts, 'a list of folders'],
-  accept: [(v) => Array.isArray(v) && v.every(isObject), 'a list of findings that are on purpose, each with its check, where it is, and why'],
+  accept: [(v) => Array.isArray(v) && v.every(isObject), 'a list of findings that are on purpose, each with its check, where it is, what it says and why'],
 };
 const SETTINGS = { ...RUBRIC_SETTINGS, ...PROJECT_SETTINGS };
 
@@ -205,11 +205,12 @@ function nameProblems({ kinds = [], rubric = 'overall', add = [], skip = {}, wei
 /** Findings that the project set aside need a check that exists and a reason. */
 function choiceProblems({ accept = [], checks = [] }) {
   const known = (id) => BANK.has(id) || checks.some((c) => c.id === id);
-  return accept.flatMap(({ check, where, why, ...more }) => [
+  return accept.flatMap(({ check, where, what, why, ...more }) => [
     ...(known(check) ? [] : [`accept: no check called "${check}"`]),
     ...(isText(why) ? [] : [`accept: say why "${check}" is on purpose`]),
     ...(where === undefined || isText(where) ? [] : [`accept: "where" for "${check}" must be a file, a folder or file:line`]),
-    ...Object.keys(more).map((field) => `accept: unknown field "${field}" for "${check}" (use check, where, why)`),
+    ...(what === undefined || isText(what) ? [] : [`accept: "what" for "${check}" must be what the finding says`]),
+    ...Object.keys(more).map((field) => `accept: unknown field "${field}" for "${check}" (use check, where, what, why)`),
   ]);
 }
 

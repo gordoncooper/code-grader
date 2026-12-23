@@ -276,7 +276,8 @@ test('a choice is about one place, and lapses when the code there has moved away
     [['src/cli.py:20'], ['src/cli.py:19'], ['src/cli.py:60'], ['src/cli.py:61'], ['src/cli.py:1-300'], ['src/other.py:40'], ['src/cli.py']].map((w) =>
       isAside(w, accept),
     ),
-    [true, false, true, false, true, false, true],
+    [true, false, true, false, true, false, false],
+    'and one about the whole file is another finding',
   );
   assert.deepEqual([isAside(['a.py:3', 'src/cli.py:40'], accept), isAside([], accept)], [true, false], 'any of its places will do');
   assert.deepEqual(
@@ -284,6 +285,36 @@ test('a choice is about one place, and lapses when the code there has moved away
     [true, true, false],
   );
   assert.deepEqual([isAside([], at()), isAside(['src/cli.py:40'], at())], [true, false], 'without a place, it is for a finding without one');
+});
+
+test('one choice is about one finding, however close the next one is', () => {
+  const at = (line, problem) => ({ id: 'main-paths', verdict: 'part', where: [`src/a.rs${line && `:${line}`}`], problem, fix: '' });
+  const others = all('pass').filter((a) => a.id !== 'main-paths');
+  const leftOut = (list, ...accept) =>
+    withChoices(
+      [...others, ...list],
+      accept.map(([where, what]) => ({ check: 'main-paths', where, ...(what && { what }), why: 'x' })),
+    ).chosen.map((c) => c.problem);
+  const two = [at(54, 'One'), at(56, 'Two')];
+  assert.deepEqual(leftOut(two, ['src/a.rs:54']), ['One']);
+  assert.deepEqual(leftOut(two, ['src/a.rs:57']), ['Two'], 'the nearest one');
+  assert.deepEqual(leftOut(two, ['src/a.rs:54'], ['src/a.rs:54']).sort(), ['One', 'Two'], 'each needs its own');
+  const same = [at(54, 'One'), at(54, 'Two')];
+  assert.deepEqual([leftOut(same, ['src/a.rs:54', 'Two']), leftOut(same, ['src/a.rs:54', 'One'])], [['Two'], ['One']], 'told apart by their words');
+  assert.deepEqual(leftOut([at(50, 'Two'), at(60, 'One')], ['src/a.rs:50', 'One']), ['One'], 'which count for more than the line');
+  assert.deepEqual(leftOut([at(300, 'One')], ['src/a.rs:50', 'One']), [], 'but not when it is somewhere else now');
+  assert.deepEqual(leftOut([at('1-300', 'Wide'), at(45, 'Near')], ['src/a.rs:40']), ['Near']);
+  assert.deepEqual(leftOut([at(9, 'Near'), at('', 'Whole file')], ['src/a.rs']), ['Whole file']);
+  const g = withChoices(
+    [...others, at(54, 'One')],
+    [
+      accept[0],
+      ...Array(2)
+        .fill()
+        .map(() => ({ check: 'main-paths', where: 'src/a.rs:54', why: 'x' })),
+    ],
+  );
+  assert.deepEqual([g.chosen.length, g.idleChoices.length], [1, 2], 'a second one for the same finding does nothing, and that is said');
 });
 
 test('one problem on purpose leaves the others of that check, and its notes', () => {

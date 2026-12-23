@@ -636,7 +636,7 @@ test('a finding that is on purpose leaves the grade with a reason, travels with 
   await aside.getByText('Keep this for the next time').click();
   await aside.getByRole('button', { name: 'Copy' }).click();
   const kept = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
-  assert.deepEqual(kept, { accept: [{ check: 'boundaries', where: 'ledger/book.py:20', why: 'The book is small' }] });
+  assert.deepEqual(kept, { accept: [{ check: 'boundaries', where: 'ledger/book.py:20', what: 'It keeps and prints the book', why: 'The book is small' }] });
 
   await page.waitForTimeout(600); // the address follows a moment later
   await page.reload();
@@ -648,6 +648,26 @@ test('a finding that is on purpose leaves the grade with a reason, travels with 
     .uncheck();
   await aside.waitFor({ state: 'detached' });
   assert.equal(await says.innerText(), before);
+  assert.deepEqual(problems, []);
+});
+
+test('of two findings at one line, only the one that is ticked is left out', async () => {
+  const { page, problems } = await open();
+  await scanSample(page);
+  const line = 'main-paths part users ledger/book.py:20';
+  await paste(page, `${(await FULL(page)).replace(/^main-paths .*$/m, '')}\n${line} | The first thing | Fix it\n${line} | The second thing | Fix it`);
+  await page.getByRole('button', { name: 'Is one of these on purpose?' }).click();
+  const check = page.locator('#check-main-paths');
+  const second = check.locator('.found').filter({ hasText: 'The second thing' });
+  await second.getByRole('checkbox').check();
+  await second.getByRole('textbox').fill('Meant to be');
+  await second.getByRole('textbox').press('Enter');
+  const aside = page.locator('.aside');
+  await aside.getByText('Why: Meant to be').waitFor();
+  assert.deepEqual([await aside.locator('ul li').count(), /The second thing/.test(await aside.innerText())], [1, true]);
+  assert.match(await check.locator('summary').innerText(), /Partly/, 'the other one still counts');
+  const first = check.locator('.found').filter({ hasText: 'The first thing' });
+  assert.deepEqual([await first.getByRole('checkbox').isChecked(), await second.getByRole('checkbox').isChecked()], [false, true]);
   assert.deepEqual(problems, []);
 });
 

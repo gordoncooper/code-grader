@@ -186,18 +186,39 @@ function percent(results, strict, fixed = []) {
 const isBad = ({ verdict }) => verdict === 'fail' || verdict === 'part';
 const NEAR = 20; // lines that the code may have moved before a finding that was on purpose is asked about again
 
-/** Whether a finding is where the project said so. A choice without a line covers the whole file or folder, and one without a place only a finding without one. */
-function isAt(choice, where) {
-  if (!choice.where) return !where.length;
+/**
+ * How many lines a finding starts from where the project said, or null when it isn't there. A choice with a line is about findings near it.
+ * One without a line takes any in that file or folder, and one without a place only a finding without one.
+ */
+function linesOff(choice, where) {
+  if (!choice.where) return where.length ? null : 0;
   const said = parsePlace(choice.where.replace(/\/$/, ''));
-  return where.map(parsePlace).some(({ path, start, end }) => {
-    if (path !== said.path) return !said.start && path.startsWith(`${said.path}/`);
-    return !start || !said.start || (start <= said.end + NEAR && end >= said.start - NEAR);
+  const offs = where.map(parsePlace).flatMap(({ path, start, end }) => {
+    if (!said.start) return path === said.path || path.startsWith(`${said.path}/`) ? [start] : [];
+    const isNear = path === said.path && start && start <= said.end + NEAR && end >= said.start - NEAR;
+    return isNear ? [Math.abs(start - said.start)] : [];
   });
+  return offs.length ? Math.min(...offs) : null;
 }
 
 /** Whether a project may say that a finding is on purpose. Not when it can cost others data, money or a secret, and not when a blocker fails. */
 const mayBeChosen = (check, { verdict, harm = harmOf(check) }) => harm !== 'loss' && !(check.blocker && verdict === 'fail');
+
+/** Which finding each choice is about: a Map of finding to choice, one to one. The finding in the same words comes first, then the nearest. */
+function pairUp(findings, choices) {
+  const pairs = findings.flatMap((finding) =>
+    choices.map((choice) => ({ finding, choice, off: linesOff(choice, finding.where), isOther: Number(choice.what !== finding.problem) })),
+  );
+  const pairsThere = pairs.filter((p) => p.off !== null).sort((a, b) => a.isOther - b.isOther || a.off - b.off);
+  const taken = new Map();
+  const used = new Set();
+  for (const { finding, choice } of pairsThere) {
+    if (taken.has(finding) || used.has(choice)) continue;
+    taken.set(finding, choice);
+    used.add(choice);
+  }
+  return taken;
+}
 
 /**
  * One result per check: the worse of its answers, a fact when nobody answered, or unanswered. What the project says is on purpose (`accept`)
@@ -212,10 +233,13 @@ function resolve(check, answers, facts, kinds, accept) {
   const by = fact ? 'scan' : 'grader';
   if (!all.length) return { ...base, verdict: 'open', by, where: [], note: '', problems: [], small: [], chosen: [] };
 
-  const choiceFor = (a) => mayBeChosen(check, a) && accept.find((choice) => choice.check === id && isAt(choice, a.where));
   const tell = ({ where, problem, fix }) => ({ where, problem, fix });
-  const chosen = all.filter((a) => isBad(a) && choiceFor(a)).map((a) => ({ ...tell(a), verdict: a.verdict, choice: choiceFor(a) }));
-  const bad = all.filter((a) => isBad(a) && !choiceFor(a));
+  const choiceOf = pairUp(
+    all.filter((a) => isBad(a) && mayBeChosen(check, a)),
+    accept.filter((choice) => choice.check === id),
+  );
+  const chosen = [...choiceOf].map(([a, choice]) => ({ ...tell(a), verdict: a.verdict, choice }));
+  const bad = all.filter((a) => isBad(a) && !choiceOf.has(a));
   const harmIn = (a) => a.harm ?? base.harm;
   const worst = Object.keys(HARM).flatMap((harm) => bad.filter((a) => harmIn(a) === harm));
   const [first] = bad.length ? bad : all;
@@ -239,7 +263,7 @@ function idleChoices(accept, results) {
   return accept.flatMap((choice) => {
     const r = found.get(choice.check);
     if (!r || ['open', 'skip', 'na'].includes(r.verdict) || r.chosen.some((c) => c.choice === choice)) return [];
-    return [{ choice, isGone: !r.problems.some((p) => isAt(choice, p.where)) }];
+    return [{ choice, isGone: !r.problems.some((p) => !p.mayBeChosen && linesOff(choice, p.where) !== null) }];
   });
 }
 

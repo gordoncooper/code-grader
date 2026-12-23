@@ -153,7 +153,8 @@ test('what is on purpose needs a check, a reason, and a place that is one', () =
   assert.deepEqual(says({ check: 'nope', why: 'x' }), ['accept: no check called "nope"']);
   assert.deepEqual(says({ check: 'license' }, { check: 'license', why: ' ' }), Array(2).fill('accept: say why "license" is on purpose'));
   assert.deepEqual(says({ check: 'license', why: 'x', where: 3 }), ['accept: "where" for "license" must be a file, a folder or file:line']);
-  assert.deepEqual(says({ check: 'license', why: 'x', reason: 'y' }), ['accept: unknown field "reason" for "license" (use check, where, why)']);
+  assert.deepEqual(says({ check: 'license', why: 'x', what: '' }), ['accept: "what" for "license" must be what the finding says']);
+  assert.deepEqual(says({ check: 'license', why: 'x', reason: 'y' }), ['accept: unknown field "reason" for "license" (use check, where, what, why)']);
   assert.match(says('license')[0], /accept must be a list of findings that are on purpose/);
 });
 
