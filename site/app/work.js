@@ -23,7 +23,7 @@ export class Work {
     if (!scanned.size.lines) throw new LoadProblem('There is no source code in there that this can read.');
     scanned.read = scanned.read.slice(0, 25);
     const texts = new Map(files.map((f) => [f.path, f.text]));
-    const work = new Work({ repo, sha, kinds: scanned.kinds, stakes: custom.stakes ?? 'normal', custom, scanned, answers: [], answersFrom: '' }, texts);
+    const work = new Work({ repo, sha, kinds: scanned.kinds, stakes: custom.stakes ?? 'normal', custom, scanned, answers: [] }, texts);
     const saved = textOf('code-grade.txt');
     if (!saved) return { work, note: '' };
     const { problem, wrong } = work.mark(saved);
@@ -51,8 +51,8 @@ export class Work {
   }
 
   async toLink() {
-    const { repo, sha, kinds, stakes, custom, scanned, answers, answersFrom } = this;
-    const text = JSON.stringify({ repo, sha, kinds, stakes, custom, scanned, answers, answersFrom });
+    const { repo, sha, kinds, stakes, custom, scanned, answers } = this;
+    const text = JSON.stringify({ repo, sha, kinds, stakes, custom, scanned, answers });
     const bytes = await through(new CompressionStream('deflate-raw'), new TextEncoder().encode(text));
     const binary = Array.from(bytes, (b) => String.fromCharCode(b)).join('');
     return `#g=${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
@@ -121,15 +121,26 @@ export class Work {
     if (!sound.length) return { marked: 0, wrong };
     const ids = new Set(sound.map((a) => a.id));
     const from = commitIn(head)?.slice(0, 10) ?? '';
-    Object.assign(this, { kinds, stakes, answersFrom: this.sha && !this.sha.startsWith(from) ? from : '' });
-    this.answers = [...this.answers.filter((a) => !ids.has(a.id)), ...sound];
+    const other = this.sha && !this.sha.startsWith(from) ? from : '';
+    Object.assign(this, { kinds, stakes });
+    this.answers = [...this.answers.filter((a) => !ids.has(a.id)), ...sound.map((a) => ({ ...a, from: other }))];
     return { marked: ids.size, wrong };
   }
 
+  /** The commit that the answers to a check are about, when it isn't the one that was read. */
+  commitOf(id) {
+    return this.answers.find((a) => a.id === id)?.from ?? '';
+  }
+
+  /** The other commits that answers are about. */
+  get answersFrom() {
+    return [...new Set(this.answers.map((a) => a.from).filter(Boolean))].join(' and ');
+  }
+
   /** The cited code, unless the answers are about another commit: then the lines here may not be the ones that were meant. */
-  codeAt(place) {
+  codeAt(place, id) {
     const p = parsePlace(place);
-    const text = p && !this.answersFrom && this.#texts.get(p.path);
+    const text = p && !this.commitOf(id) && this.#texts.get(p.path);
     return text && p.start ? excerpt(text.split('\n'), p) : '';
   }
 
@@ -164,11 +175,11 @@ function isSheet(s) {
   const places = (leads) => Object.values(leads ?? {}).every((l) => each(l?.shown, (x) => texts([x.where, x.means, x.line])));
   const facts = (all) => all && Object.values(all).every((f) => f && texts([f.verdict, f.note]) && texts(f.where));
   return (
-    texts([s?.repo, s?.sha, s?.answersFrom]) &&
+    texts([s?.repo, s?.sha]) &&
     texts(s.kinds) &&
     Object.hasOwn(STAKES, s.stakes) &&
     customProblems(s.custom).length === 0 &&
-    each(s.answers, (a) => texts([a.id, a.verdict, a.problem, a.fix]) && texts(a.where)) &&
+    each(s.answers, (a) => texts([a.id, a.verdict, a.problem, a.fix, a.from ?? '']) && texts(a.where)) &&
     each(s.scanned?.languages, (l) => typeof l.name === 'string') &&
     each(s.scanned.read, (f) => typeof f.path === 'string') &&
     texts(s.scanned.commands) &&

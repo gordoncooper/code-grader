@@ -69,7 +69,7 @@ function aboutView(work, draw) {
     h('h1', {}, work.repo),
     h('p', {}, facts.filter(Boolean).join(' · ')),
     work.answersFrom
-      ? h('p', { class: 'wrong' }, `These answers are about commit ${work.answersFrom}. The code here is from ${work.sha}, so some may be out of date.`)
+      ? h('p', { class: 'wrong' }, `Some answers are about commit ${work.answersFrom}. The code here is from ${work.sha}, so they may be out of date.`)
       : null,
     h(
       'div',
@@ -87,12 +87,12 @@ function placeLink(work, place, commit) {
 }
 
 function codeView(work, id, where) {
-  const place = where.find((w) => work.codeAt(w));
-  return place ? h('pre', {}, hideSecrets(work.codeAt(place), { path: parsePlace(place).path, strict: id === 'secrets' })) : null;
+  const place = where.find((w) => work.codeAt(w, id));
+  return place ? h('pre', {}, hideSecrets(work.codeAt(place, id), { path: parsePlace(place).path, strict: id === 'secrets' })) : null;
 }
 
 function problemView(work, id, p) {
-  const places = p.where.flatMap((w, i) => [i ? ', ' : ' (', placeLink(work, w, work.answersFrom || undefined)]);
+  const places = p.where.flatMap((w, i) => [i ? ', ' : ' (', placeLink(work, w, work.commitOf(id) || undefined)]);
   return h(
     'div',
     { class: 'found' },
@@ -207,7 +207,7 @@ function fixesView(fixFirst) {
 
 function gradeView(work, g) {
   const forAgent = () => brief({ ...work.scanned, kinds: work.kinds }, { repo: work.title, stakes: work.stakes, custom: work.custom });
-  const asReport = () => report(work.grade(), { codeAt: (place) => work.codeAt(place) });
+  const asReport = () => report(work.grade(), { codeAt: (place, id) => work.codeAt(place, id) });
   const button = (label, onclick, look = 'plain') => h('button', { class: look, type: 'button', onclick }, label);
   return h(
     'aside',

@@ -52,12 +52,13 @@ And what they don't:
 
 ## Its own grade
 
-Fresh Opus graders that hadn't seen this project before graded three versions of it, the day it was written:
+Four fresh graders took on this project the day it was written, each starting from the answers of the one before:
 
-| Version | Grade | What decided it |
-|---|---|---|
-| First draft | F (55) | About 40 defects, from a link that led out of the project to a website that lost typed text |
-| Second | F (78 with its blocker fixed) | A project sent as an archive could start a program through its git settings |
-| Third | B (86) | React components counted as one-line functions, and old saved answers shown as current |
+| Version | Grader | Grade | What decided it |
+|---|---|---|---|
+| First draft | Opus | F (55) | About 40 defects, from a link that led out of the project to a website that lost typed text |
+| Second | Opus | F (78 with its blocker fixed) | A project sent as an archive could start a program through its git settings |
+| Third | Opus | B (86) | React components counted as one-line functions, and old saved answers shown as current |
+| Fourth | Sonnet | A (96) | Smaller misses in the same two places |
 
-Every defect in those three reports was checked and fixed, and nearly all have a test now.
+The defects in all four reports have been fixed since, and nearly all have a test. Part of the last step up may be the grader: a smaller model finds less.

@@ -500,8 +500,8 @@ function commandsFound(files) {
 
 const COMMENT = /^\s*(\/\/|\/?\*+|#|--|;|<!--)+\s*/;
 const SAYS_GENERATED =
-  /^((this |the following )?(file|code|module|class) )?((is|was|has been) )?(an? )?(auto(matically)?[- ]?)?generated( (by|from|file|code)\b|$)/i;
-const SAYS_BUILT = /^(generated|built|compiled) (by|from|with|using)\b/i;
+  /^((this|the following) )?((file|code|module|class) )?((is|was|has been) )?(an? )?(auto(matically)?[- ]?)?generated( (by|from)\b| (file|code)$|$)/i;
+const SAYS_BUILT = /^(generated (by|from|with|using|on)|(built|compiled) (by|from|with|using))\b/i;
 const LEAVE_ALONE = /\b(do not|don't) (edit|modify|change)\b/i;
 
 /** Whether the first lines say that a tool wrote this file. A comment that only talks about generating something doesn't count. */

@@ -312,7 +312,11 @@ function runScore([file, dir = '.'], flags, node) {
   const { g, problems } = gradeSheet(project, text, flags);
   if (flags.save && !problems.length) save(node.path.join(dir, SAVED), text, node);
   const todo = problems.length ? `Fix these in ${file} and score it again${flags.save ? ' (not saved yet)' : ''}:\n- ${problems.join('\n- ')}\n` : '';
-  return { text: flags.json ? JSON.stringify({ ...g, problems }, null, 2) : report(g, project), note: todo, code: problems.length ? 2 : 0 };
+  return {
+    text: flags.json ? JSON.stringify({ ...g, problems }, null, 2) : report(g, { codeAt: (place) => project.codeAt(place) }),
+    note: todo,
+    code: problems.length ? 2 : 0,
+  };
 }
 
 /** The scanner's facts alone, for a project whose checks nobody has answered yet. */

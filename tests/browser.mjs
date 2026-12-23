@@ -232,9 +232,12 @@ test("a repo's own saved answers are used, or it says why not", async () => {
   const old = await withSaved(ANSWERS.replace('reports.py:22', 'reports.py:900'));
   await old.getByText('1 of its saved answers no longer fit the code').waitFor();
   const earlier = await withSaved(`repo: someone/ledger @ ${'1'.repeat(10)}\n${ANSWERS}`);
-  await earlier.getByText('These answers are about commit 1111111111. The code here is from aaaaaaaaaa').waitFor();
+  await earlier.getByText('Some answers are about commit 1111111111. The code here is from aaaaaaaaaa').waitFor();
   assert.equal(await earlier.locator('#check-main-paths .found pre').count(), 0, 'lines from another commit are not quoted');
   assert.match(await earlier.locator('#check-main-paths .found a').getAttribute('href'), /blob\/1111111111\//);
+  await paste(earlier, `repo: someone/ledger @ ${'a'.repeat(10)}\nmain-paths part ledger/reports.py:22 | Still out by a day | Use <`);
+  await earlier.locator('#check-main-paths .found pre').waitFor();
+  assert.ok(await earlier.getByText('Some answers are about commit 1111111111').isVisible(), 'the other answers are still old');
   const same = await withSaved(`repo: someone/ledger @ ${'a'.repeat(7)}\n${ANSWERS}`);
   await same.locator('#check-main-paths .found pre').waitFor();
 });

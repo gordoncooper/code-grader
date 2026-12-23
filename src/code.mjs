@@ -2,25 +2,26 @@
 // It's a careful reader, not a parser, so its numbers settle size and duplication, never correctness.
 
 const C_LIKE = { line: ['//'], block: [['/*', '*/']], quotes: ['"', "'"], braces: true };
-const JS_LIKE = { ...C_LIKE, quotes: ['"', "'", '`'], regex: true, arrows: true };
+const JS_LIKE = { ...C_LIKE, quotes: ['"', "'", '`'], regex: true, arrows: true, keyword: 'function', methods: true };
 const HASH = { line: ['#'], block: [], quotes: ['"', "'"], braces: false };
 
+// `keyword` starts a function; with `methods`, functions can also do without it, as they always do where there is no keyword.
 const LANGUAGES = {
   Python: { ext: ['py'], ...HASH, quotes: ['"""', "'''", '"', "'"], indent: true },
   JavaScript: { ext: ['js', 'mjs', 'cjs', 'jsx'], ...JS_LIKE },
   TypeScript: { ext: ['ts', 'tsx', 'mts', 'cts'], ...JS_LIKE },
   Vue: { ext: ['vue'], ...JS_LIKE },
   Svelte: { ext: ['svelte'], ...JS_LIKE },
-  Go: { ext: ['go'], ...C_LIKE, quotes: ['"', "'", '`'], keyword: true },
-  Rust: { ext: ['rs'], ...C_LIKE, quotes: ['"'], lifetimes: true, keyword: true },
+  Go: { ext: ['go'], ...C_LIKE, quotes: ['"', "'", '`'], keyword: 'func' },
+  Rust: { ext: ['rs'], ...C_LIKE, quotes: ['"'], lifetimes: true, keyword: 'fn' },
   Java: { ext: ['java'], ...C_LIKE },
-  Kotlin: { ext: ['kt', 'kts'], ...C_LIKE, quotes: ['"""', '"', "'"], keyword: true },
+  Kotlin: { ext: ['kt', 'kts'], ...C_LIKE, quotes: ['"""', '"', "'"], keyword: 'fun' },
   'C#': { ext: ['cs'], ...C_LIKE },
   C: { ext: ['c', 'h'], ...C_LIKE },
   'C++': { ext: ['cc', 'cpp', 'cxx', 'hpp', 'hh'], ...C_LIKE },
-  Swift: { ext: ['swift'], ...C_LIKE, quotes: ['"""', '"'], keyword: true },
-  PHP: { ext: ['php'], ...C_LIKE, line: ['//', '#'], keyword: true },
-  Scala: { ext: ['scala'], ...C_LIKE, quotes: ['"""', '"'], keyword: true },
+  Swift: { ext: ['swift'], ...C_LIKE, quotes: ['"""', '"'], keyword: 'func' },
+  PHP: { ext: ['php'], ...C_LIKE, line: ['//', '#'], keyword: 'function|fn' },
+  Scala: { ext: ['scala'], ...C_LIKE, quotes: ['"""', '"'], keyword: 'def' },
   Dart: { ext: ['dart'], ...C_LIKE, quotes: ["'''", '"""', '"', "'"] },
   Ruby: { ext: ['rb'], ...HASH, ends: true },
   Shell: { ext: ['sh', 'bash'], ...HASH },
@@ -172,10 +173,28 @@ function pythonFunctions(bare) {
 const unit = (name, start, end, text, style) => ({ name, start, end, lines: codeLines(text), branches: branches(text, style) });
 
 const NOT_FUNCTIONS = new Set(
-  'if for foreach while switch catch with do else elseif try finally return new match select when using lock synchronized loop unsafe guard fixed describe it test super this'.split(
+  'if await for foreach while switch catch with do else elseif try finally return new match select when using lock synchronized loop unsafe guard fixed describe it test super this'.split(
     ' ',
   ),
 );
+
+const AFTER_ARGUMENTS = { Go: 'map', PHP: 'use' }; // `func(a int) map[string]int {`, `function ($a) use ($b) {`
+/** The keyword, then what may stand before the name (`*`, or Go's receiver), then the name if there is one. */
+const functionWord = (lang) => new RegExp(`\\b(?:${lang.keyword})\\b\\s*\\*?\\s*(?:\\([^)]*\\)\\s*)?([\\w$]+(?=\\s*[(<[]))?`, 'g');
+
+/** The last function keyword of a header, passing over functions that were arguments and are over: `on(function () { … })`. */
+function lastFunction(header, lang) {
+  const words = [...header.matchAll(functionWord(lang))];
+  let closed = 0; // brackets that open before here and close after it
+  for (let i = header.length - 1; i >= 0 && words.length; i--) {
+    if (header[i] === ')') closed++;
+    else if (header[i] === '(') closed = Math.max(0, closed - 1);
+    if (i !== words.at(-1).index) continue;
+    if (!closed) return words.at(-1);
+    words.pop();
+  }
+  return null;
+}
 
 const HOLDS_FUNCTIONS = /\b(class|interface|enum|struct|record|namespace|trait|union)\b/;
 
@@ -186,9 +205,9 @@ function functionName(header, lang) {
     .replace(/ ?\n[ \n]*/g, '\n')
     .trim();
   if (lang.arrows && h.endsWith('=>')) return /(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?[^=]*=>$/.exec(h.slice(-500))?.[1] ?? '(arrow)';
-  const keyword = [...h.matchAll(/\b(?:func|fn|fun|function|def)\b\s*\*?\s*(?:\([^)]*\)\s*)?((?!use\b|map\b)[\w$]+(?=\s*[(<[]))?/g)].at(-1);
-  if (keyword) return keyword[1] ?? '(anonymous)';
-  return lang.keyword ? null : methodName(h, lang);
+  const named = lang.keyword && lastFunction(h, lang);
+  if (named) return !named[1] || named[1] === AFTER_ARGUMENTS[lang.name] ? '(anonymous)' : named[1];
+  return lang.keyword && !lang.methods ? null : methodName(h, lang);
 }
 
 /** The name in `type name(args) modifiers`, read backwards from the last bracket. Each step only moves left, so it can't stall. */
@@ -220,75 +239,102 @@ function openingBracket(text, close) {
   return -1;
 }
 
-/** Whether a `{` belongs to the arguments or the return type around it, and so isn't a body: `f({ a }, b = {})`, `f(): { a: T }`. */
-function isPartOfHeader({ parens, last }, segment, lang) {
-  if (last.endsWith('<') || last === '):') return true;
-  const inside = parens.length > 0;
-  if (inside && /[,[(:=|&?]$/.test(last)) return true;
-  if (lang.name === 'Go' && /\bfunc\b[^]*\b(interface|struct)\s*$/.test(segment())) return true;
-  return inside && last !== '=>' && !last.endsWith(')') && !/\b(func|function|fn|fun)\b/.test(segment());
+/**
+ * What leads up to a `{`, since the last statement or body ended. Braces that belong to it, as in `function f({ a }: { a: T }) {`,
+ * are replaced by a word, so it reads as `function f( _ : _ ) {`. Positions are kept both in this text and in the code.
+ */
+class Header {
+  #bare;
+  #text = '';
+  #copied; // the code up to here is in #text
+  #brackets = []; // where each unclosed ( opened
+  #angles = 0; // unclosed < of a type
+  #last = ''; // the last two characters that aren't spaces
+  #argument;
+
+  constructor(bare, at) {
+    this.#bare = bare;
+    this.#copied = at;
+    this.at = at;
+    this.#argument = { text: 0, at };
+  }
+
+  get inBrackets() {
+    return this.#brackets.length > 0;
+  }
+
+  read(ch, i) {
+    if (ch === '(') this.#brackets.push({ text: this.#text.length + i + 1 - this.#copied, at: i + 1 });
+    else if (ch === ')') this.#brackets.pop();
+    else if (ch === '<' && !this.inBrackets && /\w/.test(this.#bare[i - 1] ?? ''))
+      this.#angles++; // `Promise<`, not `a < b`
+    else if (ch === '>' && !this.inBrackets && !this.#last.endsWith('=')) this.#angles = Math.max(0, this.#angles - 1);
+    this.#last = this.#last.slice(-1) + ch;
+  }
+
+  /** Where the part that a `{` can be about starts: here, or inside brackets, the argument it is in. */
+  get start() {
+    const bracket = this.#brackets.at(-1);
+    if (!bracket) return { text: 0, at: this.at };
+    return bracket.text > this.#argument.text ? bracket : this.#argument;
+  }
+
+  /** That part, up to `i`. */
+  before(i) {
+    const { text, at } = this.start;
+    if (at >= this.#copied) return this.#bare.slice(this.inBrackets ? Math.max(at, i - 2000) : at, i);
+    return (this.#text + this.#bare.slice(this.#copied, i)).slice(text);
+  }
+
+  /** Whether a `{` at `i` belongs to the arguments or the return type, and so isn't a body: `f({ a }, b = {})`, `f(): { a: T }`. */
+  owns(i, lang) {
+    if (this.#last === '):' || (lang.arrows && (this.#angles > 0 || /[^|]\|$|[^&]&$/.test(this.#last)))) return true;
+    if (this.inBrackets && /[,[(<:=|&?]$/.test(this.#last)) return true;
+    if (lang.name === 'Go' && /\bfunc\b[^]*\b(interface|struct)\s*$/.test(this.before(i))) return true;
+    return this.inBrackets && this.#last !== '=>' && !this.#last.endsWith(')') && !(lang.keyword && functionWord(lang).test(this.before(i)));
+  }
+
+  /** Goes on after the braces from `open` to `close`. After a function's body, a new argument starts. */
+  skip(open, close, wasBody) {
+    this.#text += `${this.#bare.slice(this.#copied, open)} _ `;
+    this.#copied = close + 1;
+    this.#last = '_';
+    if (wasBody) this.#argument = { text: this.#text.length, at: close + 1 };
+  }
 }
 
-/**
- * Functions in languages with braces. Each level of braces keeps the text that leads up to the next `{`: the header. Braces
- * inside a header are replaced by a word, so `function f({ a }: { a: T }) {` reads as `function f( _ : _ ) {`.
- */
+/** Functions in languages with braces. */
 function braceFunctions(bare, lang) {
   const found = [];
-  const levels = [];
+  const outer = [];
   const lineOf = lineFinder(bare);
-  const newLevel = (at) => ({ header: at, text: '', from: at, parens: [], part: 0, last: '' });
-  let level = newLevel(0);
-  const textTo = (i) => level.text + bare.slice(level.from, i);
+  let header = new Header(bare, 0);
   for (let i = 0; i < bare.length; i++) {
     const ch = bare[i];
-    if (ch === ' ' || ch === '\n' || ch === '\t' || ch === '\r') continue;
-    if (ch === '(') level.parens.push(level.text.length + i - level.from + 1);
-    else if (ch === ')') level.parens.pop();
-    else if (ch === ';' && !level.parens.length) {
-      level = newLevel(i + 1);
-      continue;
-    } else if (ch === '{') {
-      const start = Math.max(level.part, level.parens.at(-1) ?? 0);
-      const segment = () => textTo(i).slice(start).slice(-2000);
-      const partOfHeader = isPartOfHeader(level, segment, lang);
-      const name = partOfHeader ? null : functionName(level.parens.length ? segment() : textTo(i), lang);
-      levels.push({ level, at: i, name, partOfHeader });
-      level = newLevel(i + 1);
-      continue;
+    if (ch === '{') {
+      const owned = header.owns(i, lang);
+      const name = owned ? null : functionName(header.before(i), lang);
+      outer.push({ header, open: i, owned, name, from: name && headerStart(bare, name, header.start.at, i) });
+      header = new Header(bare, i + 1);
     } else if (ch === '}') {
-      const start = levels.pop();
-      if (!start) {
-        level = newLevel(i + 1);
-        continue;
-      }
-      if (start.name) {
-        const from = headerStart(bare, { name: start.name, header: start.level.header, at: start.at });
-        found.push(unit(start.name, lineOf(from), lineOf(i), bare.slice(from, i + 1), 'braces'));
-      }
-      if (!start.partOfHeader && !start.level.parens.length) {
-        level = newLevel(i + 1);
-        continue;
-      }
-      level = start.level;
-      level.text += `${bare.slice(level.from, start.at)} _ `;
-      level.from = i + 1;
-      if (!start.partOfHeader) level.part = level.text.length;
-      level.last = '_';
-      continue;
-    }
-    level.last = level.last.slice(-1) + ch;
+      const { open, owned, name, from, header: before } = outer.pop() ?? {};
+      if (name) found.push(unit(name, lineOf(from), lineOf(i), bare.slice(from, i + 1), 'braces'));
+      if (owned || before?.inBrackets) {
+        header = before;
+        header.skip(open, i, !owned);
+      } else header = new Header(bare, i + 1);
+    } else if (ch === ';' && !header.inBrackets) header = new Header(bare, i + 1);
+    else if (ch > ' ') header.read(ch, i);
   }
   return found.sort((a, b) => a.start - b.start);
 }
 
 /** Where a function begins: the line with its name, since code without semicolons can leave other statements before it. */
-function headerStart(bare, { name, header, at }) {
-  const text = bare.slice(header, at);
-  const named = name.startsWith('(')
-    ? text.length
-    : ([...text.matchAll(new RegExp(`${name.replace(/[$~]/g, '\\$&')}\\s*(?:<[^<>]*>)?\\s*[(=:]`, 'g'))].at(-1)?.index ?? 0);
-  const from = header + text.lastIndexOf('\n', named) + 1;
+function headerStart(bare, name, start, open) {
+  const text = bare.slice(start, open);
+  const named = new RegExp(`${name.replace(/[$~]/g, '\\$&')}\\s*(?:<[^<>]*>)?\\s*[(=:]`, 'g');
+  const at = name.startsWith('(') ? text.trimEnd().length : ([...text.matchAll(named)].at(-1)?.index ?? 0);
+  const from = start + text.lastIndexOf('\n', at) + 1;
   return from + bare.slice(from).search(/\S/);
 }
 

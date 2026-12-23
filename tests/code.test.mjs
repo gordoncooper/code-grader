@@ -59,6 +59,12 @@ test('a function ends where it ends, and starts at its name', () => {
 });
 
 test('what only looks like a function is not one', () => {
+  assert.deepEqual(units('a.js', 'on(function (a) {\n  b()\n})\n\nif (!c) {\n  d()\n}\nfunction go(e = function () {}) {\n}\n'), [
+    '(anonymous):1-3',
+    '(anonymous):8-8',
+    'go:8-9',
+  ]);
+  assert.deepEqual(units('a.js', 'const use = function use(fn) {\n  if (typeof fn !== 1) {\n  }\n  for await (const x of fn) {\n  }\n};\n'), ['use:1-6']);
   assert.deepEqual(units('a.ts', 'interface A {\n  go(): string\n  b: string\n  c: {\n    d: 1\n  }\n}\n'), []);
   assert.deepEqual(units('a.js', 'go(1)\nstop(2)\nif (x) {\n  y()\n}\nconst z = {\n  a: 1,\n}\n'), []);
   assert.deepEqual(units('a.go', 'func f() {\n\ta := g(1)\n\tfor i := range h(a) {\n\t}\n}\n'), ['f:1-5']);
@@ -75,6 +81,12 @@ test('braces in the arguments or the return type are not the body', () => {
     ['go:2-4', 'get:5-7', 'ret:8-10'],
   );
   found('a.js', "app.get('/', async function h(req, { a }) {\n  b;\n}, { c: 1 });\nfoo(() => {\n}, [{ a: 1 }, { b: 2 }]);\n", ['h:1-3', '(arrow):4-5']);
+  found(
+    'a.ts',
+    'function f<T extends { id: string }>(a: T): Promise<Record<string, { n: number }>> {\n  b;\n}\nfunction g(a): Result | { error: string } {\n  b;\n}\n',
+    ['f:1-3', 'g:4-6'],
+  );
+  found('a.ts', 'type A = B | { a: 1 }\nconst n = a < b\nfunction map(\n  c,\n) {\n  d\n}\n', ['map:3-7']);
   found('a.vue', 'export default {\n  setup(props, { emit }) {\n    a;\n  },\n  data() {\n    return { a: 1 };\n  },\n};\n', ['setup:2-4', 'data:5-7']);
   found('a.go', 'func f(a interface{}, b map[string]interface{}) interface{} {\n\tx()\n}\ntype T interface {\n}\n', ['f:1-3']);
   found('a.go', 'func g() {\n\tHandle("/", func(w W) error {\n\t\treturn nil\n\t})\n}\n', ['g:1-5', '(anonymous):2-4']);
@@ -114,6 +126,7 @@ test('no input makes it stall', () => {
   units('a.java', `class A {\n${'  // words\n'.repeat(40_000)}  int b() {}\n}\n`);
   units('a.py', 'def f(\n'.repeat(20_000));
   units('a.js', 'var a=function(b){return b(1,2)};'.repeat(28_000));
+  units('a.js', `foo(${'function(){return 1},'.repeat(40_000)})\nif (x) {\n}\n`);
   units('a.js', `go([${'{ a: 1, b: { c: 2 } },\n'.repeat(30_000)}]);`);
   assert.ok(Date.now() - started < 20_000, `took ${Date.now() - started} ms`); // about 1 s; when something stalls, minutes
 });

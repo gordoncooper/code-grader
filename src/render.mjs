@@ -145,11 +145,11 @@ function customNote({ ignored, skipped, reweighted, added }) {
   return parts.length ? `\n> Changed rubric: this project ${parts.join('; ')}. Don't compare the score with a standard one.\n` : '';
 }
 
-/** The report, as Markdown. `codeAt(place)` returns the cited lines, so nobody has to copy them out. */
+/** The report, as Markdown. `codeAt(place, check)` returns the cited lines, so nobody has to copy them out. */
 export function report(g, { codeAt = () => '' } = {}) {
   const byId = new Map(g.results.map((r) => [r.id, r]));
   const problem = (id) => (p) => {
-    const code = p.where.length ? hideSecrets(codeAt(p.where[0]), { path: parsePlace(p.where[0]).path, strict: id === 'secrets' }) : '';
+    const code = p.where.length ? hideSecrets(codeAt(p.where[0], id), { path: parsePlace(p.where[0]).path, strict: id === 'secrets' }) : '';
     const lines = [`${p.problem}${p.where.length ? ` (${p.where.map(place).join(', ')})` : ''}`];
     const fence = code?.includes('```') ? '~~~~' : '```';
     if (code) lines.push('', `   ${fence}`, ...code.split('\n').map((l) => `   ${l}`), `   ${fence}`);
