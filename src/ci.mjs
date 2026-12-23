@@ -151,6 +151,9 @@ const USUAL = [
   [/(^|\/)Cargo\.toml$/, 'cargo test'],
   [/(^|\/)(pytest\.ini|conftest\.py)$/, 'python -m pytest'],
   [/(^|\/)test_\w+\.py$/, 'python -m pytest'],
+  [/(^|\/)test_\w+\.py$/, 'python3 -m unittest'], // for who has no pytest, or no `python`
+  [/^tests?\.py$/, 'python tests.py'],
+  [/^tests?\.py$/, 'python3 tests.py'],
   [/(^|\/)\w+_spec\.rb$/, 'bundle exec rspec'],
   [/(^|\/)phpunit\.xml(\.dist)?$/, 'vendor/bin/phpunit'],
   [/(^|\/)gradlew$/, './gradlew test'],
@@ -185,7 +188,10 @@ export function testCommands(all) {
   const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
     .filter((c) => isCommand(c) && isTest(c))
     .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
-  const usual = USUAL.filter(([file]) => all.some((f) => file.test(f.path))).map(([, command]) => command);
+  const usual = USUAL.flatMap(([file, command]) => {
+    const there = all.find((f) => file.test(f.path));
+    return there ? [command.replace('tests.py', there.path)] : [];
+  });
   return (found.length ? found : [...new Set(usual)]).slice(0, 3);
 }
 

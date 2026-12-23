@@ -135,7 +135,7 @@ To keep a rubric with a project, save it there as `code-grade.json`:
 |---|---|
 | `$G scan .` | Prints the brief: what to read, what to answer, what's settled |
 | `$G scan . --rubric security` | The same for another question. It also takes a shared link or a `.json` file. |
-| `$G run .` | Runs the project's tests and its linter, looks its dependencies up in [a public list of known security holes](https://osv.dev), and drafts the answers that follow. It installs nothing. It sends the names and versions of your public packages to osv.dev, or to npm's and Python's registries where that can't be reached; `--offline` leaves that out. |
+| `$G run .` | Runs the project's tests and its linter, looks its dependencies up in [a public list of known security holes](https://osv.dev), and drafts the answers that follow. It installs nothing. It sends the names and versions of your packages to osv.dev, or to npm's and Python's registries where that can't be reached. Those that the lock file says come from a private registry are left out, but not every kind of file says so (`go.mod` and `requirements.txt` don't). `--offline` sends nothing. |
 | `$G score answers.txt` | Turns answers into a report. `--save` keeps them as `code-grade.txt`, and `--page grade.html` writes a page that opens the filled-in sheet on the site. |
 | `$G tests "npm test"` | Tests the tests with small mistakes; `--in src/cart.js` picks the place, `--minutes 5` sets the time, `--after 12` tries others than the first 12, `--env NAME` passes on a setting |
 | `$G scan . --leads outside-calls` | Lists every place the scanner would look at for one check; the brief shows only the first few |

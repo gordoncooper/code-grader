@@ -1,6 +1,7 @@
 // What a project depends on, read from the files that lock its versions, for every ecosystem that has such a file. Each reader gives
 // { name, version, isDev, isPrivate }. `isDev` is true for what only development needs, false for what it runs on, and undefined when the
-// file doesn't say. `isPrivate` is for packages that aren't from the public registry: their names are nobody else's business.
+// file doesn't say. `isPrivate` is for packages that the file says aren't from the public registry: their names are nobody else's
+// business. go.mod, pom.xml, gradle.lockfile and the files of .NET don't say, and nor does requirements.txt without an index of its own.
 import { isAside, isOwn, isTest } from './files.mjs';
 
 const json = (text) => JSON.parse(text);
@@ -63,21 +64,34 @@ const requirements = (text, path) =>
     isPrivate: /^\s*--(extra-)?index-url\s+(?!https:\/\/pypi\.org)/m.test(text),
   }));
 
+const pnpmLock = (text) =>
+  all(text, /^ {2}['"]?\/?(@?[^@\s'"]+)[@/](\d[^:('"\s]*)(?:\([^:]*\))?['"]?:(?:\n(?: {4}.*)?)*/gm).map(([block, name, version]) => ({
+    name,
+    version,
+    isDev: /^ {4}dev: true/m.test(block) || undefined,
+    isPrivate: !isFrom(/tarball: ([^,}\s]+)/.exec(block)?.[1], ...FROM_NPM),
+  }));
+
+const bunLock = (text) =>
+  all(text, /^ {4}"[^"]+": \["(@?[^@"]+)@(\d[^"]*)"(?:, "([^"]*)")?/gm).map(([, name, version, address]) => ({
+    name,
+    version,
+    isPrivate: !isFrom(address, ...FROM_NPM),
+  }));
+
+/** One part for each place that gems come from. */
+const gemLock = (text) =>
+  all(text, /^GEM\n([^]*?)(?=\n\S|$(?![^]))/gm).flatMap(([, part]) => {
+    const isPrivate = !isFrom(/^ {2}remote: (\S+)/m.exec(part)?.[1], 'rubygems.org');
+    return all(part, /^ {4}([\w.-]+) \((\d[\w.]*)[^)]*\)$/gm).map(([, name, version]) => ({ name, version, isPrivate }));
+  });
+
 /** Files that lock versions, by the name that osv.dev has for the ecosystem. */
 const LOCKS = [
   ['npm', /(^|\/)\.?(package-lock|npm-shrinkwrap)\.json$/, packageLock],
   ['npm', /(^|\/)yarn\.lock$/, yarnLock],
-  [
-    'npm',
-    /(^|\/)pnpm-lock\.yaml$/,
-    (text) =>
-      all(text, /^ {2}['"]?\/?(@?[^@\s'"]+)[@/](\d[^:('"\s]*)(?:\([^:]*\))?['"]?:(?:\n(?: {4}.*)?)*/gm).map(([block, name, version]) => ({
-        name,
-        version,
-        isDev: /^ {4}dev: true/m.test(block) || undefined,
-      })),
-  ],
-  ['npm', /(^|\/)bun\.lock$/, (text) => all(text, /^ {4}"[^"]+": \["(@?[^@"]+)@(\d[^"]*)"/gm).map(([, name, version]) => ({ name, version }))],
+  ['npm', /(^|\/)pnpm-lock\.yaml$/, pnpmLock],
+  ['npm', /(^|\/)bun\.lock$/, bunLock],
   ['PyPI', /(^|\/)requirements[^/]*\.(txt|lock)$/, requirements],
   ['PyPI', /(^|\/)(poetry|uv|pdm)\.lock$|(^|\/)pylock[^/]*\.toml$/, tomlLock()],
   [
@@ -97,12 +111,7 @@ const LOCKS = [
         ([, name, version]) => ({ name, version, isDev: false }),
       ),
   ],
-  [
-    'RubyGems',
-    /(^|\/)Gemfile\.lock$/,
-    (text) =>
-      all(/^GEM\n[^]*?(?=\n\S|$(?![^]))/m.exec(text)?.[0] ?? '', /^ {4}([\w.-]+) \((\d[\w.]*)[^)]*\)$/gm).map(([, name, version]) => ({ name, version })),
-  ],
+  ['RubyGems', /(^|\/)Gemfile\.lock$/, gemLock],
   [
     'Packagist',
     /(^|\/)composer\.lock$/,

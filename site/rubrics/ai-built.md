@@ -52,7 +52,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 ## Checks (points in brackets)
 
 **Works**
-- **runs** ⛔ (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
+- **runs** ⛔ (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
 - **for-real** ⛔ (5) Is everything it claims to do really built? *Fail:* A feature in the docs or on screen is a stub, shows made-up data, or reports success without doing the work. *How:* List the features from the README, menus and buttons. Follow each one to the line that does the work.
 - **real-parts** (5) Do the packages, functions and options it uses really exist? *Fail:* An import is in no manifest or registry, or a call doesn't exist in the version it uses. *How:* Install it and import every module. Look up any package you don't know.
 - **main-paths** (5) Do the main things it does give the right result? *Fail:* An ordinary, documented use gives a wrong result. (Part: only with unusual input.) *How:* Trace the 2-3 main flows line by line. Write down what should come out before you run one, then compare. Check any table of constants against the standard it names.

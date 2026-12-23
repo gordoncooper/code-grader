@@ -80,7 +80,7 @@ const works = [
     name: 'Builds and runs',
     by: 'run',
     ask: 'Does it build or start, and do its own tests pass?',
-    fail: 'The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.)',
+    fail: "The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.)",
     look: "Run the documented build and test commands once. Can't run code? Answer skip.",
   },
   {
@@ -646,7 +646,7 @@ const kept = [
     name: 'Repeatable deploys',
     kinds: ['service', 'web'],
     ask: 'Can it be deployed by written or automated steps?',
-    fail: 'The steps are missing, or one of them fails.',
+    fail: "The steps are missing, or one of them fails, such as a container image that can't be built.",
   },
   {
     id: 'watched',
@@ -2688,6 +2688,9 @@ const USUAL = [
   [/(^|\/)Cargo\.toml$/, 'cargo test'],
   [/(^|\/)(pytest\.ini|conftest\.py)$/, 'python -m pytest'],
   [/(^|\/)test_\w+\.py$/, 'python -m pytest'],
+  [/(^|\/)test_\w+\.py$/, 'python3 -m unittest'], // for who has no pytest, or no `python`
+  [/^tests?\.py$/, 'python tests.py'],
+  [/^tests?\.py$/, 'python3 tests.py'],
   [/(^|\/)\w+_spec\.rb$/, 'bundle exec rspec'],
   [/(^|\/)phpunit\.xml(\.dist)?$/, 'vendor/bin/phpunit'],
   [/(^|\/)gradlew$/, './gradlew test'],
@@ -2722,7 +2725,10 @@ function testCommands(all) {
   const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
     .filter((c) => isCommand(c) && isTest(c))
     .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
-  const usual = USUAL.filter(([file]) => all.some((f) => file.test(f.path))).map(([, command]) => command);
+  const usual = USUAL.flatMap(([file, command]) => {
+    const there = all.find((f) => file.test(f.path));
+    return there ? [command.replace('tests.py', there.path)] : [];
+  });
   return (found.length ? found : [...new Set(usual)]).slice(0, 3);
 }
 
@@ -4266,7 +4272,7 @@ ${change ? 'Read the diff first, then only what you need around it.' : readingLi
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
 
 ## 2. Run
-Work in a copy, with the project's packages installed. There, \`${runCommand}\` runs the tests${commandsIn(scanned)} and a linter, looks the dependencies up in a list of known security holes, and drafts the answers that follow from that. The project's code sees none of your keys that way. For what you run yourself, leave them out too: \`env -i HOME="$HOME" PATH="$PATH" COMMAND\`, and add a setting back if something fails for want of it, unless it's a key. Then try the README's first steps.${canTryTests ? `\n\nDo the tests notice a mistake? In the copy, run \`${testsCommand}\` with the quickest command that runs the tests and nothing else: a check that a build is up to date, or a linter, fails on any change. It puts up to 12 small mistakes into the code, one at a time, and says which got past. That takes 12 test runs, without your keys; \`--minutes N\` stops it sooner. In a big project, take one core part at a time: only the tests for that part, and \`--in\` with its folder or file. Add up what the runs say: 9 of 12 and 5 of 12 make 14 of 24.` : ''}${hunt.length ? `\n\n${hunt.join('\n\n')}` : ' When a check hangs on a doubt, settle it with a five-line script.'}
+Work in a copy, with the project's packages installed. There, \`${runCommand}\` runs the tests${commandsIn(scanned)} and a linter, looks the dependencies up in a public list of known security holes (that sends their names and versions; \`--offline\` doesn't), and drafts the answers that follow. The project's code sees none of your keys that way. For what you run yourself, leave them out too: \`env -i HOME="$HOME" PATH="$PATH" COMMAND\`, and add a setting back if something fails for want of it, unless it's a key. Then try the README's first steps.${canTryTests ? `\n\nDo the tests notice a mistake? In the copy, run \`${testsCommand}\` with the quickest command that runs the tests and nothing else: a check that a build is up to date, or a linter, fails on any change. It puts up to 12 small mistakes into the code, one at a time, and says which got past. That takes 12 test runs, without your keys; \`--minutes N\` stops it sooner. In a big project, take one core part at a time: only the tests for that part, and \`--in\` with its folder or file. Add up what the runs say: 9 of 12 and 5 of 12 make 14 of 24.` : ''}${hunt.length ? `\n\n${hunt.join('\n\n')}` : ' When a check hangs on a doubt, settle it with a five-line script.'}
 
 ## 3. Answer
 ${hunt.length ? 'First put each problem on your list under the check it fits, then answer the checks that are left. ' : ''}One line per problem: \`id answer${gentle ? '' : ' harm'} file:line | what's wrong | how to fix it\`. One line for a check with none: \`id pass file | what you did and saw\`. Save it as a text file, outside the project if you can:
@@ -4417,7 +4423,7 @@ ${g.areas.map((a) => `| ${a.name} | ${bar(a.score)} |`).join('\n')}
 
 ${(RUBRICS[g.rubric].praiseFirst ? [heldUp, toFix] : [toFix, heldUp]).join('\n\n')}
 ${small.length ? `\n## Small things\nTrue, but they cost no points.\n\n${small.join('\n')}\n` : ''}
-${chosenPart(g)}${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · ${byCode(g)} [how grades work](${SITE}${pageOf(g.rubric)})*
+${chosenPart(g)}${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · ${byCode(g)}[how grades work](${SITE}${pageOf(g.rubric)})*
 `;
 }
 
@@ -4937,7 +4943,8 @@ function trialReport({ tried, command, ms, unsaved, after = 0 }) {
 // ---------- src/deps.mjs ----------
 // What a project depends on, read from the files that lock its versions, for every ecosystem that has such a file. Each reader gives
 // { name, version, isDev, isPrivate }. `isDev` is true for what only development needs, false for what it runs on, and undefined when the
-// file doesn't say. `isPrivate` is for packages that aren't from the public registry: their names are nobody else's business.
+// file doesn't say. `isPrivate` is for packages that the file says aren't from the public registry: their names are nobody else's
+// business. go.mod, pom.xml, gradle.lockfile and the files of .NET don't say, and nor does requirements.txt without an index of its own.
 
 const json = (text) => JSON.parse(text);
 const all = (text, pattern) => [...text.matchAll(pattern)];
@@ -4999,21 +5006,34 @@ const requirements = (text, path) =>
     isPrivate: /^\s*--(extra-)?index-url\s+(?!https:\/\/pypi\.org)/m.test(text),
   }));
 
+const pnpmLock = (text) =>
+  all(text, /^ {2}['"]?\/?(@?[^@\s'"]+)[@/](\d[^:('"\s]*)(?:\([^:]*\))?['"]?:(?:\n(?: {4}.*)?)*/gm).map(([block, name, version]) => ({
+    name,
+    version,
+    isDev: /^ {4}dev: true/m.test(block) || undefined,
+    isPrivate: !isFrom(/tarball: ([^,}\s]+)/.exec(block)?.[1], ...FROM_NPM),
+  }));
+
+const bunLock = (text) =>
+  all(text, /^ {4}"[^"]+": \["(@?[^@"]+)@(\d[^"]*)"(?:, "([^"]*)")?/gm).map(([, name, version, address]) => ({
+    name,
+    version,
+    isPrivate: !isFrom(address, ...FROM_NPM),
+  }));
+
+/** One part for each place that gems come from. */
+const gemLock = (text) =>
+  all(text, /^GEM\n([^]*?)(?=\n\S|$(?![^]))/gm).flatMap(([, part]) => {
+    const isPrivate = !isFrom(/^ {2}remote: (\S+)/m.exec(part)?.[1], 'rubygems.org');
+    return all(part, /^ {4}([\w.-]+) \((\d[\w.]*)[^)]*\)$/gm).map(([, name, version]) => ({ name, version, isPrivate }));
+  });
+
 /** Files that lock versions, by the name that osv.dev has for the ecosystem. */
 const LOCKS = [
   ['npm', /(^|\/)\.?(package-lock|npm-shrinkwrap)\.json$/, packageLock],
   ['npm', /(^|\/)yarn\.lock$/, yarnLock],
-  [
-    'npm',
-    /(^|\/)pnpm-lock\.yaml$/,
-    (text) =>
-      all(text, /^ {2}['"]?\/?(@?[^@\s'"]+)[@/](\d[^:('"\s]*)(?:\([^:]*\))?['"]?:(?:\n(?: {4}.*)?)*/gm).map(([block, name, version]) => ({
-        name,
-        version,
-        isDev: /^ {4}dev: true/m.test(block) || undefined,
-      })),
-  ],
-  ['npm', /(^|\/)bun\.lock$/, (text) => all(text, /^ {4}"[^"]+": \["(@?[^@"]+)@(\d[^"]*)"/gm).map(([, name, version]) => ({ name, version }))],
+  ['npm', /(^|\/)pnpm-lock\.yaml$/, pnpmLock],
+  ['npm', /(^|\/)bun\.lock$/, bunLock],
   ['PyPI', /(^|\/)requirements[^/]*\.(txt|lock)$/, requirements],
   ['PyPI', /(^|\/)(poetry|uv|pdm)\.lock$|(^|\/)pylock[^/]*\.toml$/, tomlLock()],
   [
@@ -5033,12 +5053,7 @@ const LOCKS = [
         ([, name, version]) => ({ name, version, isDev: false }),
       ),
   ],
-  [
-    'RubyGems',
-    /(^|\/)Gemfile\.lock$/,
-    (text) =>
-      all(/^GEM\n[^]*?(?=\n\S|$(?![^]))/m.exec(text)?.[0] ?? '', /^ {4}([\w.-]+) \((\d[\w.]*)[^)]*\)$/gm).map(([, name, version]) => ({ name, version })),
-  ],
+  ['RubyGems', /(^|\/)Gemfile\.lock$/, gemLock],
   [
     'Packagist',
     /(^|\/)composer\.lock$/,
@@ -5184,7 +5199,7 @@ function lockedIn(files) {
 const OSV = 'https://api.osv.dev/v1';
 const NPM = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk';
 const BATCH = 500; // packages in one question
-const DETAILS = 80; // holes to read up on
+const DETAILS = 300; // holes to read up on
 const ONE_BY_ONE = 150; // packages to ask PyPI about, which takes a question each
 
 const LEVELS = ['critical', 'high', 'moderate', 'low'];
@@ -5711,11 +5726,11 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
   check [DIR]           for CI: score the saved answers against the code as it is now
       --min LETTER      exit 1 below this grade, or when there are no saved answers
   run [DIR]             run the project's tests and linter, look its dependencies up in a list of known security holes, and draft
-                        those answers; it sends the names and versions of public packages to osv.dev, or to their registry
+                        those answers; it sends the names and versions of the packages to osv.dev or their public registry
       --tests "COMMAND" run this instead of the test command it finds
       --minutes N       stop the tests after this long (10 when left out)
       --env A,B         let the project's code see these settings too; it gets the usual ones only, and none of your keys
-      --offline         look nothing up
+      --offline         look nothing up, so send nothing
   tests "COMMAND" [DIR] test the tests: break the code in small ways, one at a time, run COMMAND, and say which ones it missed
       --in PATH         only break this file or folder
       --minutes N       stop after this long (10 when left out)

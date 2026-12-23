@@ -3,7 +3,7 @@
 const OSV = 'https://api.osv.dev/v1';
 const NPM = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk';
 const BATCH = 500; // packages in one question
-const DETAILS = 80; // holes to read up on
+const DETAILS = 300; // holes to read up on
 const ONE_BY_ONE = 150; // packages to ask PyPI about, which takes a question each
 
 const LEVELS = ['critical', 'high', 'moderate', 'low'];

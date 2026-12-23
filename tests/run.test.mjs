@@ -115,6 +115,33 @@ test("every ecosystem's lock file is read", () => {
   assert.deepEqual(['node_modules/a/package.json', 'tests/fixtures/yarn.lock', 'examples/go.mod', 'README.md'].filter(isAboutPackages), []);
 });
 
+test("what doesn't come from the public registry is marked, where the file says so", () => {
+  const own = (files) => locked(files).filter((p) => p.endsWith(' own'));
+  assert.deepEqual(
+    own({
+      'pnpm-lock.yaml':
+        'packages:\n\n  mine@1.0.0:\n    resolution: {integrity: x, tarball: https://npm.example.com/mine.tgz}\n\n  a@1.0.0:\n    resolution: {integrity: y}\n',
+    }),
+    ['npm mine@1.0.0 ? own'],
+  );
+  assert.deepEqual(
+    own({
+      'bun.lock': '{\n  "packages": {\n    "mine": ["mine@1.0.0", "https://npm.example.com/mine.tgz", {}, "x"],\n    "a": ["a@1.0.0", "", {}, "y"],\n  }\n}\n',
+    }),
+    ['npm mine@1.0.0 ? own'],
+  );
+  const gems =
+    'GEM\n  remote: https://gems.example.com/\n  specs:\n    mine (1.0.0)\n\nGEM\n  remote: https://rubygems.org/\n  specs:\n    rack (2.0.0)\n\nDEPENDENCIES\n  rack\n';
+  assert.deepEqual(locked({ 'Gemfile.lock': gems }), ['RubyGems mine@1.0.0 ? own', 'RubyGems rack@2.0.0 ?']);
+  assert.deepEqual(own({ 'yarn.lock': 'mine@^1.0.0:\n  version "1.0.0"\n  resolved "https://npm.example.com/mine.tgz"\n' }), ['npm mine@1.0.0 ? own']);
+  assert.deepEqual(own({ 'requirements.txt': '--index-url https://pypi.example.com/simple\nmine==1.0\n' }), ['PyPI mine@1.0 own']);
+  assert.deepEqual(
+    own({ 'package-lock.json': '{"packages": {"node_modules/mine": {"version": "1.0.0", "resolved": "https://registry.npmjs.org.example.com/mine.tgz"}}}' }),
+    ['npm mine@1.0.0 own'],
+    'a look-alike',
+  );
+});
+
 test('what is only for development is told by what the project itself asks for', () => {
   const lock = '{\n  "packages": {\n    "a": ["a@1.0.0", ""],\n    "b": ["b@2.0.0", ""],\n  }\n}\n';
   assert.deepEqual(locked({ 'bun.lock': lock, 'package.json': '{"dependencies": {"a": "1"}, "devDependencies": {"b": "2"}}' }), [
@@ -367,6 +394,26 @@ test("run draws no conclusion from what it can't know", posix, () => {
     project({ ...manifest('node -e 1'), 'package-lock.json': LOCK }).run('.').out,
     /Nobody could be asked about npm: osv\.dev can't be reached from here/,
   );
+});
+
+test('run goes on to the next command when one is not there, and says when there is none', posix, () => {
+  const scripts = { test: 'echo 5 tests passed' };
+  const second = project({ 'README.md': 'Run `./no/pytest -q` or `npm test`.', 'package.json': JSON.stringify({ scripts }) }).run('.').out;
+  assert.match(second, /\*\*Tests:\*\* `npm test` passes in 1 second: 5 tests passed\./);
+  const none = project({ 'test/a.test.js': '' }).run('.').out;
+  assert.match(none, /\*\*Tests:\*\* No command was found that runs them/);
+  assert.match(none, /\*\*Linter:\*\* None of its own was found, and none comes with the language/);
+  assert.doesNotMatch(none, /tests ".*" puts 12/);
+  const quiet = { 'package.json': JSON.stringify({ scripts: { test: 'echo 1 test passed', lint: 'node -e 1' } }) };
+  const fine = project({ ...quiet, 'test/a.test.js': '' }).run('.').out;
+  assert.match(fine, /\*\*Linter:\*\* `npm run lint` has nothing to say\./);
+  assert.doesNotMatch(fine, /notice a mistake/, 'there are no lines of tests to try them on');
+  assert.match(project(quiet).run('.').out, /notice a mistake/);
+  const all = project(
+    { ...quiet, 'package-lock.json': JSON.stringify({ packages: { 'node_modules/a': { version: '1.0.0' } } }) },
+    { [`${OSV}/querybatch`]: { results: [{}] } },
+  );
+  assert.doesNotMatch(all.run('.').out, /public registry/, 'every one of them was looked up');
 });
 
 test('run says when nothing is wrong, and drafts only what the rubric asks', posix, () => {

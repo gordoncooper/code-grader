@@ -962,7 +962,7 @@
    "name": "Builds and runs",
    "by": "run",
    "ask": "Does it build or start, and do its own tests pass?",
-   "fail": "The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.)",
+   "fail": "The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.)",
    "look": "Run the documented build and test commands once. Can't run code? Answer skip.",
    "area": "works"
   },
@@ -1627,7 +1627,7 @@
     "web"
    ],
    "ask": "Can it be deployed by written or automated steps?",
-   "fail": "The steps are missing, or one of them fails.",
+   "fail": "The steps are missing, or one of them fails, such as a container image that can't be built.",
    "area": "kept"
   },
   {

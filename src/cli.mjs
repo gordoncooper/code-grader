@@ -30,11 +30,11 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
   check [DIR]           for CI: score the saved answers against the code as it is now
       --min LETTER      exit 1 below this grade, or when there are no saved answers
   run [DIR]             run the project's tests and linter, look its dependencies up in a list of known security holes, and draft
-                        those answers; it sends the names and versions of public packages to osv.dev, or to their registry
+                        those answers; it sends the names and versions of the packages to osv.dev or their public registry
       --tests "COMMAND" run this instead of the test command it finds
       --minutes N       stop the tests after this long (10 when left out)
       --env A,B         let the project's code see these settings too; it gets the usual ones only, and none of your keys
-      --offline         look nothing up
+      --offline         look nothing up, so send nothing
   tests "COMMAND" [DIR] test the tests: break the code in small ways, one at a time, run COMMAND, and say which ones it missed
       --in PATH         only break this file or folder
       --minutes N       stop after this long (10 when left out)

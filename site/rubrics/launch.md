@@ -51,7 +51,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 ## Checks (points in brackets)
 
 **Works**
-- **runs** ⛔ (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
+- **runs** ⛔ (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
 - **main-paths** (5) Do the main things it does give the right result? *Fail:* An ordinary, documented use gives a wrong result. (Part: only with unusual input.) *How:* Trace the 2-3 main flows line by line. Write down what should come out before you run one, then compare. Check any table of constants against the standard it names.
 - **data-safe** ⛔ (5) Does it keep the data people trust it with? *Fail:* A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word. (Part: only in an unusual setup. Doing the change that was asked for wrongly is a wrong result, not lost data.) *How:* Find every write and delete: what does it replace, and what happens on a second run? Try it with each option left out, and empty. Doesn't apply when: it keeps no data.
 - **races** (2) Can things overlap without breaking each other? *Fail:* Shared state is checked and then written with no lock, constraint or transaction, or a slow reply overwrites a newer one. *How:* Start it twice at once on the same files or rows. Look for temporary names that never change, and for a check with the write some lines later. Doesn't apply when: nothing runs at the same time, or the docs say plainly that it mustn't.
@@ -92,7 +92,7 @@ A server or API that others call.
 - **data-access** (2) Will database use hold up as data grows? *Fail:* A query runs once per row, a main lookup has no index, or a multi-step write has no transaction. *How:* Doesn't apply when: no database.
 - **limits** (2) Is one caller kept from using it all up? *Fail:* Lists have no page limit, bodies have no size limit, costly routes have no rate limit, or a caller that sends nothing is never cut off. *How:* Ask for a million rows, send 100 MB, and open a connection that stays silent.
 - **api-errors** (2) Does the API answer mistakes properly? *Fail:* A failure returns 200, a status code misleads the caller, or a reply leaks internals. *How:* Send an unknown path, a wrong method, a broken body and no body at all.
-- **deployable** (5) Can it be deployed by written or automated steps? *Fail:* The steps are missing, or one of them fails.
+- **deployable** (5) Can it be deployed by written or automated steps? *Fail:* The steps are missing, or one of them fails, such as a container image that can't be built.
 
 ### Also for: web
 A site or app people use in a browser.
