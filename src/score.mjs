@@ -1,8 +1,11 @@
 // Turns answers into a grade. A grader writes one line per check, the scanner supplies the facts, and this does the rest.
 //
-//   check-id  pass|note|part|fail|na|skip  file:line, file:line  |  what's wrong  |  how to fix it
+//   check-id  fail|part  loss|users|upkeep  file:line, file:line  |  what's wrong  |  how to fix it
+//   check-id  note  file:line  |  what's wrong  |  how to fix it
 //   check-id  pass  file  |  what was done to check it, and what came out
+//   check-id  na|skip  |  why
 //
+// `loss`, `users` or `upkeep` is what the problem can do (HARM). Without it, what a problem with that check usually does.
 // The bars that split a line have a space on each side and aren't inside backticks, so `a | b` can be quoted.
 //
 // Two lines for the same check mean two problems, and the worse answer counts. A note is true but small: the check still passes.
@@ -12,6 +15,7 @@ import { factFor } from './facts.mjs';
 
 const RANK = { fail: 5, part: 4, pass: 3, note: 2, skip: 1, na: 0 };
 const LINE = /^[\s>*-]*[`*]*([a-z][a-z0-9-]*)[`*:]*\s+(pass|note|part|fail|na|n\/a|skip)\b[`*]*\s*(.*)$/i;
+const HARMS = new RegExp(`^[([\`*]*(${Object.keys(HARM).join('|')})[)\\]\`*]*[,:]?(?=\\s|$)\\s*`, 'i');
 const PLACE = /^(.+?)(?::(\d+)(?:-(\d+))?)?$/; // a file, a folder (src/ or .), or file:12-20
 const LIKE_A_PATH = /^[^\s:|]*[./][^\s:|]*$|^\w+file$/;
 const NEEDED = 0.75; // the share of points that must be answered before a letter means anything
@@ -39,6 +43,8 @@ function partsIn(line) {
   return hide.split(/(?:^|\s)\|(?=\s|$)/).map((part) => part.replace(/\0/g, '|').trim());
 }
 
+const hasProblem = (verdict) => ['fail', 'part', 'note'].includes(verdict);
+
 /** Read an answer sheet. Lines that aren't answers are ignored, so prose around it does no harm. `isFile` says which names are files. */
 export function parseAnswers(text, isFile) {
   const head = {};
@@ -51,11 +57,13 @@ export function parseAnswers(text, isFile) {
     }
     const m = LINE.exec(raw);
     if (!m) continue;
-    const [where = '', problem = '', ...rest] = partsIn(m[3]);
+    const verdict = m[2].toLowerCase().replace('n/a', 'na');
+    const harm = hasProblem(verdict) && HARMS.exec(m[3]);
+    const [where = '', problem = '', ...rest] = partsIn(harm ? m[3].slice(harm[0].length) : m[3]);
     const fix = rest.join(' | ');
     const cited = placesIn(where, isFile);
     const prose = cited.length === 0 && where && where !== '-' ? where : '';
-    answers.push({ id: m[1].toLowerCase(), verdict: m[2].toLowerCase().replace('n/a', 'na'), where: cited, problem: problem || prose, fix });
+    answers.push({ id: m[1].toLowerCase(), verdict, ...(harm && { harm: harm[1].toLowerCase() }), where: cited, problem: problem || prose, fix });
   }
   return { head, answers };
 }
@@ -94,13 +102,12 @@ export const lineCounter = (texts) => (name) => {
 export function answerProblems({ id, verdict, where, problem }, checks, lineCount) {
   const check = checks.find((c) => c.id === id);
   if (!check) {
-    const isLost = ['fail', 'part', 'note'].includes(verdict);
-    return [`${id}: not a check for this project; ${isLost ? 'move its problem to one that is, or it goes untold' : 'remove it'}`];
+    return [`${id}: not a check for this project; ${hasProblem(verdict) ? 'move its problem to one that is, or it goes untold' : 'remove it'}`];
   }
   const wrong = {
     "say why it doesn't apply": verdict === 'na' && !check.na && !problem,
     'say what stopped you': verdict === 'skip' && !problem,
-    'say what is wrong': ['fail', 'part', 'note'].includes(verdict) && !problem,
+    'say what is wrong': hasProblem(verdict) && !problem,
     'name a file you checked': verdict === 'pass' && !where.length,
     'a pass needs proof; after a |, say what you ran or traced and what came out': verdict === 'pass' && check.weight > 1 && problem.length < 15,
     'a blocker needs the exact place it happens': check.blocker && verdict === 'fail' && !where.length,
@@ -146,15 +153,18 @@ function resolve(check, answers, facts, kinds) {
   const base = { id: check.id, area: check.area, harm: harmOf(check), weight: check.weight, ask: check.ask, blocker: Boolean(check.blocker) };
   if (mine.length) {
     const [first] = mine;
-    const told = (wanted) => mine.filter((a) => wanted(a.verdict) && a.problem).map(({ where, problem, fix }) => ({ where, problem, fix }));
+    const harmIn = (a) => a.harm ?? base.harm;
+    const worst = Object.keys(HARM).flatMap((harm) => mine.filter((a) => ['fail', 'part'].includes(a.verdict) && harmIn(a) === harm));
+    const told = (list) => list.filter((a) => a.problem).map(({ where, problem, fix }) => ({ where, problem, fix }));
     return {
       ...base,
+      harm: worst.length ? harmIn(worst[0]) : base.harm,
       verdict: first.verdict === 'note' ? 'pass' : first.verdict,
       by: 'grader',
       where: first.where,
       note: first.verdict === 'pass' ? first.problem : '',
-      problems: told((v) => v !== 'pass' && v !== 'note'),
-      small: told((v) => v === 'note'),
+      problems: told(worst),
+      small: told(mine.filter((a) => a.verdict === 'note')),
     };
   }
   const fact = check.by === 'scan' ? factFor(facts, check.id, kinds) : null;

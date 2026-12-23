@@ -6,7 +6,7 @@ import { report } from '../src/render.mjs';
 
 const all = (verdict, changes = {}, custom = {}) =>
   checksFor({ custom }).map(({ id }) => ({ id, verdict: changes[id] ?? verdict, where: ['a.py:1'], problem: 'p', fix: 'f' }));
-const ORDER = ['blocker', 'loss', 'use', 'work'];
+const ORDER = ['blocker', 'loss', 'users', 'upkeep'];
 const graded = (changes, more = {}) => grade({ answers: all('pass', changes), ...more });
 
 test('answers are read out of whatever a grader wraps them in', () => {
@@ -83,7 +83,7 @@ test('what to fix first is what can do the most harm, whatever it scores', () =>
     g.fixFirst.filter((f, i) => i && ORDER.indexOf(f.why) < ORDER.indexOf(g.fixFirst[i - 1].why)),
   );
   const groups = Object.fromEntries(ORDER.map((why) => [why, g.fixFirst.filter((f) => f.why === why).map((f) => f.id)]));
-  assert.deepEqual(groups, { blocker: ['access'], loss: ['safe-defaults', 'recovers'], use: ['outside-calls'], work: ['tests-bite', 'readable'] });
+  assert.deepEqual(groups, { blocker: ['access'], loss: ['safe-defaults', 'recovers'], users: ['outside-calls'], upkeep: ['tests-bite', 'readable'] });
   const text = report(g);
   const headings = [...text.matchAll(/^\*\*(Makes the whole|Could cost|Could fail|Makes it harder)/gm)].map((m) => m[1]);
   assert.deepEqual(headings, ['Makes the whole', 'Could cost', 'Could fail', 'Makes it harder']);
@@ -91,6 +91,52 @@ test('what to fix first is what can do the most harm, whatever it scores', () =>
   assert.deepEqual(
     scores,
     [...scores].sort((a, b) => a - b),
+  );
+});
+
+test('an answer can say what its one problem does, and that decides its place', () => {
+  const sheet = (lines) => parseAnswers(lines).answers;
+  const read = sheet(`errors-surface fail loss src/pay.py:41 | A failed charge is reported as paid | Return it
+edge-cases part \`users\` src/cart.py:8 | x | y
+readable part (upkeep) a.py:3 | x | y
+data-safe part UPKEEP: a.py:3 | x | y
+bad-input part users/views.py:3 | x | y
+races part a.py:3 | x | y
+recovers note loss a.py:3 | x | y
+main-paths pass loss.py | Traced the loss by hand and it matches`);
+  assert.deepEqual(
+    read.map((a) => [a.harm, a.where[0]]),
+    [
+      ['loss', 'src/pay.py:41'],
+      ['users', 'src/cart.py:8'],
+      ['upkeep', 'a.py:3'],
+      ['upkeep', 'a.py:3'],
+      [undefined, 'users/views.py:3'],
+      [undefined, 'a.py:3'],
+      ['loss', 'a.py:3'],
+      [undefined, 'loss.py'],
+    ],
+  );
+  const others = all('pass').filter((a) => !['data-safe', 'bad-input', 'main-paths'].includes(a.id));
+  const told = sheet(`data-safe part upkeep a.py:1 | A leftover temp file | Remove it
+bad-input fail users a.py:2 | A typo in a setting is ignored | Refuse it
+bad-input part loss a.py:3 | An empty name deletes every record | Refuse it
+main-paths part a.py:4 | A rounded total | Round once`);
+  const g = grade({ answers: [...others, ...told] });
+  assert.deepEqual(
+    g.fixFirst.map((f) => [f.id, f.why]),
+    [
+      ['bad-input', 'loss'],
+      ['main-paths', 'users'],
+      ['data-safe', 'upkeep'],
+    ],
+    'a small thing about data comes after what misleads people',
+  );
+  const bad = g.results.find((r) => r.id === 'bad-input');
+  assert.deepEqual(
+    [bad.verdict, bad.problems.map((p) => p.problem)],
+    ['fail', ['An empty name deletes every record', 'A typo in a setting is ignored']],
+    'the worst is told first',
   );
 });
 
@@ -130,7 +176,7 @@ test('when a check that decides the answer fails, an average cannot hide it', ()
   const g = graded({ 'main-paths': 'fail' });
   assert.deepEqual([g.letter, g.score, g.held], ['C', 79, ['main-paths']]);
   assert.match(report(g), /\*\*C\*\* · 79\/100[^]*Held at a C by \*\*main-paths\*\*/);
-  assert.deepEqual(g.fixFirst[0], { id: 'main-paths', why: 'use', then: { score: 100, letter: 'A' } });
+  assert.deepEqual(g.fixFirst[0], { id: 'main-paths', why: 'users', then: { score: 100, letter: 'A' } });
   assert.equal(graded({ 'main-paths': 'part' }).letter, 'A');
   const custom = { rubric: 'learning' };
   assert.equal(grade({ custom, answers: all('pass', { names: 'fail' }, custom) }).letter, 'B', 'somebody who is learning gets the average');

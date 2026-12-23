@@ -437,19 +437,49 @@ const NAMESAKE_ALIKE = 0.5;
 const USUAL_NAMES =
   /^(main|init|run|setup|teardown|start|stop|get|set|create|make|build|render|register|handler?|index|default|new|test|parse|load|save|usage)$/i;
 
-/** Helpers that were written again in another file under the same name, more or less the same. Methods don't count: classes share names on purpose. */
+/** Where the bracket at `open` closes. */
+function closeOf(text, open) {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if ('([{'.includes(text[i])) depth++;
+    else if (')]}'.includes(text[i]) && --depth === 0) return i;
+  }
+  return text.length;
+}
+
+/** How many things a function says it gives back: 3 for `tuple[str, str, str]`, 1 for `dict[str, int]`, 0 when it doesn't say. */
+function givesBack(body, lang) {
+  const rest = body.slice(closeOf(body, body.indexOf('(')) + 1);
+  const said = (lang.name === 'Go' ? /^[ \t]*([^\s{][^{\n]*)\{/ : /^\s*(?:->|:)[ \t]*(\S.*)/).exec(rest)?.[1];
+  if (!said || /\btuple\b(?!\[)|\.\.\./i.test(said)) return 0;
+  const several = /\btuple\[|(?<![\w$>)\]])[([]/i.exec(said);
+  if (!several) return 1;
+  const open = several.index + several[0].length - 1;
+  let inside = said.slice(open + 1, closeOf(said, open)).replace(/->|=>/g, '');
+  for (let flat; (flat = inside.replace(/[([{<][^()[\]{}<>]*[)\]}>]/g, '')) !== inside; ) inside = flat;
+  return inside.split(',').filter((part) => part.trim()).length || 1;
+}
+
+/**
+ * Helpers that were written again in another file under the same name, more or less the same. Methods don't count: classes share names on
+ * purpose. When one says it gives back two things and the other three, they are two helpers, however alike they look.
+ */
 function namesakes(source, about) {
   const byName = new Map();
   for (const f of source.filter(({ lang }) => !BY_FOLDER.includes(lang.name)))
     for (const u of about.get(f).units) {
       const name = `${f.lang.name} ${plain(u.name)}`;
       const body = about.get(f).bareLines.slice(u.start - 1, u.end);
-      if (u.lines < 3 || !/^\S/.test(body[0]) || /^func\s*\(/.test(body[0]) || USUAL_NAMES.test(plain(u.name)) || !/^\w+$/.test(u.name)) continue;
+      if (u.lines < 3 || !/^\S/.test(body[0]) || /^func\s*\(/.test(body[0]) || USUAL_NAMES.test(plain(u.name)) || !/^(?!__\w+__$)\w+$/.test(u.name)) continue;
       const steps = stepsOf(body.join('\n'), NAMESAKE_TOKENS);
-      if (steps) byName.set(name, [...(byName.get(name) ?? []), { f, u, steps }]);
+      if (steps) byName.set(name, [...(byName.get(name) ?? []), { f, u, steps, gives: givesBack(body.join('\n'), f.lang) }]);
     }
+  const isSame = (a, b) => a.f !== b.f && likeness(a.steps, b.steps) >= NAMESAKE_ALIKE && (!a.gives || !b.gives || a.gives === b.gives);
   return [...byName.values()]
-    .map(([first, ...others]) => ({ ...first, others: others.filter((o) => o.f !== first.f && likeness(first.steps, o.steps) >= NAMESAKE_ALIKE) }))
+    .flatMap((list) => {
+      const heads = list.map((one, i) => ({ ...one, others: list.slice(i + 1).filter((other) => isSame(one, other)) }));
+      return heads.sort((x, y) => y.others.length - x.others.length).slice(0, 1);
+    })
     .filter(({ others }) => others.length)
     .sort((a, b) => b.u.lines * b.others.length - a.u.lines * a.others.length)
     .map(({ f, u, others }) => {

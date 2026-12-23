@@ -57,12 +57,12 @@ It scores them with the rubric they were written for, and points out answers who
 2. **A grader answers the rest,** one line each: `pass`, `part` or `fail`, with the file and line. A pass has to say how it was checked. What is true but too small to matter is a `note`: it's in the report and costs nothing, so a big project isn't marked down for having more places to slip.
 3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns half. 90 is an A, 80 a B, 70 a C, 60 a D. `overall` scores its two halves apart and takes the lower one, so code that works but can't be changed doesn't get a B. When a check of 5 points fails, the grade is a C at most: an average would hide it.
 4. **A failed blocker is an F,** whatever the score: a working secret in the repo, a user's password in a log, lost data, a hole an outsider can use, or a broken build. The report says what the grade would be without it.
-5. **The fixes come with the worst first,** not the ones that earn the most points: blockers, then what could cost somebody data, money or a secret, then what fails or misleads its users, then what makes it harder to work on. Each line says what the grade would be by then.
+5. **The fixes come with the worst first,** not the ones that earn the most points: blockers, then what could cost somebody data, money or a secret, then what fails or misleads its users, then what makes it harder to work on. The grader says for each problem which of these it is, so a trifle about data doesn't come before a bug that everybody meets. Each line says what the grade would be by then.
 
-A line in the answers looks like this, and the report shows the code it cites:
+A line in the answers looks like this, and the report shows the code it cites. `loss` is what the problem can do; the others are `users` and `upkeep`.
 
 ```
-errors-surface fail src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
+errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
 ```
 
 ### Do the tests notice a mistake?

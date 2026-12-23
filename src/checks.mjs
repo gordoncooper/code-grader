@@ -22,15 +22,15 @@ export const AREAS = {
 /** What a problem can do to people, worst first. This is the order to fix things in. */
 export const HARM = {
   loss: 'Could cost somebody data, money or a secret',
-  use: 'Could fail or mislead the people who use it',
-  work: 'Makes it harder to work on',
+  users: 'Could fail or mislead the people who use it',
+  upkeep: 'Makes it harder to work on',
 };
-const HARM_IN = { secure: 'loss', works: 'use', robust: 'use', usable: 'use', tested: 'work', clear: 'work', kept: 'work' };
+const HARM_IN = { secure: 'loss', works: 'users', robust: 'users', usable: 'users', tested: 'upkeep', clear: 'upkeep', kept: 'upkeep' };
 const HARM_OF = {
   ...Object.fromEntries(['data-safe', 'races', 'recovers', 'backups', 'way-back'].map((id) => [id, 'loss'])),
-  ...Object.fromEntries(['limits', 'watched', 'deployable', 'versioning', 'alive', 'shared', 'report-holes'].map((id) => [id, 'use'])),
+  ...Object.fromEntries(['limits', 'watched', 'deployable', 'versioning', 'alive', 'shared', 'report-holes'].map((id) => [id, 'users'])),
 };
-/** What a problem with this check usually does: as its area says, or as noted for the check itself. */
+/** What a problem with this check usually does: as its area says, or as noted for the check itself. An answer can say otherwise. */
 export const harmOf = ({ id, area }) => HARM_OF[id] ?? HARM_IN[area];
 
 export const KINDS = {

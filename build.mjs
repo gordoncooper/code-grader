@@ -55,6 +55,8 @@ const API = [
   'parsePlace',
   'excerpt',
   'answerProblems',
+  'HARM',
+  'harmOf',
   'commitIn',
   'lineCounter',
   'placesIn',

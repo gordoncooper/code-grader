@@ -6,11 +6,12 @@ The worst problems come first, and one new question.
 **Saved answers still count,** with two differences. `keeps-secrets` is a new question, open in them until you grade again; with `strict` it has to be answered. And `overall` no longer asks `data-access`, because `grows` now covers it. If a saved sheet has a problem there, the report asks you to move it.
 
 - **Fixes are in order of harm, not points.** Blockers come first, then what could cost somebody data, money or a secret, then what fails or misleads its users, then what makes the code harder to work on. Before, a long function could stand above a command that damages passwords. The report, the site and the list for your agent all say which group a fix is in. `learning` still goes by points.
+- **The grader says what each problem can do:** `loss`, `users` or `upkeep`, right behind `fail` or `part`. So a small thing about data no longer stands above a bug that everybody meets. Answers without the word still work; then what the check is about decides.
 - **New check, `keeps-secrets`:** does it keep its users' passwords, keys and tokens to itself? One that ends up in a log, an error, a repository or another service fails the whole grade. It's in `overall`, `security`, `launch`, `adopt`, `ai-built` and `change`. Until now only passwords in the project's own code had a question.
 - **Big projects show the hints that matter.** The brief lists the places in the files to read first, names the lines it leaves out, and `scan . --leads CHECK` lists them all.
 - **It finds the command that runs the tests** in the contributor's guide, the Makefile, the package scripts or CI, and names more than one if there are. The path to the grader in the brief's own commands now works from any folder. When you scanned another folder than the one you were in, its `tests` command would have tested the original instead of your copy.
 - **CI in another repo is left to the grader.** When a project calls a shared workflow, the scanner can't see what that runs, so it no longer says that no tests run.
-- **Fewer false alarms:** keys made up for a test, schema addresses, and patterns that match an address. Files made for tests no longer decide which rubric is suggested.
+- **Fewer false alarms:** keys made up for a test, schema addresses, patterns that match an address, and two helpers of one name when one gives back two things and the other three. Copies are also found when the first of several differs. Files made for tests no longer decide which rubric is suggested.
 - **`tests` hands over all the places it found,** not just the first three.
 - **Clearer rules:** one cause is one problem, whatever it breaks, and a wrong command in the docs is a fault of the docs, not a broken build.
 

@@ -2,6 +2,7 @@
 import { LoadProblem } from './load.js';
 
 const {
+  HARM,
   RUBRICS,
   answerProblems,
   checksFor,
@@ -219,7 +220,10 @@ function isSheet(s) {
     texts(s.kinds) &&
     customProblems(s.custom).length === 0 &&
     (!s.change || (texts([s.change.title, s.change.number]) && texts(s.change.files))) &&
-    each(s.answers, (a) => texts([a.id, a.verdict, a.problem, a.fix, a.from ?? '']) && texts(a.where)) &&
+    each(
+      s.answers,
+      (a) => texts([a.id, a.verdict, a.problem, a.fix, a.from ?? '']) && texts(a.where) && (a.harm === undefined || Object.hasOwn(HARM, a.harm)),
+    ) &&
     each(s.scanned?.languages, (l) => typeof l.name === 'string') &&
     each(s.scanned.read, (f) => typeof f.path === 'string') &&
     texts(s.scanned.commands) &&

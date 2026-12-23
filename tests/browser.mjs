@@ -529,6 +529,19 @@ test('a grade comes with its reasons, the fixes in order, and a list for the age
   assert.deepEqual(problems, []);
 });
 
+test('an answer by hand says what its problem can do, and the list follows', async () => {
+  const { page, problems } = await open();
+  await scanSample(page);
+  await paste(page, await FULL(page));
+  await answer(page, 'main-paths', 'Fail');
+  const harm = page.locator('#check-main-paths').getByLabel('What can it do?');
+  assert.equal(await harm.inputValue(), 'users', 'what a problem with this check usually does');
+  assert.equal(await page.getByRole('heading', { name: 'Could cost somebody data' }).count(), 0);
+  await harm.selectOption({ label: 'Could cost somebody data, money or a secret' });
+  await page.locator('.fix li', { has: page.getByRole('heading', { name: 'Could cost somebody data' }), hasText: 'Main features' }).waitFor();
+  assert.deepEqual(problems, []);
+});
+
 test('a check stays where it is on the screen when it is answered', async () => {
   const { page } = await open({ reducedMotion: 'reduce' }); // or it measures while the page still glides
   await scanSample(page);

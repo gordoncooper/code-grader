@@ -39,11 +39,13 @@ Version 8, December 2026. Each number is one fresh Sonnet agent. "Plain review" 
 - **A third of the bugs still get past any one grader.** Nobody found an option that breaks when it's `undefined`, a callback called twice, or a text treated as a list. For code that matters, run it twice.
 - **What this doesn't show:** the brief was changed after seeing the first round on these same projects, so new ones may go a little worse. The agents were told not to look anything up, but a model may remember some later fixes; that would help all three columns alike.
 
-## Version 8.2: a new question and shorter wording
+## Version 8.2: a new question, shorter wording, and what a problem can do
 
 December 2026. `keeps-secrets` is new, and the brief says several things in fewer words. One fresh Sonnet agent each: 8 of 8 in `ledger`, and 8 of 8 with the `security` rubric, where the leaked password was found under the new question. For the ledger, which handles no secrets, the agent set the question aside in one line. Two runs can show that nothing broke, not that it got better.
 
-They also found two mistakes of ours. The brief's `tests` command had a path that didn't work from a copy in another folder, and a planted CI file wasn't valid YAML. Both are fixed.
+Then the answers got a word for what each problem can do (`loss`, `users` or `upkeep`), which decides the order of the fixes. Two more fresh agents, on the brief with that word: Sonnet on `notes` and Haiku on `ledger`, 8 of 8 each. Both gave it for every problem, and raised the ones that cost data above what their check usually means. Haiku called missing tests a problem for `users`; the brief now names them as an example of `upkeep`, which hasn't been tried again.
+
+The first two also found two mistakes of ours. The brief's `tests` command had a path that didn't work from a copy in another folder, and a planted CI file wasn't valid YAML. Both are fixed.
 
 ## Version 8.1: does it stay as sharp?
 

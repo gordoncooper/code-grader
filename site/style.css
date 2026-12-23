@@ -1692,6 +1692,7 @@ details[open] > summary > .gist {
 }
 
 .write input,
+.write select,
 .own input,
 .why input {
   font-weight: 400;
