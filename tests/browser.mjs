@@ -67,7 +67,7 @@ async function open(options = {}) {
 
 async function scanSample(page) {
   await page.getByLabel('GitHub repo').fill('https://github.com/someone/ledger');
-  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByRole('button', { name: 'Start grading' }).click();
   await page.getByRole('heading', { name: 'someone/ledger' }).waitFor();
 }
 
@@ -80,13 +80,16 @@ injection pass ledger/entries.py | It never builds a command or a query`;
 test('a GitHub repo is scanned, answered by hand and graded, all in the page', async () => {
   const { page, problems } = await open();
   await scanSample(page);
-  assert.equal(await page.getByRole('checkbox', { name: 'cli' }).isChecked(), true);
+  await page.getByText('Graded as').click();
+  assert.equal(await page.getByRole('checkbox', { name: 'command-line tool' }).isChecked(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('checkbox', { name: 'command-line tool' }).isVisible(), false);
   await answer(page, 'main-paths', 'Fail');
-  await page.locator('#check-main-paths').getByLabel("What's wrong").fill('The last day is left out');
-  await page.locator('#check-main-paths').getByLabel('Where').fill('ledger/reports.py:22');
+  await page.locator('#check-main-paths').getByLabel("What's wrong?").fill('The last day is left out');
+  await page.locator('#check-main-paths').getByLabel('Where?').fill('ledger/reports.py:22');
   await page.locator('#check-main-paths pre').waitFor();
-  assert.equal(await page.locator('#check-main-paths').getByLabel("What's wrong").inputValue(), 'The last day is left out');
-  assert.match(await page.getByLabel('Grade', { exact: true }).innerText(), /main-paths/);
+  assert.equal(await page.locator('#check-main-paths').getByLabel("What's wrong?").inputValue(), 'The last day is left out');
+  await page.getByText('No grade yet').waitFor();
   assert.deepEqual(problems, []);
 });
 
@@ -94,22 +97,21 @@ test("an agent's answers are pasted in, shown with the code, and kept by the lin
   const { page, problems } = await open();
   await scanSample(page);
   await paste(page, ANSWERS);
-  await page.locator('#check-main-paths .found pre').waitFor();
+  await (await unfold(page, 'main-paths')).locator('.found pre').waitFor();
   assert.equal(await page.locator('#check-errors-surface img').count(), 0, 'text from answers is never HTML');
   assert.match(await page.locator('#check-errors-surface').innerText(), /<img src=x onerror=alert\(1\)>/);
   await page.waitForFunction(() => location.hash.length > 100);
   await page.reload();
   await page.getByRole('heading', { name: 'someone/ledger' }).waitFor();
   assert.match(await page.locator('#check-main-paths').innerText(), /The last day of a month is left out/);
-  await page.getByRole('button', { name: 'Copy report' }).click();
-  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^# Is this good code\?[\s\S]*someone\/ledger @ a{10}/);
+  assert.equal(await page.getByRole('button', { name: 'Copy report' }).count(), 0, 'there is nothing to report before there is a grade');
   assert.deepEqual(problems, []);
 });
 
 test('the brief for an agent has the facts, the leads and the checks for this kind', async () => {
   const { page } = await open();
   await scanSample(page);
-  await page.getByRole('button', { name: 'Copy for an agent' }).click();
+  await page.getByRole('button', { name: 'Copy the instructions' }).click();
   const text = await page.evaluate(() => navigator.clipboard.readText());
   for (const part of ['kind: cli', '**exit-codes**', 'Already settled by the scanner', '- has-tests pass']) assert.ok(text.includes(part), part);
 });
@@ -117,10 +119,10 @@ test('the brief for an agent has the facts, the leads and the checks for this ki
 test('a missing repo, a bad link and a damaged sheet each say what happened', async () => {
   const { page } = await open();
   await page.getByLabel('GitHub repo').fill('not a repo');
-  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByRole('button', { name: 'Start grading' }).click();
   await page.getByText('Type a GitHub repo, like').waitFor();
   await page.getByLabel('GitHub repo').fill('nobody/nothing');
-  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByRole('button', { name: 'Start grading' }).click();
   await page.getByText('GitHub has no public repo there').waitFor();
   await page.goto(`${base}#g=broken`);
   await page.getByText('That link is damaged').waitFor();
@@ -130,12 +132,14 @@ const pick = (page, question) => page.getByRole('radio', { name: question }).che
 
 test('the question picked at the start decides the paper, the prompt for an agent and the grading', async () => {
   const { page, problems } = await open();
-  await page.getByRole('heading', { name: 'Is this good code?' }).waitFor();
+  assert.equal(await page.getByRole('radio', { name: 'Is this good code?' }).isChecked(), true);
   await pick(page, 'Is it ready for real users?');
-  await page.getByRole('heading', { name: 'Is it ready for real users?' }).waitFor();
-  assert.match(await page.locator('.agent pre').innerText(), /scan \. --rubric launch`.*rubrics\/launch\.md/);
+  await page.getByText('What decides whether launch day is quiet').waitFor();
+  await page.getByText('In my coding agent').click();
+  assert.match(await page.locator('.place pre').innerText(), /scan \. --rubric launch`.*rubrics\/launch\.md/);
+  await page.getByText('On GitHub', { exact: true }).click();
   await scanSample(page);
-  await page.getByRole('complementary', { name: 'Grade' }).getByRole('heading', { name: 'Is it ready for real users?' }).waitFor();
+  assert.equal(await page.getByRole('combobox').inputValue(), 'launch');
   await page.locator('#check-watched').waitFor();
   assert.deepEqual(problems, []);
 });
@@ -147,25 +151,27 @@ test('one set of answers can settle several questions', async () => {
     .split(' ')
     .map((id) => `${id} pass ledger/book.py | Ran it, and it held up`);
   await paste(page, [...passes, 'access na'].join('\n'));
-  await page.getByRole('heading', { name: 'Your answers also say' }).waitFor();
-  await page.getByRole('button', { name: 'Is it basically sound?' }).click();
-  await page.locator('.stamp', { hasText: 'Yes.' }).waitFor();
+  await page.getByRole('button', { name: 'Is it basically sound? Yes, 100 out of 100' }).click();
+  const grade = page.getByRole('region', { name: 'Grade' });
+  await grade.getByText('Yes.').waitFor();
+  assert.equal(await grade.locator('.step.is-a.here').count(), 1, 'the A has opened up');
+  await page.getByText('Every check passed.').waitFor();
   assert.equal(await page.locator('.check').count(), 9);
   await page.getByRole('combobox').selectOption('overall');
-  assert.equal(await page.locator('#check-main-paths .tick.pass').count(), 1, 'the answers are still there');
+  assert.equal(await page.locator('#check-main-paths.pass').count(), 1, 'the answers are still there');
 });
 
 test('a pull request is graded as a change', async () => {
   const { page, problems } = await open();
   await pick(page, 'Is this change safe to merge?');
-  await page.getByLabel('GitHub repo').fill('someone/ledger');
-  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByLabel('Link of the pull request').fill('someone/ledger');
+  await page.getByRole('button', { name: 'Start grading' }).click();
   await page.getByText('Paste the link of a pull request').waitFor();
-  await page.getByLabel('GitHub repo').fill('https://github.com/someone/ledger/pull/7/files');
-  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByLabel('Link of the pull request').fill('https://github.com/someone/ledger/pull/7/files');
+  await page.getByRole('button', { name: 'Start grading' }).click();
   await page.getByText('Pull request #7: Lock the book').waitFor();
   await page.locator('#check-breaks-nothing').waitFor();
-  await page.getByRole('button', { name: 'Copy for an agent' }).click();
+  await page.getByRole('button', { name: 'Copy the instructions' }).click();
   assert.match(
     await page.evaluate(() => navigator.clipboard.readText()),
     /Grade only the change\*\* in pull request #7 of someone\/ledger, "Lock the book": ledger\/book\.py/,
@@ -175,20 +181,20 @@ test('a pull request is graded as a change', async () => {
 
 test('a rubric is changed with a red pen, travels in its link, and grades', async () => {
   const { page, problems } = await open();
-  await page.getByRole('link', { name: 'See them all, or change them' }).click();
-  await page.getByLabel('The question this rubric answers').fill('Would we ship this?');
-  await page.getByLabel('Points for races').selectOption('5');
-  await page.getByLabel('Use ci', { exact: true }).uncheck();
+  await page.getByRole('link', { name: 'See or change the checks' }).click();
+  await page.getByLabel('The question it answers').fill('Would we ship this?');
+  await page.getByLabel('How much races counts').selectOption('5');
+  await page.getByRole('switch', { name: 'Use ci', exact: true }).uncheck();
   await page.locator('.rule.off .why input').fill('We run it by hand');
-  await page.getByLabel('Search the question bank').fill('undone release');
+  await page.getByLabel(/^Add a check/).fill('undone release');
   await page.getByRole('button', { name: 'Add way-back' }).click();
   await page.getByRole('button', { name: 'Write your own' }).click();
-  await page.getByRole('button', { name: 'Add it' }).click();
+  await page.getByRole('button', { name: 'Add the check' }).click();
   await page.getByText('Fill in all three.').waitFor();
-  await page.getByLabel('The question. "Yes" is a pass.').fill('Is money kept in decimals?');
+  await page.getByLabel('Your question, so that "yes" is a pass').fill('Is money kept in decimals?');
   await page.getByLabel('What makes it a fail?').fill('A price is a float.');
   await page.getByLabel('A short name for it').fill('Money is decimal');
-  await page.getByRole('button', { name: 'Add it' }).click();
+  await page.getByRole('button', { name: 'Add the check' }).click();
   await page.getByText('Is money kept in decimals?', { exact: true }).waitFor();
   const settings = JSON.parse(await page.locator('.share pre').innerText());
   assert.deepEqual(settings, {
@@ -200,13 +206,13 @@ test('a rubric is changed with a red pen, travels in its link, and grades', asyn
     checks: [{ id: 'money-is-decimal', ask: 'Is money kept in decimals?', fail: 'A price is a float.' }],
   });
   await page.reload();
-  assert.equal(await page.getByLabel('The question this rubric answers').inputValue(), 'Would we ship this?');
-  assert.equal(await page.getByLabel('Points for races').inputValue(), '5');
-  assert.equal(await page.getByLabel('Use ci', { exact: true }).isChecked(), false);
+  assert.equal(await page.getByLabel('The question it answers').inputValue(), 'Would we ship this?');
+  assert.equal(await page.getByLabel('How much races counts').inputValue(), '5');
+  assert.equal(await page.getByRole('switch', { name: 'Use ci', exact: true }).isChecked(), false);
   await page.getByRole('button', { name: 'Remove way-back' }).click();
   assert.equal(await page.getByRole('button', { name: 'Remove way-back' }).count(), 0);
-  await page.getByRole('link', { name: 'Grade with it' }).click();
-  assert.equal(await page.getByRole('radio', { name: 'Would we ship this?' }).isChecked(), true);
+  await page.getByRole('link', { name: 'Grade code with it' }).click();
+  assert.equal(await page.getByRole('radio', { name: 'Would we ship this? your version' }).isChecked(), true);
   await scanSample(page);
   await page.locator('#check-money-is-decimal').waitFor();
   assert.equal(await page.locator('#check-ci').count(), 0);
@@ -224,10 +230,10 @@ test('the table shows every question, and leads to each rubric', async () => {
   await page.getByRole('link', { name: 'Rubrics' }).click();
   await page
     .getByRole('row', { name: /Can a bad release be undone/ })
-    .getByRole('img', { name: 'counts most' })
+    .getByRole('img', { name: 'Counts a lot' })
     .waitFor();
-  await page.getByRole('link', { name: 'takeover' }).click();
-  await page.getByLabel('Use big-picture').waitFor();
+  await page.getByRole('link', { name: 'Takeover', exact: true }).click();
+  await page.getByRole('switch', { name: 'Use big-picture' }).waitFor();
   assert.deepEqual(problems, []);
 });
 
@@ -244,7 +250,6 @@ test('a folder is read without what git ignores', async () => {
       writeFileSync(join(dir, path), text);
     const { page, problems } = await open();
     await page.locator('input[type=file]').setInputFiles(dir);
-    await page.locator('.desk').waitFor();
     await page.getByText('2 lines of Python').waitFor();
     assert.equal(await page.getByText('worth a look').count(), 0, 'no false alarm about a key in .env');
     assert.deepEqual(problems, []);
@@ -253,17 +258,29 @@ test('a folder is read without what git ignores', async () => {
   }
 });
 
-const answer = (page, id, word) =>
-  page
-    .getByRole('group', { name: `Answer for ${id}` })
-    .getByText(word, { exact: true })
-    .click();
+/** Unfolds a check, unless it already is. */
+async function unfold(page, id) {
+  const row = page.locator(`#check-${id}`);
+  if (
+    !(await row
+      .locator('details')
+      .first()
+      .evaluate((d) => d.open))
+  )
+    await row.locator('summary').first().click();
+  return row;
+}
+
+const answer = async (page, id, word) => (await unfold(page, id)).getByRole('group', { name: 'The answer' }).getByText(word, { exact: true }).click();
 
 async function paste(page, text) {
-  await page.getByRole('button', { name: 'Paste answers' }).click();
-  await page.getByLabel('Answers', { exact: true }).fill(text);
-  await page.getByRole('button', { name: 'Mark it' }).click();
+  const again = page.getByRole('heading', { name: 'Fixed something? Grade it again' });
+  if ((await again.count()) && !(await box(page).isVisible())) await again.click();
+  await box(page).fill(text);
+  await page.getByRole('button', { name: 'Fill in the answers' }).click();
 }
+
+const box = (page) => page.getByLabel("Paste the agent's answers");
 
 test('a pasted sheet brings its own kind and rubric, and says what it could not use', async () => {
   const { page, problems } = await open();
@@ -272,15 +289,13 @@ test('a pasted sheet brings its own kind and rubric, and says what it could not 
     page,
     'kind: service\nrubric: security+strict\nlimits fail ledger/book.py:20 | No limit | Add one\npipes pass ledger/book.py | piped it into head\n',
   );
-  await page.getByText("Marked 1 check. Left out until they're fixed:").waitFor();
+  await page.getByText('Filled in 1 answer. These lines were left out:').waitFor();
   await page.getByText('pipes: not a check for this project; remove it').waitFor();
-  await page.getByRole('button', { name: 'Close' }).click();
-  assert.equal(await page.getByRole('checkbox', { name: 'service' }).isChecked(), true);
-  await page.getByRole('heading', { name: 'Is it safe from attackers?' }).waitFor();
-  await page.locator('#check-limits .found').waitFor();
-  await page.getByRole('button', { name: 'Paste answers' }).click();
-  await page.getByLabel('Answers', { exact: true }).fill('kind: app\nruns pass a.py | ran it');
-  await page.getByRole('button', { name: 'Mark it' }).click();
+  await page.locator('.kinds summary', { hasText: 'a server or API' }).waitFor();
+  assert.equal(await page.locator('.question option:checked').innerText(), 'Is it safe from attackers? (changed)');
+  await (await unfold(page, 'limits')).locator('.found').waitFor();
+  await box(page).fill('kind: app\nruns pass a.py | ran it');
+  await page.getByRole('button', { name: 'Fill in the answers' }).click();
   await page.getByText('"app" isn\'t one of the kinds').waitFor();
   assert.deepEqual(problems, []);
 });
@@ -293,23 +308,21 @@ test('a pasted sheet has to hold up here too', async () => {
     'main-paths pass nothere.py:900\nedge-cases pass ledger/book.py:900 | Tried zero, empty and huge\nreadable pass ledger/ | Followed one command from end to end\n',
   );
   for (const says of [
-    'Marked 1 check.',
+    'Filled in 1 answer.',
     'main-paths: a pass needs proof',
     'main-paths: no file called nothere.py',
     'edge-cases: ledger/book.py has only 48 lines, not 900',
   ])
     await page.getByText(says).waitFor();
-  assert.equal(await page.locator('#check-main-paths .tick.pass').count(), 0);
-  await page.getByLabel('Answers', { exact: true }).fill('kind: service\nrubric: security\nmain-paths pass nothere.py');
-  await page.getByRole('button', { name: 'Mark it' }).click();
-  await page.getByText('Marked 0 checks.').waitFor();
-  await page.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await page.locator('#check-main-paths.pass').count(), 0);
+  await box(page).fill('kind: service\nrubric: security\nmain-paths pass nothere.py');
+  await page.getByRole('button', { name: 'Fill in the answers' }).click();
+  await page.getByText('Nothing was filled in').waitFor();
   assert.equal(await page.getByRole('combobox').inputValue(), 'overall', 'a refused sheet changes nothing');
-  await page.getByRole('button', { name: 'Paste answers' }).click();
-  await page.getByLabel('Answers', { exact: true }).fill('main-paths pass ledger/book.py | Added three entries; the total was right');
-  await page.getByRole('button', { name: 'Mark it' }).click();
-  await page.locator('#check-main-paths .tick.pass').waitFor();
-  assert.equal(await page.getByRole('dialog').count(), 0);
+  await box(page).fill('main-paths pass ledger/book.py | Added three entries; the total was right');
+  await page.getByRole('button', { name: 'Fill in the answers' }).click();
+  await page.locator('#check-main-paths.pass').waitFor();
+  assert.equal(await box(page).inputValue(), '', 'the box is ready for the next answers');
 });
 
 test('an answer given just before leaving is still there on the way back, with the code', async () => {
@@ -321,10 +334,10 @@ test('an answer given just before leaving is still there on the way back, with t
     document.querySelector('#check-readable input[value=pass]').click();
     location.hash = '#compare';
   });
-  await page.getByRole('heading', { name: 'Every question, in every rubric' }).waitFor();
+  await page.getByRole('heading', { name: 'Rubrics', exact: true }).waitFor();
   await page.goBack();
-  await page.locator('#check-readable .tick.pass').waitFor();
-  await page.locator('#check-main-paths .found pre').waitFor();
+  await page.locator('#check-readable.pass').waitFor();
+  await (await unfold(page, 'main-paths')).locator('.found pre').waitFor();
   assert.deepEqual(problems, []);
 });
 
@@ -346,7 +359,7 @@ test("a repo's own saved answers are used, or it says why not", async () => {
     return page;
   };
   const good = await withSaved(ANSWERS);
-  await good.locator('#check-main-paths .found').waitFor();
+  await good.locator('#check-main-paths .found').waitFor({ state: 'attached' });
   const bad = await withSaved(`rubric: safety\n${ANSWERS}`);
   await bad.getByText('Its saved answers weren\'t used: there is no rubric called "safety"').waitFor();
   const old = await withSaved(ANSWERS.replace('reports.py:22', 'reports.py:900'));
@@ -356,10 +369,10 @@ test("a repo's own saved answers are used, or it says why not", async () => {
   assert.equal(await earlier.locator('#check-main-paths .found pre').count(), 0, 'lines from another commit are not quoted');
   assert.match(await earlier.locator('#check-main-paths .found a').getAttribute('href'), /blob\/1111111111\//);
   await paste(earlier, `repo: someone/ledger @ ${'a'.repeat(10)}\nmain-paths part ledger/reports.py:22 | Still out by a day | Use <`);
-  await earlier.locator('#check-main-paths .found pre').waitFor();
+  await earlier.locator('#check-main-paths .found pre').waitFor({ state: 'attached' });
   assert.ok(await earlier.getByText('Some answers are about commit 1111111111').isVisible(), 'the other answers are still old');
   const same = await withSaved(`repo: someone/ledger @ ${'a'.repeat(7)}\n${ANSWERS}`);
-  await same.locator('#check-main-paths .found pre').waitFor();
+  await same.locator('#check-main-paths .found pre').waitFor({ state: 'attached' });
 });
 
 test('a repo that never answers is given up on', async () => {
@@ -368,23 +381,23 @@ test('a repo that never answers is given up on', async () => {
   let asked = 0;
   await page.route('https://raw.githubusercontent.com/**/README.md', () => void asked++); // never answered
   await page.getByLabel('GitHub repo').fill('someone/ledger');
-  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByRole('button', { name: 'Start grading' }).click();
   await page.getByText(/^Read \d+ of/).waitFor();
   await page.clock.fastForward(21_000);
   await page.waitForFunction(() => document.querySelector('.progress').textContent.startsWith('Read'));
   while (asked < 2) await new Promise((r) => setTimeout(r, 20));
   await page.clock.fastForward(21_000);
   await page.getByText("GitHub isn't answering. Try again in a minute.").waitFor();
-  assert.ok(await page.getByRole('button', { name: 'Grade it' }).isEnabled());
+  assert.ok(await page.getByRole('button', { name: 'Start grading' }).isEnabled());
 });
 
 test('a change of mind drops the old words, and replaces every earlier answer', async () => {
   const { page } = await open();
   await scanSample(page);
   await paste(page, 'bad-input fail ledger/book.py:20 | First trouble | Fix\nbad-input part ledger/book.py:21 | Second trouble | Fix\n');
-  await page.locator('#check-bad-input .found').first().waitFor();
+  await (await unfold(page, 'bad-input')).locator('.found').first().waitFor();
   await answer(page, 'bad-input', 'Pass');
-  assert.equal(await page.locator('#check-bad-input .tick.pass').count(), 1);
+  assert.equal(await page.locator('#check-bad-input.pass').count(), 1);
   assert.ok(!(await page.locator('#check-bad-input').innerText()).includes('trouble'));
 });
 
@@ -394,11 +407,11 @@ test('one file that fails stops the rest and says so', async () => {
     route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' }),
   );
   await page.getByLabel('GitHub repo').fill('someone/ledger');
-  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByRole('button', { name: 'Start grading' }).click();
   await page.getByText("GitHub didn't send README.md (404)").waitFor();
   await page.waitForTimeout(300);
   assert.ok(await page.getByText("GitHub didn't send README.md (404)").isVisible(), 'late replies do not write over it');
-  assert.ok(await page.getByRole('button', { name: 'Grade it' }).isEnabled());
+  assert.ok(await page.getByRole('button', { name: 'Start grading' }).isEnabled());
 });
 
 test('leaving while a repo loads cancels it', async () => {
@@ -410,23 +423,24 @@ test('leaving while a repo loads cancels it', async () => {
     await route.abort().catch(() => {});
   });
   await page.getByLabel('GitHub repo').fill('someone/ledger');
-  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByRole('button', { name: 'Start grading' }).click();
   await page.getByText(/^Read \d+ of/).waitFor();
   await page.getByRole('link', { name: 'Rubrics' }).click();
-  await page.getByRole('heading', { name: 'Every question, in every rubric' }).waitFor();
+  await page.getByRole('heading', { name: 'Rubrics', exact: true }).waitFor();
   release();
   await page.waitForTimeout(500);
-  assert.ok(await page.getByRole('heading', { name: 'Every question, in every rubric' }).isVisible());
+  assert.ok(await page.getByRole('heading', { name: 'Rubrics', exact: true }).isVisible());
   assert.match(page.url(), /#compare$/);
   assert.deepEqual(problems, []);
 });
 
-test('a fix-first button takes the keyboard to its check', async () => {
+test('the next check without an answer opens, with the keyboard on it', async () => {
   const { page } = await open();
   await scanSample(page);
   await paste(page, ANSWERS);
-  await page.getByRole('button', { name: 'main-paths' }).press('Enter');
-  assert.equal(await page.evaluate(() => document.activeElement.name), 'main-paths');
+  await answer(page, 'readable', 'Pass');
+  await page.getByRole('button', { name: 'Next unanswered', exact: true }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'runs');
 });
 
 test('a link that opens but is missing a part is refused like any damaged one', async () => {
@@ -454,8 +468,69 @@ test('nothing runs off the side of a phone, by day or night', async () => {
     assert.ok(await fits(), 'sheet');
     for (const hash of ['#r=security', '#compare']) {
       await page.goto(base + hash);
-      await page.locator('.sheet.rubric, .sheet.table').waitFor();
+      await page.locator('.editor, .rubrics').waitFor();
       assert.ok(await fits(), hash);
     }
   }
+});
+
+/** Enough answers for a grade: everything passes but the tests and the structure. */
+const FULL = (page) =>
+  page.evaluate(() => {
+    const { checksFor } = globalThis.codeGrader;
+    const bad = { 'tests-bite': 'A wrong total still passes', boundaries: 'The book also prints reports', 'bad-input': 'A typo is taken as a name' };
+    const verdict = (id) => (id in bad ? `fail ledger/book.py:20 | ${bad[id]} | Change it` : 'pass ledger/book.py | Ran it, and it held up');
+    return checksFor({ kinds: ['cli'] })
+      .filter((c) => c.by !== 'scan')
+      .map((c) => `${c.id} ${verdict(c.id)}`)
+      .join('\n');
+  });
+
+test('a grade comes with its reasons, the fixes in order, and a list for the agent', async () => {
+  const { page, problems } = await open();
+  await scanSample(page);
+  await paste(page, await FULL(page));
+  const grade = page.getByRole('region', { name: 'Grade' });
+  await grade.getByText(/\d+ out of 100/).waitFor();
+  assert.equal(await grade.locator('.step.here').count(), 1);
+  await grade
+    .getByRole('button', { name: /^After \d fix/ })
+    .first()
+    .waitFor();
+  await page.getByRole('heading', { name: 'What to fix, in this order' }).waitFor();
+  await page.getByRole('button', { name: 'Copy the list for your agent' }).click();
+  const list = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(list, /someone\/ledger @ a{10}[\s\S]*1\. [\s\S]*A wrong total still passes \(ledger\/book\.py:20\)\n {5}Suggested: Change it/);
+  await page.getByRole('button', { name: 'Tests that catch breaks' }).press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'tests-bite');
+  await page.locator('#check-tests-bite .found pre').waitFor();
+  await page.getByRole('button', { name: 'Copy report' }).click();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^# Is this good code\?[\s\S]*someone\/ledger @ a{10}/);
+  await page.getByRole('radio', { name: /^To fix/ }).check({ force: true });
+  assert.equal(await page.locator('.check.pass').count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test('a check stays where it is on the screen when it is answered', async () => {
+  const { page } = await open();
+  await scanSample(page);
+  await paste(page, await FULL(page));
+  await unfold(page, 'docs-true');
+  const top = () => page.locator('#check-docs-true').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  await page.locator('#check-docs-true').scrollIntoViewIfNeeded();
+  const before = await top();
+  await answer(page, 'docs-true', 'Fail'); // which adds a line to the fixes, above it
+  assert.ok(Math.abs((await top()) - before) <= 2);
+});
+
+test('light or dark is remembered, and otherwise follows the system', async () => {
+  const { page } = await open({ colorScheme: 'dark' });
+  const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const dark = await ground();
+  await page.getByRole('button', { name: 'Switch to light colors' }).click();
+  const light = await ground();
+  assert.notEqual(light, dark);
+  await page.reload();
+  assert.equal(await ground(), light);
+  await page.getByRole('button', { name: 'Switch to dark colors' }).waitFor();
 });

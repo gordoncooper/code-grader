@@ -8,7 +8,7 @@ Rubrics that each answer one question, that count how code is built as much as w
 - **It suggests questions that fit the project:** a branch, a homework assignment, something set up to go live, code an AI had a hand in, a library, a project with one maintainer.
 - **Your own rubric, as a link.** Start from any of the nine, change it in the website, and share the address. The command takes the same link: `--rubric "LINK"`.
 - **Pull requests:** paste a pull request's address in the website, or use `--since main`. Both grade just the change, with a rubric made for that, and the scanner points only at lines in changed files.
-- **A new website.** It starts from your question, shows all rubrics side by side, and follows `.gitignore` when you open a folder.
+- **A new website**, redesigned from the ground up. It leads you from question to code to grade, and says at each step what to do. The grade is a scale from F to A that says how many fixes the next letter takes. The fixes come in order, each with the grade you'd have by then, ready to hand to an agent. It works in light, dark and on a phone, shows all rubrics side by side, and follows `.gitignore` when you open a folder.
 - **The scanner looks at structure:** files that import each other in a circle, code that nothing uses, functions that take the same steps under other names, deep nesting, very large files, and files that no test names.
 - **It reads the history:** who still works on a project, files that always change together without naming each other, and files that keep needing fixes.
 - **It compares documents with the code:** files, options and scripts that a README names but that aren't there, and settings that no document names.

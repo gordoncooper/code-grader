@@ -1,7 +1,9 @@
-// The first page: a multiple-choice question about what you want to know, and where the code is.
-import { copyBox, h } from './dom.js';
+// The first page: what you want to know, where the code is, and what happens after that.
+import { button, copyBox, h } from './dom.js';
+import { icon } from './icons.js';
 import { repoIn } from './load.js';
-import { ring } from './marks.js';
+import { stairs } from './scale.js';
+import { RUBRIC, count } from './words.js';
 
 const { RUBRICS, SITE, checksFor, pageOf, questionOf, rubricCode, rubricName } = codeGrader;
 const ALL_KINDS = ['service', 'web', 'library', 'cli', 'ml'];
@@ -15,44 +17,105 @@ export function agentPrompt(custom) {
   return `Grade this project's code: run \`curl -fsSL ${SITE}grader.js | node - ${command}\` and follow what it prints.${page}`;
 }
 
-/** The questions as answers to choose from. The chosen one gets a ring around its letter. */
-function choices(chosen, onpick) {
-  const own = Object.hasOwn(RUBRICS, rubricCode(chosen.custom)) ? [] : [[null, questionOf(chosen.custom)]];
-  const all = [...own, ...Object.entries(RUBRICS).map(([name, { asks }]) => [name, asks])];
-  const mine = chosen.custom;
-  const items = all.map(([name, asks], i) => {
-    const checked = name ? !own.length && rubricName(chosen.custom) === name : true;
-    const onchange = () => onpick(name ? { rubric: name } : mine);
-    return h(
-      'label',
-      {},
-      h('input', { type: 'radio', name: 'question', checked, onchange }),
-      h('span', { class: 'letter', 'aria-hidden': 'true' }, String.fromCharCode(65 + i), ring()),
-      h('span', {}, asks, name ? null : h('em', {}, 'yours')),
-    );
-  });
-  return h('fieldset', { class: 'choices' }, h('legend', {}, h('h1', {}, 'What do you want to know about the code?')), items);
+/** A numbered step of the form. */
+const step = (number, title, ...parts) => h('fieldset', { class: 'step' }, h('legend', {}, h('span', { class: 'number' }, String(number)), title), ...parts);
+
+function choice(name, checked, onchange, picture, ...words) {
+  return h('label', {}, h('input', { type: 'radio', name, checked, onchange }), icon(picture), h('span', {}, ...words));
 }
 
-/** The exam paper the code will sit: its first questions, the heaviest first. */
-function examView(custom) {
-  const checks = checksFor({ kinds: ALL_KINDS, custom });
-  const always = checks.filter((c) => !c.kinds);
+/** The questions to choose from. One of your own comes first. */
+function questions(chosen, onpick) {
+  const own = Object.hasOwn(RUBRICS, rubricCode(chosen.custom)) ? null : chosen.custom;
+  const mine = own && choice('question', true, () => onpick(own), 'sliders', questionOf(own), ' ', h('small', {}, 'your version'));
+  mine?.classList.add('mine');
+  const standard = Object.entries(RUBRICS).map(([name, { asks }]) =>
+    choice('question', !own && rubricName(chosen.custom) === name, () => onpick({ rubric: name }), RUBRIC[name].icon, asks),
+  );
+  return h('div', { class: 'choices' }, mine, standard);
+}
+
+function aboutQuestion(custom) {
+  const all = checksFor({ kinds: ALL_KINDS, custom });
+  const always = all.filter((c) => !c.kinds);
   const scanned = always.filter((c) => c.by === 'scan').length;
-  const first = [...always].sort((a, b) => Number(b.blocker) - Number(a.blocker) || b.weight - a.weight).slice(0, 7);
-  const amount = `${always.length - scanned} questions for you or your agent${checks.length > always.length ? ', plus a few for its kind' : ''}. ${scanned ? `The scanner answers ${scanned} more. ` : ''}`;
+  const amount = `${count(always.length, 'check')}${all.length > always.length ? ', and a few more for some kinds of project' : ''}.${scanned ? ` This page answers ${scanned} of them by itself.` : ''}`;
+  return [`${RUBRICS[rubricName(custom)].about} `, h('span', {}, `${amount} `, h('a', { href: `#r=${rubricCode(custom)}` }, 'See or change the checks'))];
+}
+
+function nextSteps() {
+  const steps = [
+    ['search', 'The page reads the code', 'It answers what can be measured, like the amount of tests, copied code and leaked keys.'],
+    [
+      'robot',
+      'Your coding agent answers the rest',
+      'You copy the instructions into it and paste its answers back. Or answer by hand: each check says where to look.',
+    ],
+    ['wrench', 'You get a grade and a to-do list', 'It starts with what raises the grade most, and shows the grade after each fix.'],
+  ];
   return h(
     'section',
-    { class: 'exam', 'aria-label': 'What gets checked' },
-    h('h2', {}, questionOf(custom)),
-    h('p', {}, RUBRICS[rubricName(custom)].about),
+    { class: 'wide after' },
+    h('h2', {}, 'How it works'),
     h(
       'ol',
       {},
-      first.map((c) => h('li', {}, c.ask)),
+      steps.map(([picture, title, text]) => h('li', {}, icon(picture), h('h3', {}, title), h('p', {}, text))),
     ),
-    h('p', {}, amount, h('a', { href: `#r=${rubricCode(custom)}` }, 'See them all, or change them')),
   );
+}
+
+const isChange = (custom) => rubricName(custom) === 'change';
+
+const hero = (scale) =>
+  h(
+    'section',
+    { class: 'hero' },
+    h(
+      'div',
+      { class: 'pitch' },
+      h('h1', {}, 'What grade would your code get?'),
+      h('p', {}, 'Ask a question about any codebase. You get a grade, the reasons for it, and what to fix first. Nothing to install, and nothing is uploaded.'),
+    ),
+    scale,
+  );
+
+/** The three places code can be: { tabs, places, show }. `show` words them for a rubric. */
+function placesView(input, go, read, tell) {
+  const label = h('label', { for: input.id });
+  const agent = h('div');
+  const folder = h('input', { type: 'file', hidden: true, webkitdirectory: '', onchange: () => folder.files.length && read({ folder: folder.files }) });
+  const aboutFolder = h('p');
+  const choose = button('Choose a folder', () => folder.click(), { look: 'key', picture: 'folder' });
+  const aboutAgent =
+    'Paste this into Claude Code, Codex, Cursor or any other agent, inside your project. It does the whole job there, and you can close this page.';
+  const places = [
+    h('div', { class: 'place' }, label, h('div', { class: 'ask' }, input, go)),
+    h('div', { class: 'place', hidden: true }, aboutFolder, choose, folder),
+    h('div', { class: 'place', hidden: true }, h('p', {}, aboutAgent), agent),
+  ];
+  const goTo = (i) => () => {
+    for (const place of places) place.hidden = place !== places[i];
+    tell('');
+  };
+  const tabs = h(
+    'div',
+    { class: 'tabs' },
+    choice('place', true, goTo(0), 'branch', 'On GitHub'),
+    choice('place', false, goTo(1), 'folder', 'On this computer'),
+    choice('place', false, goTo(2), 'robot', 'In my coding agent'),
+  );
+  const show = (custom) => {
+    const change = isChange(custom);
+    label.textContent = change ? 'Link of the pull request' : 'GitHub repo';
+    input.placeholder = change ? 'https://github.com/owner/repo/pull/123' : 'owner/repo, or its link';
+    choose.hidden = change;
+    aboutFolder.textContent = change
+      ? "A folder doesn't show what has changed. Use the link of the pull request, or your coding agent."
+      : 'The files stay on your computer. Your browser may ask whether to "upload" the folder: that only lets this page read it.';
+    agent.replaceChildren(copyBox(agentPrompt(custom), 'Copied. Paste it into your agent.', { label: 'Copy the prompt', look: 'key' }));
+  };
+  return { tabs, places, show };
 }
 
 /** `chosen` is { custom, byHand } and outlives the page; `load` reads a project and shows its sheet. */
@@ -62,50 +125,42 @@ export function startView(chosen, load) {
     status.textContent = text;
     status.classList.toggle('wrong', wrong);
   };
-  const exam = h('div');
-  const agent = h('div');
-  const input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'GitHub repo' });
-  const forChange = () => rubricName(chosen.custom) === 'change';
-  const show = () => {
-    exam.replaceChildren(examView(chosen.custom));
-    agent.replaceChildren(copyBox(agentPrompt(chosen.custom), 'Prompt copied'));
-    input.placeholder = forChange() ? 'owner/repo/pull/123' : 'owner/repo or a GitHub link';
-  };
-  const pick = (custom) => {
-    Object.assign(chosen, { custom, byHand: true });
-    show();
-  };
-  const go = h('button', { class: 'key', type: 'submit' }, 'Grade it');
+  const input = h('input', { type: 'text', id: 'repo', autocomplete: 'off', spellcheck: 'false' });
+  const go = h('button', { class: 'key', type: 'submit' }, 'Start grading');
   const read = (source) => load(source, tell, (busy) => (go.disabled = busy));
   const onsubmit = (e) => {
     e.preventDefault();
     const repo = repoIn(input.value);
     if (!repo) tell('Type a GitHub repo, like sharkdp/hexyl.', true);
-    else if (forChange() && !repo.pull) tell('Paste the link of a pull request. For a branch that has none yet, use the agent prompt below.', true);
+    else if (isChange(chosen.custom) && !repo.pull)
+      tell('Paste the link of a pull request. For a branch that has none yet, choose "In my coding agent".', true);
     else read({ repo });
   };
-  const folder = h('input', { type: 'file', hidden: true, webkitdirectory: '', onchange: () => folder.files.length && read({ folder: folder.files }) });
-  const openFolder = h('button', { class: 'link', type: 'button', onclick: () => folder.click() }, 'Open a folder');
+
+  const where = placesView(input, go, read, tell);
+  const about = h('p', { class: 'about' });
+  const scale = h('div', { class: 'scale-of' });
+  const show = () => {
+    about.replaceChildren(...aboutQuestion(chosen.custom));
+    scale.replaceChildren(stairs(chosen.custom));
+    where.show(chosen.custom);
+  };
+  const pick = (custom) => {
+    Object.assign(chosen, { custom, byHand: true });
+    show();
+  };
   show();
+
   return h(
     'div',
     { class: 'front' },
+    hero(scale),
     h(
       'form',
-      { class: 'sheet start', onsubmit },
-      choices(chosen, pick),
-      h('div', { class: 'ask' }, input, go),
-      h('p', { class: 'or' }, 'Private code? ', openFolder, '. It stays on your computer.'),
-      folder,
-      status,
+      { class: 'wide panel start', onsubmit },
+      step(1, 'What do you want to know?', questions(chosen, pick), about),
+      step(2, 'Where is the code?', where.tabs, where.places, status),
     ),
-    exam,
-    h(
-      'section',
-      { class: 'sheet agent' },
-      h('h2', {}, 'Or let a coding agent do it'),
-      h('p', {}, 'Paste this into it, inside the project. It installs nothing.'),
-      agent,
-    ),
+    nextSteps(),
   );
 }

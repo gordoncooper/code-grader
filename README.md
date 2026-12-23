@@ -32,7 +32,7 @@ Not sure which? The scan points out questions that fit the project: a branch, ho
 
 For another question, put its rubric after `scan .`, such as `--rubric security`. The one-page versions are at `rubrics/security.md` and so on.
 
-**By hand.** Open [the website](https://gordoncooper.github.io/code-grader/), pick a question, type a GitHub repo or pull request or open a folder, and answer. Nothing is uploaded: the page reads the code in your browser.
+**On the website.** Open [Code Grader](https://gordoncooper.github.io/code-grader/), pick a question, and point it to a GitHub repo, a pull request or a folder. Then paste your agent's answers, or give your own. Nothing is uploaded: the page reads the code in your browser.
 
 **On every change.** Save an agent's answers in the repo as `code-grade.txt`, and let GitHub keep score:
 

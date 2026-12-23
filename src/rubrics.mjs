@@ -27,7 +27,7 @@ export const RUBRICS = {
   },
   quick: {
     asks: 'Is it basically sound?',
-    about: 'Nine questions, a few minutes. For a prototype, or a first look.',
+    about: 'A few minutes, and only what matters most. For a prototype, or a first look.',
     checks: 'runs 5!  main-paths 5  data-safe 5!  secrets 5!  injection 5!  access 5!  errors-surface 5  readable 2  quickstart 5',
   },
   security: {
@@ -79,7 +79,7 @@ export const RUBRICS = {
   },
   learning: {
     asks: 'Is it good work for someone learning?',
-    about: 'For a course, a kata or a take-home test. No blockers, and what went well comes first.',
+    about: 'For a course, a kata or a take-home test. No single fail decides the grade, and what went well comes first.',
     words: { A: 'Excellent', B: 'Good', C: 'Getting there', D: 'A start', F: 'Not yet' },
     praiseFirst: true,
     checks: `

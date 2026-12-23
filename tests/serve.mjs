@@ -5,7 +5,15 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 const site = fileURLToPath(new URL('../site', import.meta.url));
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', md: 'text/markdown', json: 'application/json' };
+const TYPES = {
+  html: 'text/html',
+  js: 'text/javascript',
+  css: 'text/css',
+  md: 'text/markdown',
+  json: 'application/json',
+  svg: 'image/svg+xml',
+  woff2: 'font/woff2',
+};
 
 /** { base, close }, once it listens. */
 export async function serveSite() {

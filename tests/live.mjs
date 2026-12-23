@@ -19,7 +19,7 @@ try {
     page.on('pageerror', (e) => problems.push(e.message));
     await page.goto(site.base);
     await page.getByLabel('GitHub repo').fill(address);
-    await page.getByRole('button', { name: 'Grade it' }).click();
+    await page.getByRole('button', { name: 'Start grading' }).click();
     const opened = page.getByRole('heading', { name: heading });
     const refused = page.getByText('they are used up');
     await opened.or(refused).first().waitFor({ timeout: 60_000 });

@@ -1,6 +1,6 @@
 # Is it good work for someone learning?
 
-For a course, a kata or a take-home test. No blockers, and what went well comes first. This page is everything you need to answer that question about a project's code.
+For a course, a kata or a take-home test. No single fail decides the grade, and what went well comes first. This page is everything you need to answer that question about a project's code.
 
 Another question? [Is this good code?](https://gordoncooper.github.io/code-grader/grade.md) · [Is it basically sound?](https://gordoncooper.github.io/code-grader/rubrics/quick.md) · [Is it safe from attackers?](https://gordoncooper.github.io/code-grader/rubrics/security.md) · [Is it ready for real users?](https://gordoncooper.github.io/code-grader/rubrics/launch.md) · [Can I depend on it?](https://gordoncooper.github.io/code-grader/rubrics/adopt.md) · [Could someone new take it over?](https://gordoncooper.github.io/code-grader/rubrics/takeover.md) · [Did the AI do the job properly?](https://gordoncooper.github.io/code-grader/rubrics/ai-built.md) · [Is this change safe to merge?](https://gordoncooper.github.io/code-grader/rubrics/change.md)
 

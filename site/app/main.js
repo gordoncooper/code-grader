@@ -80,7 +80,7 @@ function route() {
   loading.abort();
   work?.forgetSave();
   const { hash } = location;
-  if (hash === '#compare') return show('Compare the rubrics', tableView());
+  if (hash === '#compare') return show('Rubrics', tableView());
   if (hash === '#rubric') return showRubric('overall');
   if (hash.startsWith('#r=')) return showRubric(hash);
   if (hash.startsWith('#g=') && (work || hash.length > 3)) return showSheet(hash);

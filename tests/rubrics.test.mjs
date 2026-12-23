@@ -4,6 +4,7 @@ import { AREAS, CHECKS, KINDS } from '../src/checks.mjs';
 import { RUBRICS, WEIGHTS, checksFor, customProblems, picksOf, readRubric, rubricCode, withRubric } from '../src/rubrics.mjs';
 import { brief, handbook } from '../src/render.mjs';
 import { scan } from '../src/scan.mjs';
+import { AREA_ASKS, KIND, RUBRIC } from '../site/app/words.js';
 
 const ids = (checks) => checks.map((c) => c.id);
 const NAMES = Object.keys(RUBRICS);
@@ -13,11 +14,19 @@ test('every check is a short question with a rule for failing it', () => {
   for (const c of CHECKS) {
     assert.match(c.id, /^[a-z]+(-[a-z]+)*$/);
     assert.ok(c.ask.endsWith('?') && c.ask.split(' ').length <= 25, `${c.id} asks a short question`);
+    assert.ok(c.name.length <= 32, `${c.id} has a short name`);
     assert.match(c.fail, /.{10}[.)]$/, `${c.id} says what fails`);
     assert.ok(!c.na || !c.na.endsWith('.'), `${c.id}: the reason it doesn't apply is part of a sentence`);
     assert.ok(c.area in AREAS, c.id);
     for (const k of c.kinds ?? []) assert.ok(k in KINDS, `${c.id}: ${k}`);
   }
+});
+
+test('the website has words for everything in the bank', () => {
+  assert.equal(new Set(CHECKS.map((c) => c.name)).size, CHECKS.length, 'names are unique');
+  assert.deepEqual(Object.keys(RUBRIC), NAMES);
+  assert.deepEqual(Object.keys(KIND), Object.keys(KINDS));
+  assert.deepEqual(Object.keys(AREA_ASKS), Object.keys(AREAS));
 });
 
 test('every rubric asks one question, picks real checks, and stays small enough to answer well', () => {

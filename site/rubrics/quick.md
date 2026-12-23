@@ -1,6 +1,6 @@
 # Is it basically sound?
 
-Nine questions, a few minutes. For a prototype, or a first look. This page is everything you need to answer that question about a project's code.
+A few minutes, and only what matters most. For a prototype, or a first look. This page is everything you need to answer that question about a project's code.
 
 Another question? [Is this good code?](https://gordoncooper.github.io/code-grader/grade.md) · [Is it safe from attackers?](https://gordoncooper.github.io/code-grader/rubrics/security.md) · [Is it ready for real users?](https://gordoncooper.github.io/code-grader/rubrics/launch.md) · [Can I depend on it?](https://gordoncooper.github.io/code-grader/rubrics/adopt.md) · [Could someone new take it over?](https://gordoncooper.github.io/code-grader/rubrics/takeover.md) · [Did the AI do the job properly?](https://gordoncooper.github.io/code-grader/rubrics/ai-built.md) · [Is it good work for someone learning?](https://gordoncooper.github.io/code-grader/rubrics/learning.md) · [Is this change safe to merge?](https://gordoncooper.github.io/code-grader/rubrics/change.md)
 
