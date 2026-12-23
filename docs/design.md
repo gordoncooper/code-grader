@@ -16,6 +16,8 @@ Where the picks come from:
 - `ai-built`: studies of where AI-written code differs, such as [this one of 500,000 samples](https://arxiv.org/abs/2508.21634), and counts from reviewed pull requests. Logic errors, missing checks and code that only looks finished lead the list.
 - `learning`: the [rubric for student code by Stegeman, Barendsen and Smetsers](https://doi.org/10.1145/2999541.2999555), built with teachers. It has no blockers and starts with what went well, because an F for one mistake teaches nothing.
 
+**Two halves, and the lower one counts.** Good code works and can be worked on. In one average, bugs and security had so many points that a program with every structural fault still got a B. Moving points around only moves that problem, so `overall` scores the two halves apart and takes the lower.
+
 **A shared rubric is a link, not an account.** The whole rubric is in the address, after the `#`, so it never reaches a server. The command reads the same link.
 
 **Yes/no checks, not 1–10 scores.** Asked for a number from 1 to 10, graders disagree about what a 6 means, and the old kit spent most of its rules narrowing that. A check states what counts as failing, so graders argue about facts instead. Research on AI judges found the same: breaking a judgment into yes/no questions made different models agree much more often ([CheckEval](https://arxiv.org/abs/2403.18771)). `part` exists because "one harmless exception" and "broken everywhere" shouldn't count the same.
@@ -29,6 +31,8 @@ Where the picks come from:
 **A pass has to be shown.** In testing, a small model gave a library an A because it passed checks it hadn't done. Now a pass must say what was run or traced. Without that, not looking is the best way to a good grade.
 
 **Look first, then answer.** A checklist narrows what a grader looks at. Tested on bugs that maintainers fixed later, graders with the checklist found fewer than an agent that was just told to review the code. So the brief now sends them to break the code before they see the checks, and then to file what they found.
+
+**Structure is looked for with names, imports, indents and history,** because every language has those. Nothing depends on one framework's way of doing things. A find is always a place to look, never a verdict: files that change together may be right to, and code that nothing names may be what a library is for.
 
 **The tool quotes the code.** Graders cite `file:line`, and the report fetches the lines, hiding anything that looks like a secret. Nobody copies code out, so a quote can't be mistyped, and a line that doesn't exist is caught. For saved answers, it fetches the lines from the commit that was graded.
 

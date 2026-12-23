@@ -1,5 +1,19 @@
 # Changelog
 
+## 8.1.0
+A better balance: how code is built now counts as much as whether it works.
+
+- **`overall` gives two answers,** "Does it work?" and "Is it easy to work on?", and the grade is the lower one. Before, code that worked but failed every check on structure still got a B.
+- **The scanner looks at structure, in 17 languages:** files that import each other in a circle, code that nothing uses, functions that take the same steps under other names, deep nesting, very large files, and files that no test names.
+- **It reads the history:** files that always change together without naming each other, and files that keep needing fixes.
+- **It compares documents with the code:** files, options and scripts that a README names but that aren't there, and settings that no document names.
+- **It suggests questions that fit the project:** a branch, a homework assignment, something set up to go live, code an AI had a hand in, a library, a project with one maintainer.
+- **Graders look at structure before they answer,** the way they already look for bugs. "Does each piece of logic live in one place?" is theirs again unless there are many copied blocks, because a scanner can't see the same idea in other words.
+- **Tested on structure** (`evals/`): messy copies of the sample projects, and what the maintainers of five projects cleaned up later.
+- **Fixed:** folders like `Shop.Tests`, `commonTest` and Rust tests outside a test module count as tests. A `benchmark` or `samples` folder inside the source is the product. Libraries are recognized in Swift, Dart, Scala, C and C++. Large projects are scanned faster. Arrow functions with default values get their own name.
+
+Grades from `overall` can be lower than in 8.0, because a strong half no longer lifts a weak one. Saved answers still score, but it asks new checks (`easy-to-change`, `no-dead-weight`, sometimes `one-home`), so grade again.
+
 ## 8.0.0
 Rubrics that each answer one question, and that you can change and share with a link.
 

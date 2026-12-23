@@ -29,7 +29,7 @@ const RULES = `**Answers**
 
 // A review with no checklist finds more bugs than one that only answers questions, so the looking comes first.
 const HUNT = `Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Settle each doubt with a short script. Write down everything you confirm, small things too.`;
-const HUNT_SHAPE = `Look at how it's built the same way. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format, another place to store things or one more field, and list every spot they touch. Which steps are written out more than once?`;
+const HUNT_SHAPE = `Look at how it's built, too. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format, another place to store things or one more field, and list every spot they touch. Which steps are written out more than once?`;
 const asks = (checks, id) => checks.some((c) => c.id === id);
 /** What to look for before answering, for rubrics that ask about bugs or about structure. */
 const huntFor = (checks) => [asks(checks, 'edge-cases') && HUNT, asks(checks, 'boundaries') && HUNT_SHAPE].filter(Boolean);

@@ -11,7 +11,7 @@
           "id": "main-does-it-all",
           "fixed": "39a85b8",
           "checks": ["boundaries", "readable", "small-units", "easy-to-change"],
-          "says": "main\\.rs|build_(hyperfine_options|commands|export_manager)",
+          "says": "main\\.rs.{0,80}(hold|build|does|also|several|contain)|build_(hyperfine_options|commands|export_manager).{0,120}(move|belong|main)",
           "what": "main.rs built the options, the commands and the exporters itself. Each moved to the module it belongs to."
         },
         {
@@ -39,14 +39,14 @@
           "id": "timer-ceremony",
           "fixed": "defafdf",
           "checks": ["one-home", "no-dead-weight", "boundaries", "readable", "easy-to-change"],
-          "says": "timer",
+          "says": "timer.{0,120}(trait|box|repeat|duplicat|twice|boilerplate|ceremony|layer)",
           "what": "Traits and boxes around a simple start and stop, repeated for each system. Mostly removed."
         },
         {
           "id": "parameters-all-over",
           "fixed": "47091a5",
           "checks": ["boundaries", "readable", "one-home", "easy-to-change"],
-          "says": "parameter|types\\.rs",
+          "says": "parameter.{0,80}(spread|scattered|several (files|modules)|module of|across)",
           "what": "Reading parameters was spread over four files at the top. It got a module of its own."
         }
       ]
@@ -61,21 +61,21 @@
           "id": "every-store-rescues-the-same",
           "fixed": "04eeeb9",
           "checks": ["one-home", "easy-to-change", "consistent", "readable"],
-          "says": "rescu|prox(y|ies)",
+          "says": "rescu.{0,120}(each|every|repeat|same|around|copied)|(same|each|every|repeat).{0,60}rescu",
           "what": "Each store's proxy repeated the same rescue around every call."
         },
         {
           "id": "one-class-configures-and-serves",
           "fixed": "7118b7a",
           "checks": ["boundaries", "easy-to-change", "readable"],
-          "says": "attack\\.rb|config|global|class.level",
+          "says": "attack\\.rb.{0,80}(registry|configur|several|also|at once)|Rack::Attack (is|holds|mixes).{0,80}(configur|registry|settings)|split configuration",
           "what": "The middleware class also held all settings and rules. They moved to a Configuration class."
         },
         {
           "id": "matching-does-too-much",
           "fixed": "49131bb",
           "checks": ["readable", "small-units", "boundaries", "easy-to-change", "one-home"],
-          "says": "matched_by|throttle\\.rb",
+          "says": "matched_by.{0,120}(also|and (writes|records|counts)|several|does)",
           "what": "Throttle#matched_by? counted, decided and wrote notes on the request in one go."
         },
         {
@@ -104,7 +104,7 @@
           "id": "loader-does-it-all",
           "fixed": "0136b7a",
           "checks": ["boundaries", "readable", "easy-to-change", "small-units"],
-          "says": "Loader",
+          "says": "Loader.{0,60}(reads|parses|also|several|both|mix)",
           "what": "One class read files, parsed lines and wrote the environment. Reading and parsing became classes of their own."
         },
         {
@@ -117,8 +117,8 @@
         {
           "id": "steps-that-pass-everything-on",
           "fixed": "0136b7a",
-          "checks": ["readable", "honest-types", "small-surface", "no-dead-weight", "boundaries"],
-          "says": "processFilters|sanitise|splitCompound|normalise|(name|value) .{0,40}(unused|unchanged|both|never)",
+          "checks": ["readable", "honest-types", "no-dead-weight", "boundaries", "one-home"],
+          "says": "(processFilters|sanitise\\w*|splitCompound\\w*|normalise\\w*).{0,160}(both|pair|unused|unchanged|only use|never use)",
           "what": "Each parsing step took and returned both name and value, though it used one."
         }
       ]
@@ -133,7 +133,7 @@
           "id": "formats-listed-in-the-command",
           "fixed": "15b6746",
           "checks": ["easy-to-change", "boundaries", "one-home", "consistent"],
-          "says": "fileFormats|(new|another|adding|each) .{0,20}format|format .{0,60}(command|main\\.go|cmd)",
+          "says": "(new|another|adding a) format.{0,80}(table|list|edit|place|main|command)",
           "what": "The command had its own list of formats and file endings, so a new format meant changes in both. The library now has the list."
         },
         {
@@ -176,14 +176,14 @@
           "id": "checks-written-out-per-rule",
           "fixed": "7d3d79b",
           "checks": ["small-units", "one-home", "readable", "boundaries", "easy-to-change"],
-          "says": "RootSchema|ValidateOptions|ValidateParameters",
+          "says": "(ValidateOptions|ValidateParameters|RootSchema).{0,160}(long|repetit|repeats|lines|same (shape|pattern|steps))",
           "what": "RootSchema checked every rule in long, repetitive functions."
         },
         {
           "id": "help-writer-in-the-domain",
           "fixed": "7d3d79b",
           "checks": ["boundaries", "readable", "big-picture", "small-units"],
-          "says": "HelpTextWriter",
+          "says": "HelpTextWriter.{0,160}(domain|belong|layer|namespace|present)",
           "what": "The code that prints help stood among the classes that describe commands."
         }
       ]

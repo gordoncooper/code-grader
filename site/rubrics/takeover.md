@@ -10,7 +10,7 @@ Another question? [Is this good code?](https://gordoncooper.github.io/code-grade
 
 1. **Pick the kind:** service, web, library, cli, ml. A project can be several, or none.
 2. **Read.** Read all the source if it's under 3,000 lines. Otherwise read about that much, starting with the biggest files that others depend on. Then read the README and the tests.
-3. **Run** the tests and the README's first steps, if you can. Look at how it's built the same way. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format, another place to store things or one more field, and list every spot they touch. Which steps are written out more than once?
+3. **Run** the tests and the README's first steps, if you can. Look at how it's built, too. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format, another place to store things or one more field, and list every spot they touch. Which steps are written out more than once?
 4. **Answer** every check. One line per problem: `id answer file:line | what's wrong | how to fix it`. One line for a check with none: `id pass file | what you did and saw`.
 
 ```

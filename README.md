@@ -10,7 +10,7 @@ Each rubric answers one question, with 9 to about 35 checks picked for it from a
 
 | Rubric | The question | For |
 |---|---|---|
-| `overall` | Is this good code? | One grade for everything; the usual choice |
+| `overall` | Is this good code? Does it work, and is it easy to work on? | The usual choice |
 | `quick` | Is it basically sound? | A prototype, or a first look in a few minutes |
 | `security` | Is it safe from attackers? | Anything strangers can reach |
 | `launch` | Is it ready for real users? | The week before launch day |
@@ -19,6 +19,8 @@ Each rubric answers one question, with 9 to about 35 checks picked for it from a
 | `ai-built` | Did the AI do the job properly? | Code an agent wrote |
 | `learning` | Is it good work for someone learning? | A course, a kata, a take-home test |
 | `change` | Is this change safe to merge? | A branch or a pull request |
+
+Not sure which? The scan points out questions that fit the project: a branch, homework, something about to go live, code an AI had a hand in.
 
 [See them side by side](https://gordoncooper.github.io/code-grader/#compare), or [make your own](#make-your-own-rubric).
 
@@ -45,9 +47,13 @@ It scores them with the rubric they were written for, and points out answers who
 
 ## How a grade works
 
-1. **The scanner settles the mechanical checks** in under a second or so: test amount, function size, copied code, CI, lockfiles, style tools, license. It also points at lines worth a look, such as likely secrets, swallowed errors and calls with no timeout.
+1. **The scanner settles the mechanical checks** in about a second: test amount, function size, blocks of copied code, CI, lockfiles, style tools, license. It also points at places worth a look:
+   - **lines,** such as likely secrets, swallowed errors and calls with no timeout
+   - **structure:** files that import each other in a circle, code that nothing uses or no test names, functions that take the same steps under other names, deep nesting
+   - **history:** files that always change together, and files that keep needing fixes
+   - **documents** that name files, options or settings that aren't there, and settings that no document names
 2. **A grader answers the rest,** one line each: `pass`, `part` or `fail`, with the file and line. A pass has to say how it was checked.
-3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns half. 90 is an A, 80 a B, 70 a C, 60 a D.
+3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns half. 90 is an A, 80 a B, 70 a C, 60 a D. `overall` scores its two halves apart and takes the lower one, so code that works but can't be changed doesn't get a B.
 4. **A failed blocker is an F,** whatever the score: a working secret in the repo, lost data, a hole an outsider can use, or a broken build. The report says what the grade would be without it.
 
 A line in the answers looks like this, and the report shows the code it cites:
@@ -104,7 +110,8 @@ So a good grade isn't proof that there are no bugs. The details, and what they d
 ## Work on it
 
 ```
-src/      the source: checks.mjs (every check), rubrics.mjs (which rubric asks what), code, secrets, scan, score, render, cli
+src/      the source: checks.mjs (every check), rubrics.mjs (which rubric asks what), scan.mjs and what it uses
+          (code, shape, drift, secrets, suggest), score, render, cli
 site/     the website, and the files built from src/: grader.js, grade.md, rubrics.json, rubrics/
 evals/    answer keys that test graders
 tests/    tests

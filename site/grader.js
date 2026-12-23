@@ -1,4 +1,4 @@
-// Code Grader 8.0.0. Built from src/ by build.mjs; don't edit. MIT license.
+// Code Grader 8.1.0. Built from src/ by build.mjs; don't edit. MIT license.
 // Node:    curl -fsSL https://gordoncooper.github.io/code-grader/grader.js | node - scan .
 // Browser: <script src="grader.js"></script>, then codeGrader.scan(files)
 (() => {
@@ -583,7 +583,7 @@ const CHECKS = [
 // `checks` lists them with their points: 5 for what decides the answer, 2 for what matters, 1 for polish. A `!` makes it a
 // blocker: a confirmed fail there makes the whole grade an F. Checks for another kind of project are left out by themselves.
 
-const VERSION = '8.0.0';
+const VERSION = '8.1.0';
 const WEIGHTS = [1, 2, 5];
 const WORDS = { A: 'Yes', B: 'Mostly', C: 'Partly', D: 'Barely', F: 'No' };
 
@@ -2609,7 +2609,7 @@ const KIND_SIGNS = {
   ml: { code: /^\s*(import|from)\s+(torch|tensorflow|jax|sklearn|xgboost|lightgbm)\b/m, file: /(^|\/)train\w*\.py$/ },
 };
 const PUBLISHES =
-  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<PackageId>|<IsPackable>true|maven[-.]?publish|maven-release-plugin|<distributionManagement>|\.library\(\s*name:/im;
+  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<Package(Id|Version|Tags|LicenseExpression|ProjectUrl)>|<GeneratePackageOnBuild>true|<IsPackable>true|maven[-.]?publish|maven-release-plugin|<distributionManagement>|\.library\(\s*name:/im;
 /** Files that say a library is made here, for languages whose packages aren't described in one of the manifests above. */
 const PACKAGED = [
   [/(^|\/)[^/]+\.(gemspec|podspec|nuspec)$/, /./],
@@ -3012,7 +3012,7 @@ const RULES = `**Answers**
 
 // A review with no checklist finds more bugs than one that only answers questions, so the looking comes first.
 const HUNT = `Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Settle each doubt with a short script. Write down everything you confirm, small things too.`;
-const HUNT_SHAPE = `Look at how it's built the same way. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format, another place to store things or one more field, and list every spot they touch. Which steps are written out more than once?`;
+const HUNT_SHAPE = `Look at how it's built, too. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format, another place to store things or one more field, and list every spot they touch. Which steps are written out more than once?`;
 const asks = (checks, id) => checks.some((c) => c.id === id);
 /** What to look for before answering, for rubrics that ask about bugs or about structure. */
 const huntFor = (checks) => [asks(checks, 'edge-cases') && HUNT, asks(checks, 'boundaries') && HUNT_SHAPE].filter(Boolean);
