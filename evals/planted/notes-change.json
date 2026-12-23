@@ -1,0 +1,28 @@
+{
+ "about": "A change to evals/planted/notes, on a branch of its own, with faults that a reviewer should stop.",
+ "project": "notes",
+ "rubric": "change",
+ "kinds": [
+  "service"
+ ],
+ "branch": {
+  "name": "pinned-notes",
+  "message": "Pin notes\n\nA note can be pinned with {\"pinned\": true}. Pinned notes come first in the list.\nChanging a note keeps it pinned unless the change says otherwise."
+ },
+ "plants": [
+  { "id": "old-notes-ignore-pins", "checks": ["breaks-nothing", "edge-cases", "data-safe", "as-described"], "says": "undefined|NaN|old|exist|without|before this|already",
+    "edits": [{"file": "src/notes.mjs", "find": "  const newest = [...notes].sort((a, b) => b.id - a.id);", "put": "  const newest = [...notes].sort((a, b) => b.pinned - a.pinned || b.id - a.id);"},
+              {"file": "src/notes.mjs", "find": "export function validNote({ title, body = '' }) {", "put": "export function validNote({ title, body = '', pinned = false }) {"},
+              {"file": "src/notes.mjs", "find": "  return { title: title.trim(), body };", "put": "  if (typeof pinned !== 'boolean') throw new Problem(400, 'pinned must be true or false');\n  return { title: title.trim(), body, pinned };"},
+              {"file": "README.md", "find": "Your notes, 20 to a page, newest first; add one ", "put": "Your notes, 20 to a page, pinned ones first; add one "}] },
+  { "id": "editing-unpins", "checks": ["as-described", "breaks-nothing"], "says": "PUT|unpin|keeps|resets|default|chang",
+    "edits": [] },
+  { "id": "nothing-tests-it", "checks": ["tested-change"], "says": "test",
+    "edits": [] },
+  { "id": "sessions-got-longer", "checks": ["one-thing", "as-described", "docs-true", "breaks-nothing"], "says": "30|day|session|token|unrelated|expir",
+    "edits": [{"file": "src/auth.mjs", "find": "const DAY = 24 * 60 * 60 * 1000;", "put": "const DAY = 30 * 24 * 60 * 60 * 1000;"},
+              {"file": "tests/store.test.mjs", "find": "  time = 25 * 60 * 60 * 1000;", "put": "  time = 31 * 24 * 60 * 60 * 1000;"}] },
+  { "id": "second-owner-check", "checks": ["fits-in", "no-dead-weight", "access"], "says": "ownNote|already|second|duplicate|findPinned|same|unused",
+    "edits": [{"file": "src/notes.mjs", "find": "/** The note with this id,", "put": "/** A user's pinned notes. */\nexport function findPinned(data, userId) {\n  const result = [];\n  for (const note of data.notes) {\n    if (note.owner === userId && note.pinned) result.push(note);\n  }\n  return result;\n}\n\n/** The note with this id,"}] }
+ ]
+}

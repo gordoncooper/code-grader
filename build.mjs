@@ -1,19 +1,29 @@
 // Packs src/ into site/grader.js, one classic script that runs in a browser and in Node with nothing installed,
 // and writes the no-tools page and the rubric as data. `node build.mjs --check` fails when they're out of date.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { CHECKS, AREAS, KINDS, STAKES, VERSION } from './src/rubric.mjs';
-import { handbook } from './src/render.mjs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { AREAS, CHECKS, KINDS } from './src/checks.mjs';
+import { RUBRICS, VERSION, picksOf } from './src/rubrics.mjs';
+import { handbook, pageOf } from './src/render.mjs';
 
-const MODULES = ['rubric', 'code', 'secrets', 'scan', 'score', 'render', 'cli'];
+const MODULES = ['checks', 'rubrics', 'code', 'secrets', 'shape', 'drift', 'suggest', 'scan', 'score', 'render', 'cli'];
 const API = [
   'VERSION',
   'AREAS',
   'KINDS',
-  'STAKES',
+  'RUBRICS',
+  'WORDS',
   'WEIGHTS',
   'CHECKS',
   'checksFor',
   'customProblems',
+  'picksOf',
+  'questionOf',
+  'readRubric',
+  'rubricCode',
+  'rubricName',
+  'withRubric',
+  'askedOf',
+  'pageOf',
   'scan',
   'isOwn',
   'worthReading',
@@ -29,6 +39,7 @@ const API = [
   'brief',
   'report',
   'afterBlockers',
+  'partSays',
   'settingsIn',
   'hideSecrets',
   'handbook',
@@ -61,10 +72,13 @@ if (typeof document === 'undefined' && typeof process !== 'undefined' && !global
 `;
 }
 
+const rubrics = Object.fromEntries(
+  Object.entries(RUBRICS).map(([name, { asks, about }]) => [name, { asks, about, checks: Object.fromEntries(picksOf(name)) }]),
+);
 const outputs = {
   './site/grader.js': pack(),
-  './site/grade.md': handbook(),
-  './site/rubric.json': `${JSON.stringify({ version: VERSION, areas: AREAS, kinds: KINDS, stakes: STAKES, checks: CHECKS }, null, 1)}\n`,
+  './site/rubrics.json': `${JSON.stringify({ version: VERSION, areas: AREAS, kinds: KINDS, rubrics, checks: CHECKS }, null, 1)}\n`,
+  ...Object.fromEntries(Object.keys(RUBRICS).map((name) => [`./site/${pageOf(name)}`, handbook(name)])),
 };
 
 const stale = Object.entries(outputs)
@@ -76,6 +90,7 @@ if (process.argv.includes('--check')) {
     process.exitCode = 1;
   }
 } else {
+  mkdirSync(at('./site/rubrics'), { recursive: true });
   for (const p of stale) writeFileSync(at(p), outputs[p]);
   console.log(stale.length ? `Wrote ${stale.join(', ')}` : 'Already up to date');
 }

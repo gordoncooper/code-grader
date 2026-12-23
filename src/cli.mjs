@@ -1,14 +1,15 @@
 // The command line. Everything that touches files, git or the terminal is here; the rest of the code is pure.
-import { VERSION, KINDS, STAKES, customProblems, checksFor } from './rubric.mjs';
+import { KINDS } from './checks.mjs';
+import { RUBRICS, VERSION, checksFor, customProblems, readRubric, rubricCode, unknownRubric, withRubric } from './rubrics.mjs';
 import { languageOf, publicNames, strip } from './code.mjs';
 import { factFor, isOwn, isSource, scan, worthReading } from './scan.mjs';
-import { commitIn, excerpt, grade, lineCounter, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
-import { COMMAND, brief, handbook, report } from './render.mjs';
+import { askedOf, commitIn, excerpt, grade, lineCounter, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
+import { COMMAND, brief, handbook, report, rubricList } from './render.mjs';
 
 const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
 
   scan [DIR]            print the brief: what to read, what to answer, and what's already settled
-      --since REF       grade only what this branch changed since it left REF
+      --since REF       grade only what this branch changed since it left REF (with the change rubric)
       --answers FILE    re-grade: list the earlier answers that the changes since then may have made stale
       --json            the raw facts and leads
   score FILE [DIR]      turn answers into a report; exits 2 when an answer doesn't hold up
@@ -16,19 +17,22 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
       --save            also keep the answers in the project, as code-grade.txt
   check [DIR]           for CI: score the saved answers against the code as it is now
       --min LETTER      exit 1 below this grade, or when there are no saved answers
-  rubric                print the whole method on one page
+  rubrics               list the rubrics: each one answers a question
+  rubric [NAME]         print one rubric, with the whole method, on one page
 
+  --rubric R            ${Object.keys(RUBRICS).join(', ')}
+                        (overall when left out), a shared rubric's link or code, or a .json file
+  --strict              "part" earns nothing, and every blocker needs an answer
   --kind a,b            ${Object.keys(KINDS).join(', ')}, or none (guessed when left out)
-  --stakes S            ${Object.keys(STAKES).join(', ')} (normal when left out)
   --version, --help
 
-Settings that belong to the project go in code-grade.json: kinds, stakes, ignore, skip, weights and checks.`;
+Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, skip, weights, add and checks.`;
 
 const MAX_BYTES = 1_000_000; // a bigger file isn't read as code
 const MAX_COMPARED = 100_000_000; // nor is one this big compared with its earlier self
 const SAVED = 'code-grade.txt';
-const FLAGS_WITH_VALUES = ['kind', 'stakes', 'since', 'answers', 'min'];
-const FLAGS = [...FLAGS_WITH_VALUES, 'json', 'save', 'help', 'version'];
+const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min'];
+const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'help', 'version'];
 
 class Refusal extends Error {}
 const refuse = (message) => {
@@ -180,23 +184,60 @@ function removedNames(project) {
     .map(([name, path]) => ({ where: path, means: `public in ${before}, gone in ${now}`, line: name }));
 }
 
-/** Kinds and stakes: a flag wins, then the answer sheet, then code-grade.json, then the scanner's guess. */
-function settle(project, flags, head = {}) {
-  const custom = settingsOf(project);
-  const asked = settingsIn({ kind: flags.kind ?? head.kind, stakes: flags.stakes ?? head.stakes });
-  if (asked.problem) refuse(asked.problem);
-  return { custom, stakes: asked.stakes ?? custom.stakes ?? 'normal', kinds: asked.kinds ?? custom.kinds };
+/** The rubric that --rubric names: a built-in one, a shared one, or a file. */
+function rubricAsked(text, node) {
+  if (!text.endsWith('.json')) {
+    const { custom, problem } = readRubric(text);
+    return custom ?? refuse(problem);
+  }
+  let custom;
+  try {
+    custom = JSON.parse(readFile(text, node));
+  } catch (e) {
+    refuse(e instanceof Refusal ? e.message : `${text} isn't valid JSON: ${e.message}`);
+  }
+  const problems = customProblems(custom);
+  return problems.length ? refuse(`Fix ${text} first:\n- ${problems.join('\n- ')}`) : custom;
 }
 
-function churnOf(project) {
-  const churn = {};
-  for (const name of (project.git('log', '-n', '300', '--format=', '--name-only', '--no-renames', '--relative') ?? '').split('\n'))
-    if (name) churn[name] = (churn[name] ?? 0) + 1;
-  return churn;
+/**
+ * The rubric and the kinds. A flag wins, then the answer sheet, then code-grade.json, then the scanner's guess. A rubric that
+ * was asked for replaces the project's own, so a project can't soften somebody else's.
+ */
+function settle(project, flags, node, head = {}) {
+  const own = settingsOf(project);
+  const named = settingsIn({ kind: flags.kind ?? head.kind, rubric: flags.rubric ? undefined : head.rubric });
+  if (named.problem) refuse(named.problem);
+  const asked = flags.rubric ? rubricAsked(flags.rubric, node) : (named.rubric ?? (flags.since ? { rubric: 'change' } : null));
+  const custom = asked ? withRubric(own, asked) : own;
+  return { custom: flags.strict ? { ...custom, strict: true } : custom, kinds: named.kinds ?? own.kinds, isOwn: !asked && !flags.strict };
 }
 
-const scanProject = (project, kinds, { ignore } = {}) => {
-  const scanned = scan(project.files, { kinds, ignore, churn: churnOf(project) });
+/** The latest changes, newest first, with the files each one touched; and whether this clone lacks the older ones. */
+function historyOf(project) {
+  const log = project.git('log', '-n', '3000', '--no-merges', '--no-renames', '--relative', '--name-only', '--format=%x01%aI%x02%aN%x02%B%x02') ?? '';
+  const commits = log
+    .split('\x01')
+    .slice(1)
+    .map((entry) => entry.split('\x02'))
+    .map(([date, author, message, names = '']) => ({ date, author, message, files: names.split('\n').filter(Boolean) }));
+  return { commits, isCut: project.git('rev-parse', '--is-shallow-repository')?.trim() === 'true' };
+}
+
+/** The branch this is and how many commits it has of its own; null on the main one. */
+function branchOf(project) {
+  const name = project.git('rev-parse', '--abbrev-ref', 'HEAD')?.trim();
+  const main = project.git('rev-parse', '--abbrev-ref', 'origin/HEAD')?.trim();
+  const base = [main, 'origin/main', 'origin/master', 'main', 'master'].find(
+    (ref) => ref && ref !== name && project.git('rev-parse', '--verify', '-q', `${ref}^{commit}`),
+  );
+  if (!base || !name || ['main', 'master', 'HEAD', base.replace(/^origin\//, '')].includes(name)) return null;
+  const ahead = Number(project.git('rev-list', '--count', `${base}..HEAD`)?.trim() ?? 0);
+  return ahead ? { name, base, ahead } : null;
+}
+
+const scanProject = (project, kinds, { ignore } = {}, changed = null) => {
+  const scanned = scan(project.files, { kinds, ignore, changed, ...historyOf(project), branch: branchOf(project) });
   if (!scanned.size.lines) refuse(`No source code found in ${project.dir}.`);
   const gone = scanned.kinds.includes('library') ? removedNames(project) : [];
   if (gone.length) scanned.leads.versioning = { total: gone.length, shown: gone.slice(0, 6) };
@@ -262,40 +303,46 @@ function regradeNote(project, sheet, file) {
 Answer again: ${staleAnswers(sheet, changed, ['runs']).join(', ') || 'none of them cites a changed file'}. For the other checks, read only the diff (\`git diff ${from}\`) and change an answer only if the diff changes it. Then put the new commit in the first line.`;
 }
 
-function changeNote(project, ref) {
+/** What a branch changed: the files, and what to tell the grader. */
+function changeOf(project, ref) {
   const from = branchPoint(project, ref);
-  const changed = changedSince(project, from) ?? refuse(`Can't tell what changed since ${ref}. ${gitSays(project)}`);
-  if (!changed.length) refuse(`Nothing has changed since ${ref}.`);
-  return `**Grade only the change** since ${ref} (\`git diff ${from}\`): ${changed.join(', ')}.
-Each check asks whether the change breaks it. Answer \`na\` for a check the change doesn't touch, and leave out problems that were there before.`;
+  const files = changedSince(project, from) ?? refuse(`Can't tell what changed since ${ref}. ${gitSays(project)}`);
+  if (!files.length) refuse(`Nothing has changed since ${ref}.`);
+  const note = `**Grade only the change** since ${ref} (\`git diff ${from}\`): ${files.join(', ')}.
+Answer \`na\` for a check the change doesn't touch, and leave out problems that were there before.`;
+  return { files, note };
 }
 
 function runScan([dir = '.'], flags, node) {
   const project = openProject(dir, node);
   const sheet = flags.answers ? parseAnswers(readFile(flags.answers, node), project.has) : null;
-  const { custom, stakes, kinds } = settle(project, flags, sheet?.head);
-  const scanned = scanProject(project, kinds, custom);
+  const { custom, kinds, isOwn: own } = settle(project, flags, node, sheet?.head);
+  const change = flags.since && !sheet ? changeOf(project, flags.since) : null;
+  const scanned = scanProject(project, kinds, custom, change?.files);
   if (flags.json) {
     const facts = Object.fromEntries(Object.keys(scanned.facts).map((id) => [id, factFor(scanned.facts, id, scanned.kinds)]));
     return { text: JSON.stringify({ ...scanned, facts }, null, 2) };
   }
   const where = dir === '.' ? '' : ` ${dir}`;
-  const change = sheet ? regradeNote(project, sheet, flags.answers) : flags.since ? changeNote(project, flags.since) : '';
-  if (change === null) {
+  const note = sheet ? regradeNote(project, sheet, flags.answers) : (change?.note ?? '');
+  if (note === null) {
     return {
       text: `Nothing has changed since ${flags.answers} was written, so its answers still stand. Score them with: ${node.command} score ${flags.answers}${where}`,
     };
   }
   const repo = `${project.name} @ ${project.commit || 'no commit'}`;
-  return { text: brief(scanned, { repo, stakes, custom, change, scoreCommand: `${node.command} score answers.txt${where}` }) };
+  const sheetRubric = own && Object.keys(custom).some((k) => !['kinds', 'ignore'].includes(k)) ? 'own (code-grade.json)' : rubricCode(custom);
+  const isChosen = Boolean(custom.rubric || custom.asks || flags.since || sheet);
+  return { text: brief(scanned, { repo, custom, sheetRubric, change: note, isChosen, scoreCommand: `${node.command} score answers.txt${where}` }) };
 }
 
-function gradeSheet(project, text, flags) {
+function gradeSheet(project, text, flags, node) {
   const sheet = parseAnswers(text, project.has);
-  const { custom, stakes, kinds } = settle(project, flags, sheet.head);
+  const { custom, kinds } = settle(project, flags, node, sheet.head);
   const scanned = scanProject(project, kinds, custom);
-  const about = { kinds: scanned.kinds, stakes, custom };
-  const problems = sheetProblems(sheet.answers, checksFor(about), project.lineCount);
+  const about = { kinds: scanned.kinds, custom };
+  const checks = checksFor(about);
+  const problems = sheetProblems(sheet.answers, checks, project.lineCount, askedOf(checks, scanned.facts, scanned.kinds));
   const g = grade({ ...about, facts: scanned.facts, answers: sheet.answers, repo: sheet.head.repo ?? project.name });
   return { sheet, g, problems };
 }
@@ -309,7 +356,7 @@ function runScore([file, dir = '.'], flags, node) {
   if (!file) refuse('Which file has the answers? For example: score answers.txt');
   const project = openProject(dir, node);
   const text = readFile(file, node);
-  const { g, problems } = gradeSheet(project, text, flags);
+  const { g, problems } = gradeSheet(project, text, flags, node);
   if (flags.save && !problems.length) save(node.path.join(dir, SAVED), text, node);
   const todo = problems.length ? `Fix these in ${file} and score it again${flags.save ? ' (not saved yet)' : ''}:\n- ${problems.join('\n- ')}\n` : '';
   return {
@@ -320,10 +367,10 @@ function runScore([file, dir = '.'], flags, node) {
 }
 
 /** The scanner's facts alone, for a project whose checks nobody has answered yet. */
-function factsOnly(project, flags) {
-  const { stakes, kinds, custom } = settle(project, flags);
+function factsOnly(project, flags, node) {
+  const { kinds, custom } = settle(project, flags, node);
   const scanned = scanProject(project, kinds, custom);
-  const { results } = grade({ kinds: scanned.kinds, stakes, custom, facts: scanned.facts });
+  const { results } = grade({ kinds: scanned.kinds, custom, facts: scanned.facts });
   const short = results.filter((r) => ['fail', 'part'].includes(r.verdict)).map((r) => `- **${r.id}** (${r.verdict}): ${r.problems[0].problem}`);
   return `# Code Grader\n\nNo ${SAVED} in this project yet, so only the scanner's facts were checked.\n\n${short.join('\n') || 'All of them are fine.'}\n`;
 }
@@ -334,8 +381,12 @@ function runCheck([dir = '.'], flags, node) {
   const project = openProject(dir, node);
   const saved = project.files.find((f) => f.path === SAVED)?.text;
   if (!saved)
-    return { text: factsOnly(project, flags), note: min ? `There is no ${SAVED} to grade, so this can't be shown to reach ${min}.\n` : '', code: min ? 1 : 0 };
-  const { sheet, g, problems } = gradeSheet(project, saved, flags);
+    return {
+      text: factsOnly(project, flags, node),
+      note: min ? `There is no ${SAVED} to grade, so this can't be shown to reach ${min}.\n` : '',
+      code: min ? 1 : 0,
+    };
+  const { sheet, g, problems } = gradeSheet(project, saved, flags, node);
   const from = commitIn(sheet.head);
   const changed = from ? changedSince(project, from) : [];
   const stale = changed ? staleAnswers(sheet, changed) : [];
@@ -356,10 +407,11 @@ function runCheck([dir = '.'], flags, node) {
 
 /** Each command, how many words it takes, and its options. */
 const COMMANDS = {
-  scan: [runScan, 1, ['since', 'answers', 'json', 'kind', 'stakes']],
-  score: [runScore, 2, ['json', 'save', 'kind', 'stakes']],
-  check: [runCheck, 1, ['min', 'kind', 'stakes']],
-  rubric: [() => ({ text: handbook() }), 0, []],
+  scan: [runScan, 1, ['since', 'answers', 'json', 'rubric', 'strict', 'kind']],
+  score: [runScore, 2, ['json', 'save', 'rubric', 'strict', 'kind']],
+  check: [runCheck, 1, ['min', 'rubric', 'strict', 'kind']],
+  rubric: [([name = 'overall']) => ({ text: Object.hasOwn(RUBRICS, name) ? handbook(name) : refuse(`${unknownRubric(name)}.`) }), 1, []],
+  rubrics: [() => ({ text: rubricList() }), 0, []],
 };
 
 /** Run one command and return { text, note, code }. Mistakes in the input come back as a sentence, not a stack trace. */

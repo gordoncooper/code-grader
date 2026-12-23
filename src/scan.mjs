@@ -1,50 +1,73 @@
 // The scanner. Takes a list of files and returns what a machine can settle (facts), what it can only point at (leads),
 // and where a grader should read first. It never calls a lead a problem: that takes judgement.
 import { copies, functionsIn, languageOf, strip } from './code.mjs';
+import { driftLeads } from './drift.mjs';
 import { hideSecrets } from './secrets.mjs';
+import { busyFiles, countWords, plain, shapeLeads, stemOf } from './shape.mjs';
+import { suggest } from './suggest.mjs';
 
 const IGNORED =
   /(^|\/)(node_modules|bower_components|vendor|third_party|dist|build|target|out|coverage|\.git|\.venv|venv|__pycache__|\.next|\.tox|site-packages)\//;
-const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g)\.\w+$|_pb2\.py$/;
+const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g|gen|freezed|designer)\.\w+$|_pb2\.py$/i;
 const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|go\.sum)$/;
 const TEST_PATH =
-  /(^|\/)(tests?|__tests__|specs?|e2e|testdata|fixtures?|testing)\/|(_test|_spec|\.test|\.spec|\.cy|-test)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
-const ASIDE = /(^|\/)(examples?|samples?|docs?|benchmarks?|demos?|migrations)\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$/;
-const SOURCE_LANGS_WITHOUT_FUNCTIONS = new Set(['SQL', 'Shell']);
+  /(^|\/)(tests?|test-d|__tests__|specs?|e2e|testdata|fixtures?|testing|features\/(steps|support|step_definitions))\/|(^|\/)[\w.-]*Tests?\/|(_test|_spec|\.test|\.spec|\.cy|-test)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
+const ASIDE_FOLDER = /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|profiling|demos?)\//i;
+const ASIDE_FILE =
+  /(^|\/)migrations\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|\wBench(marks?)?\.(php|java|kt|cs|scala|swift)$/;
 
 /** Whether a file is the project's own: not installed, built or generated. */
 export const isOwn = (path) => !IGNORED.test(path) && !GENERATED.test(path);
 
 export const worthReading = (path) => isOwn(path) && !LOCKFILE.test(path);
 
-export const isSource = (path) => worthReading(path) && !TEST_PATH.test(path) && !ASIDE.test(path);
+/** The path without Java's package folders: `org/springframework/samples/petclinic` holds no samples. */
+const placeOf = (path) => path.replace(/((^|\/)src\/\w+\/(java|kotlin|scala|groovy)\/).*\//, '$1');
+const isTest = (path) => TEST_PATH.test(placeOf(path));
+/** Beside the product: examples, documents, set-up. Inside src/ a folder called benchmark is the product. */
+const isAside = (path) => ASIDE_FILE.test(path) || ASIDE_FOLDER.test(placeOf(path).replace(/((^|\/)(src|lib|app)\/).*$/, '$1'));
+
+export const isSource = (path) => worthReading(path) && !isTest(path) && !isAside(path);
 
 const has = (files, re) => files.find((f) => re.test(f.path));
 const pct = (n, of) => (of ? Math.round((1000 * n) / of) / 10 : 0);
 const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
-/** Rust keeps tests at the end of the source file, so those lines are split off as a test file of their own. */
+const RUST_TESTS = /^#\[cfg\(test\)\]\s*\n\s*mod \w+ \{[^]*$|^#\[(?:\w+::)?test\]\n(?:#\[.*\]\n)*(?:async )?fn [^]*?\n\}$/gm;
+
+/** Rust keeps tests in the source files, so those lines are split off as a test file of their own. Both keep their line numbers. */
 function splitInlineTests(file) {
-  const at = file.lang?.name === 'Rust' ? file.text.search(/^#\[cfg\(test\)\]\s*\n\s*mod \w+ \{/m) : -1;
-  if (at < 0) return [file];
-  const before = file.text.slice(0, at);
-  return [
-    { ...file, text: before },
-    { ...file, text: before.replace(/[^\n]/g, '') + file.text.slice(at), role: 'test' },
-  ];
+  if (file.lang.name !== 'Rust' || file.role !== 'source') return [file];
+  const blank = (s) => s.replace(/[^\n]/g, '');
+  let test = '';
+  let from = 0;
+  const text = file.text.replace(RUST_TESTS, (found, at) => {
+    test += blank(file.text.slice(from, at)) + found;
+    from = at + found.length;
+    return blank(found);
+  });
+  return test
+    ? [
+        { ...file, text },
+        { ...file, text: test, role: 'test' },
+      ]
+    : [file];
 }
 
 /** Every file that holds code, with its role (source, test or aside), stripped text and line count. */
 function readCode(files) {
-  return files
+  const code = files
     .filter((f) => f.text && worthReading(f.path))
-    .map((f) => ({ ...f, lang: languageOf(f.path) }))
-    .filter((f) => f.lang)
-    .map((f) => ({ ...f, role: TEST_PATH.test(f.path) ? 'test' : ASIDE.test(f.path) ? 'aside' : 'source' }))
+    .map((f) => ({ ...f, lang: languageOf(f.path), role: isTest(f.path) ? 'test' : isAside(f.path) ? 'aside' : 'source' }))
+    .filter((f) => f.lang);
+  const isAllAside = !code.some((f) => f.role === 'source'); // a project of examples: they are what there is to grade
+  return code
+    .map((f) => (isAllAside && f.role === 'aside' ? { ...f, role: 'source' } : f))
     .flatMap(splitInlineTests)
     .map((f) => {
       const stripped = strip(f.text, f.lang);
-      return { ...f, ...stripped, lines: stripped.code.split('\n').filter((l) => l.trim()).length };
+      const units = f.role === 'source' ? functionsIn(stripped.bare, f.lang) : [];
+      return { ...f, ...stripped, units, lines: stripped.code.split('\n').filter((l) => l.trim()).length };
     });
 }
 
@@ -71,9 +94,7 @@ const LONG = 60;
 const BRANCHY = 15;
 
 function unitSizes(source) {
-  const units = source
-    .filter((f) => !SOURCE_LANGS_WITHOUT_FUNCTIONS.has(f.lang.name))
-    .flatMap((f) => functionsIn(f.bare, f.lang).map((u) => ({ ...u, path: f.path })));
+  const units = source.flatMap((f) => f.units.map((u) => ({ ...u, path: f.path })));
   const big = units.filter((u) => u.lines > LONG || u.branches > BRANCHY).sort((a, b) => b.lines + 3 * b.branches - a.lines - 3 * a.branches);
   if (!units.length) return verdict('na', 'No functions found to measure');
   const share = pct(big.length, units.length);
@@ -91,14 +112,18 @@ function unitSizes(source) {
   );
 }
 
+/** Copied blocks are a problem when there are many. When there are few, a grader still has to look for copies in other words. */
 function duplication(source) {
   const c = copies(source);
   const share = pct(c.lines, c.total);
+  if (share <= 4) return null;
   const top = c.pairs.slice(0, 2);
-  const note = c.lines
-    ? `${share}% of source lines are copies; the largest: ${top.map((p) => `${p.a} and ${p.b} (${count(p.lines, 'line')})`).join('; ')}`
-    : 'No copied blocks of 8 lines or more';
-  return verdict(share > 10 ? 'fail' : share > 4 ? 'part' : 'pass', note, share > 4 ? top.flatMap((p) => [p.a, p.b]) : []);
+  const largest = top.map((p) => `${p.a} and ${p.b} (${count(p.lines, 'line')})`).join('; ');
+  return verdict(
+    share > 10 ? 'fail' : 'part',
+    `${share}% of source lines are copies; the largest: ${largest}`,
+    top.flatMap((p) => [p.a, p.b]),
+  );
 }
 
 const CI_FILE =
@@ -113,6 +138,9 @@ const workLines = (text) =>
     .split('\n')
     .map((l) => l.replace(/(^|\s)#.*$/, ''))
     .filter((l) => l.trim() && !/^\s*(- )?name:/.test(l));
+/** Without a script of its own, Travis runs the usual tests for these languages. */
+const isTravisDefault = (f) =>
+  /(^|\/)\.travis\.yml$/.test(f.path) && !/^script:/m.test(f.text) && /^language:\s*(ruby|node_js|go|rust|php|java)\b/m.test(f.text);
 const runsTests = (text) => workLines(text).some((l) => l.split(/&&|;/).some((part) => RUNS_TESTS.test(part) && !INSTALLS.test(part)));
 
 /** Whether a GitHub workflow runs on pull requests or on pushes to branches, not only on tags or a schedule. */
@@ -171,7 +199,7 @@ function ciFiles(files) {
 function continuousTests(files) {
   const ci = ciFiles(files);
   if (!ci.length) return verdict('fail', 'No CI configuration found');
-  const testing = ci.filter((f) => runsTests(f.runs));
+  const testing = ci.filter((f) => runsTests(f.runs) || isTravisDefault(f));
   if (!testing.length) return verdict('part', 'CI runs, but no test command was found in it', [ci[0].path]);
   const onChange = testing.find((f) => !f.path.startsWith('.github/') || onEveryChange(f.text));
   return onChange
@@ -194,9 +222,16 @@ const ECOSYSTEMS = [
     lock: /(^|\/)(uv\.lock|poetry\.lock|Pipfile\.lock|pdm\.lock|requirements[^/]*\.lock|pylock\.toml)$/,
     any: /dependencies\s*=\s*\[\s*["']|install_requires\s*=\s*[[\n]?\s*\[?\s*["'\w]|\[tool\.poetry\.dependencies\]|^[\w.-]+\s*([=<>~!]=|$)/m,
   },
-  { name: 'Bundler', manifest: /(^|\/)Gemfile$/, lock: /(^|\/)Gemfile\.lock$/, any: /^\s*gem /m },
+  {
+    name: 'Bundler',
+    manifest: /(^|\/)(Gemfile|[^/]+\.gemspec)$/,
+    lock: /(^|\/)Gemfile\.lock$/,
+    any: /^\s*gem |\.add_(runtime_|development_)?dependency/m,
+  },
   { name: 'Composer', manifest: /(^|\/)composer\.json$/, lock: /(^|\/)composer\.lock$/, any: /"require/ },
   { name: 'Maven or Gradle', manifest: /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/, lock: /(^|\/)(gradle\.lockfile|pom\.xml)$/, any: /dependenc/ },
+  { name: 'SwiftPM', manifest: /(^|\/)Package\.swift$/, lock: /(^|\/)Package\.resolved$/, any: /\.package\(/ },
+  { name: 'Pub', manifest: /(^|\/)pubspec\.yaml$/, lock: /(^|\/)pubspec\.lock$/, any: /^(dev_)?dependencies:[^\S\n]*\n\s+(?!flutter:|sdk:)\w/m },
   { name: '.NET', manifest: /\.csproj$/, lock: /(^|\/)packages\.lock\.json$|\.csproj$/, any: /PackageReference/ },
 ];
 const PY_THIRD_PARTY =
@@ -258,6 +293,37 @@ function styleKept(files) {
     : verdict('fail', 'No formatter or linter is set up');
 }
 
+function holesReportable(files) {
+  const f = has(files, /^(\.github\/|docs\/)?SECURITY(\.\w+)?$/i);
+  return f ? verdict('pass', 'Security policy found', [f.path]) : verdict('fail', 'No security policy (SECURITY.md)');
+}
+
+const YEAR = 365 * 24 * 3600 * 1000;
+const BOT = /\[bot\]|\bbot\b|dependabot|renovate/i;
+
+/** Upkeep, from the project's commits, newest first. */
+function upkeep(commits, now) {
+  const byPeople = commits.filter((c) => !BOT.test(c.author));
+  if (!byPeople.length) return {};
+  const age = now - Date.parse(byPeople[0].date);
+  const last = `Last changed on ${byPeople[0].date.slice(0, 10)}`;
+  const recent = byPeople.filter((c) => now - Date.parse(c.date) < YEAR);
+  const counts = {};
+  for (const { author } of recent) counts[author.toLowerCase()] = (counts[author.toLowerCase()] ?? 0) + 1;
+  const share = pct(Math.max(0, ...Object.values(counts)), recent.length);
+  const people = Object.keys(counts).length;
+  const spread = `${count(people, 'person', 'people')} made the latest ${count(recent.length, 'change')}; one of them made ${share}%`;
+  return {
+    alive: verdict(age > 2 * YEAR ? 'fail' : age > YEAR ? 'part' : 'pass', last),
+    ...(recent.length >= 5 && {
+      shared: verdict(
+        share > 95 ? 'fail' : share > 80 ? 'part' : 'pass',
+        people === 1 ? `One person made the latest ${count(recent.length, 'change')}` : spread,
+      ),
+    }),
+  };
+}
+
 function licensed(files) {
   const f = has(files, /^(LICEN[CS]E|COPYING|UNLICENSE)[^/]*$/i);
   return f ? verdict('pass', 'License file found', [f.path]) : verdict('fail', 'No license file');
@@ -297,7 +363,72 @@ const LEADS = [
   ],
   ['injection', /\.innerHTML\s*=|dangerouslySetInnerHTML|v-html|\{@html|bypassSecurityTrust|\[innerHTML\]/, 'puts raw HTML on the page'],
   ['safe-defaults', /verify\s*=\s*False|InsecureSkipVerify:\s*true|rejectUnauthorized:\s*false|CURLOPT_SSL_VERIFYPEER,\s*(0|false)/, 'TLS checks are off'],
-  ['safe-defaults', /\b(md5|sha1)\s*\(|createHash\(\s*["'](md5|sha1)/i, 'a weak hash; fine for checksums, not for secrets'],
+  ['crypto', /\b(md5|sha1)\s*\(|createHash\(\s*["'](md5|sha1)/i, 'a weak hash; fine for checksums, not for secrets'],
+  ['crypto', /MODE_ECB|createCipher\(|\bDES\b|\brc4\b/i, 'an old or broken cipher'],
+  [
+    'crypto',
+    /(token|secret|password|session|otp|code|nonce|key)\w*\s*[:=].*(Math\.random\(|random\.(random|randint|choice)\(|\brand\(|rand\.Int)/i,
+    'a guessable random number where a secret one may be needed',
+  ],
+  [
+    'sign-in',
+    /jwt\.decode\(|verify_signature["']?\s*:\s*False|algorithms?["']?\s*[:=]\s*\[?\s*["']none|ignoreExpiration/i,
+    'a token that may be read without being checked',
+  ],
+  ['sign-in', /\b(md5|sha1|sha256|sha512)\b.*passw|passw\w*.*\b(md5|sha1|sha256|sha512)\b/i, 'a password and a fast hash'],
+  [
+    'server-decides',
+    /\b(req|request)\.(body|json|form|data|query|params)\b.*\b(price|amount|total|role|is_?admin|owner|user_?id|discount|credits)\b/i,
+    'something valuable, taken from the request',
+  ],
+  [
+    'server-fetch',
+    /((?<![.\w])fetch|\baxios(\.\w+)?|\brequests\.\w+|urlopen|http\.Get|got)\(\s*(req|request|params|args|body|query|url|target|input)\b|\bredirect\(\s*(req|request|params|args|next|url)\b/,
+    'opens or forwards to an address that may come from outside',
+  ],
+  [
+    'browser-guards',
+    /csrf_exempt|\b(set_cookie|res\.cookie|setCookie|http\.SetCookie)\(|origin:\s*(true|["']\*["'])|\bcors\(\s*\)|supports_credentials/,
+    'a cookie or a cross-site setting',
+  ],
+  ['fails-closed', /catch\s*(\([^)]*\))?\s*\{\s*(return\s+(true|next\(\))|next\(\))|except[^:]*:\s*return\s+True/, 'an error that may let a request through'],
+  [
+    'prompt-safe',
+    /\b(openai|anthropic|generativeai|langchain|ollama)\b|chat\.completions|messages\.create\(|generateContent\(|generateText\(/i,
+    'talks to an AI model',
+  ],
+  ['memory-safe', /\b(strcpy|strcat|sprintf|gets|memcpy|alloca)\(|\bunsafe\b/, 'memory handled by hand', ['C', 'C++', 'Rust', 'Go']],
+  [
+    'build-trust',
+    /pull_request_target|curl [^|\n]*\|\s*(sudo )?(ba)?sh\b|uses:\s*(?!actions\/|\.\/)[^@\s]+@(main|master|v?\d+)\b/,
+    "somebody else's code in a build",
+    null,
+    'all',
+  ],
+  ['light', /"(pre|post)?install"\s*:/, 'runs a script when it is installed', null, 'manifest'],
+  [
+    'for-real',
+    /\b(not implemented|coming soon|placeholder|mock(ed)? data|dummy data|lorem ipsum|simulat(e|ed|ing) (an? )?(api|call|request|delay|response|network))\b|NotImplementedError|\bunimplemented!|\btodo!\(/i,
+    'may only look finished',
+    null,
+    'source',
+    null,
+    'text',
+  ],
+  [
+    'tests-honest',
+    /expect\(true\)\.|assert\.ok\(true\)|assert True\b|assertTrue\(true\)|toBeDefined\(\);?\s*$/i,
+    'a test that may prove nothing',
+    null,
+    'test',
+  ],
+  [
+    'way-back',
+    /\bDROP (TABLE|COLUMN)\b|\bdrop_(column|table)\(|\bRENAME (TO|COLUMN)\b|IrreversibleMigration/i,
+    "a data change that can't simply be undone",
+    null,
+    'all',
+  ],
   ['safe-defaults', /\bDEBUG\s*=\s*True\b|debug\s*=\s*True\)|Access-Control-Allow-Origin["'],?\s*:?\s*["']\*/, 'an open or debug setting'],
   [
     'errors-surface',
@@ -306,7 +437,7 @@ const LEADS = [
   ],
   [
     'outside-calls',
-    /\brequests\.(get|post|put|delete|request)\((?!.*timeout)|\burlopen\((?!.*timeout)|\bhttp\.(Get|Post)\(|\bfetch\((?!.*signal)|\bsubprocess\.(run|check_output|call)\((?!.*timeout)|axios\.(get|post)\((?!.*timeout)/,
+    /\brequests\.(get|post|put|delete|request)\((?!.*timeout)|\burlopen\((?!.*timeout)|\bhttp\.(Get|Post)\(|(?:(?<![.\w])|\b(?:window|globalThis|self)\.)fetch\((?!.*signal)|\bsubprocess\.(run|check_output|call)\((?!.*timeout)|axios\.(get|post)\((?!.*timeout)/,
     'an outside call with no timeout in sight',
   ],
   [
@@ -363,16 +494,20 @@ const LEADS = [
 const MARKUP = /\.(html?|jsx|tsx|vue|svelte|ts|js)$/;
 const PER_CHECK = 4;
 
-function placesToLook(files, code) {
+/** The leads for each check: how many there are, and the few to show. `others` are the ones that come from more than one line. */
+function placesToLook(files, code, changed, others) {
   const roles = {
     source: code.filter((f) => f.role === 'source'),
     test: code.filter((f) => f.role === 'test'),
     all: files.filter((f) => f.text && worthReading(f.path)),
-    markup: files.filter((f) => f.text && MARKUP.test(f.path) && worthReading(f.path) && !TEST_PATH.test(f.path)),
+    manifest: files.filter((f) => f.text && /(^|\/)package\.json$/.test(f.path) && worthReading(f.path)),
+    markup: files.filter((f) => f.text && MARKUP.test(f.path) && worthReading(f.path) && !isTest(f.path)),
   };
   const found = {};
-  for (const [check, pattern, means, , role = 'source', unless, field = 'code'] of LEADS) {
+  for (const { check, ...place } of others) if (!changed || changed.includes(place.path)) (found[check] ??= []).push(place);
+  for (const [check, pattern, means, languages, role = 'source', unless, field = 'code'] of LEADS) {
     for (const f of roles[role]) {
+      if ((languages && !languages.includes(f.lang.name)) || (changed && !changed.includes(f.path))) continue;
       (f[field] ?? f.text).split('\n').forEach((line, i) => {
         if (line.length > 500 || !pattern.test(line) || unless?.test(line)) return;
         (found[check] ??= []).push({ path: f.path, n: i + 1, means, line });
@@ -380,7 +515,7 @@ function placesToLook(files, code) {
     }
   }
   const shown = (check, { path, n, means, line }) => ({
-    where: `${path}:${n}`,
+    where: n ? `${path}:${n}` : path,
     means,
     line: hideSecrets(line, { path, strict: check === 'secrets' })
       .trim()
@@ -415,7 +550,7 @@ const KIND_SIGNS = {
   },
   service: {
     manifest:
-      /\b(fastapi|flask|django|uvicorn|gin-gonic|labstack\/echo|gofiber|go-chi|actix-web|axum|rocket|spring-boot|rails|sinatra|laravel)\b|"(express|fastify|koa|hono|@nestjs\/core)"\s*:/i,
+      /\b(fastapi|flask|django|uvicorn|gin-gonic|labstack\/echo|gofiber|go-chi|actix-web|axum|rocket|spring-boot|rails|sinatra|laravel|Microsoft\.NET\.Sdk\.Web)\b|"(express|fastify|koa|hono|@nestjs\/core)"\s*:/i,
     code: /\bcreateServer\(|\bhttp\.ListenAndServe\(|\bBaseHTTPRequestHandler\b|\bDeno\.serve\(/,
   },
   cli: {
@@ -426,18 +561,25 @@ const KIND_SIGNS = {
   ml: { code: /^\s*(import|from)\s+(torch|tensorflow|jax|sklearn|xgboost|lightgbm)\b/m, file: /(^|\/)train\w*\.py$/ },
 };
 const PUBLISHES =
-  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<PackageId>|<IsPackable>true|maven-publish|maven-release-plugin|<distributionManagement>/m;
+  /\[project\]|setup\s*\(|\[tool\.poetry\]|^\[lib\]|"(main|exports|module|autoload)"\s*:|\[package\]|<Package(Id|Version|Tags|LicenseExpression|ProjectUrl)>|<GeneratePackageOnBuild>true|<IsPackable>true|maven[-.]?publish|maven-release-plugin|<distributionManagement>|\.library\(\s*name:/im;
+/** Files that say a library is made here, for languages whose packages aren't described in one of the manifests above. */
+const PACKAGED = [
+  [/(^|\/)[^/]+\.(gemspec|podspec|nuspec)$/, /./],
+  [/(^|\/)(build\.sbt|build\.sc|build\.mill|project\/[^/]+\.s(bt|cala))$/, /publishTo|PublishModule|sonatype|publishSettings/i],
+  [/^(CMakeLists\.txt|meson\.build)$/, /\badd_library\s*\([^]*\binstall\s*\(|\blibrary\(/],
+  [/(^|\/)pubspec\.yaml$/, /^(?![^]*^publish_to:\s*['"]?none)[^]*^version:/m],
+];
 const OWN_NAME = /^\s*"name"\s*:.*$|^\s*<artifactId>.*$|^module .*$/gm; // a package that is express doesn't use express
 
 export function guessKinds(files, code) {
   const manifests = files
-    .filter((f) => ECOSYSTEMS.some((e) => e.manifest.test(f.path)) && worthReading(f.path) && !TEST_PATH.test(f.path))
+    .filter((f) => ECOSYSTEMS.some((e) => e.manifest.test(f.path)) && worthReading(f.path) && !isTest(f.path))
     .map((f) => f.text ?? '')
     .join('\n');
   const named = manifests.replace(OWN_NAME, '');
   const shipped = named.replace(/"devDependencies"\s*:\s*\{[^}]*\}/g, ''); // a server used only in tests doesn't make a service
   const source = code.filter((f) => f.role === 'source');
-  const own = files.filter((f) => worthReading(f.path) && !TEST_PATH.test(f.path) && !ASIDE.test(f.path));
+  const own = files.filter((f) => worthReading(f.path) && !isTest(f.path) && !isAside(f.path));
   const kinds = Object.entries(KIND_SIGNS)
     .filter(
       ([k, s]) =>
@@ -447,7 +589,7 @@ export function guessKinds(files, code) {
   const meantForImport = files.some((f) => /(^|\/)src\/lib\.rs$/.test(f.path)) || /"exports"\s*:/.test(manifests);
   const importable =
     PUBLISHES.test(manifests) ||
-    files.some((f) => /^[^/]+\.gemspec$/.test(f.path)) ||
+    PACKAGED.some(([path, says]) => files.some((f) => path.test(f.path) && !isAside(f.path) && says.test(f.text ?? 'x'))) ||
     (/^module /m.test(manifests) && !source.some((f) => /^package main\b/m.test(f.code)));
   const runsOnItsOwn = kinds.some((k) => ['web', 'service', 'ml'].includes(k));
   if (!runsOnItsOwn && (meantForImport || (importable && !(kinds.includes('cli') && KIND_SIGNS.cli.manifest.test(named))))) kinds.push('library');
@@ -455,25 +597,25 @@ export function guessKinds(files, code) {
 }
 
 /** Source files, most worth reading first: big, used by others, often changed. */
-function readingOrder(source, churn) {
-  const imports = source.map((f) =>
-    f.text
-      .split('\n')
-      .filter((l) => /\b(import|from|require|use|include|mod)\b/.test(l))
-      .join('\n'),
+function readingOrder(source, busy) {
+  const importers = countWords(
+    source.map((f) =>
+      f.text
+        .split('\n')
+        .filter((l) => /\b(import|from|require|use|include|mod)\b/.test(l))
+        .join('\n'),
+    ),
   );
   return source
     .map((f) => {
-      const stem = f.path
-        .split('/')
-        .pop()
-        .replace(/\.\w+$/, '');
-      const usedBy = stem.length > 2 ? imports.filter((text, i) => source[i] !== f && text.includes(stem)).length : 0;
+      const stem = stemOf(f.path);
+      const usedBy = stem.length > 2 ? (importers.get(plain(stem)) ?? 0) : 0;
       return {
         path: f.path,
         lines: f.text.split('\n').length,
         usedBy,
-        score: f.lines * (1 + Math.log2(1 + usedBy)) * (1 + Math.log2(1 + (churn[f.path] ?? 0)) / 4),
+        fixes: busy[f.path]?.fixes ?? 0,
+        score: f.lines * (1 + Math.log2(1 + usedBy)) * (1 + Math.log2(1 + (busy[f.path]?.changes ?? 0)) / 4),
       };
     })
     .sort((a, b) => b.score - a.score);
@@ -485,7 +627,7 @@ function commandsFound(files) {
   const manifest = files.find((f) => f.path === 'package.json');
   try {
     for (const name of Object.keys(JSON.parse(manifest?.text ?? '{}').scripts ?? {}))
-      if (/^(test|build|lint|start|dev|check|format)/.test(name)) out.add(`npm run ${name}`);
+      if (/^(test|build|lint|start|dev|check|format)/.test(name)) out.add(name === 'test' ? 'npm test' : `npm run ${name}`);
   } catch {
     /* a broken package.json is the grader's to find */
   }
@@ -504,8 +646,9 @@ const SAYS_GENERATED =
 const SAYS_BUILT = /^(generated (by|from|with|using|on)|(built|compiled) (by|from|with|using))\b/i;
 const LEAVE_ALONE = /\b(do not|don't) (edit|modify|change)\b/i;
 
-/** Whether the first lines say that a tool wrote this file. A comment that only talks about generating something doesn't count. */
-function isGenerated(text) {
+/** Whether a tool wrote this file: its code has very long lines throughout, or its first lines say so. A comment that only talks about generating doesn't count. */
+function isGenerated({ path, text }) {
+  if (languageOf(path) && text.length > 5000 && text.length / text.split('\n').length > 250) return true;
   return text
     .split('\n', 5)
     .filter((line) => COMMENT.test(line))
@@ -518,17 +661,43 @@ function isGenerated(text) {
     });
 }
 
-/** Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left out. */
-export function scan(all, { kinds, churn = {}, ignore = [] } = {}) {
+/**
+ * Scan a project. `files` is [{ path, text }], with text null when a file is too big or binary. Folders in `ignore` are left
+ * out. With `changed`, a list of paths, only those files are searched for leads. `commits` is [{ date, author, message, files }],
+ * newest first; what isn't known can be left out. `isCut` says that older ones are missing, so nobody can tell who did how much.
+ * `branch` is { name, base, ahead }.
+ */
+export function scan(all, { kinds, ignore = [], changed = null, commits = [], isCut = false, branch = null, now = Date.now() } = {}) {
   const files = all
     .filter((f) => !ignore.some((folder) => f.path === folder || f.path.startsWith(`${folder.replace(/\/$/, '')}/`)))
-    .map((f) => (f.text && isGenerated(f.text) ? { ...f, text: null, generated: true } : f));
+    .map((f) => (f.text && isGenerated(f) ? { ...f, text: null, generated: true } : f));
   const code = readCode(files);
   const source = code.filter((f) => f.role === 'source');
   const sum = (list) => list.reduce((n, f) => n + f.lines, 0);
   const found = kinds ?? guessKinds(files, code);
   const languages = {};
   for (const f of source) languages[f.lang.name] = (languages[f.lang.name] ?? 0) + f.lines;
+  const settled = {
+    'has-tests': testAmount(code),
+    'small-units': unitSizes(source),
+    'one-home': duplication(source),
+    'one-style': styleKept(files),
+    ci: continuousTests(files),
+    'locked-deps': lockedVersions(files, code),
+    license: licensed(files),
+    'report-holes': holesReportable(files),
+    ...upkeep(isCut ? commits.slice(0, 1) : commits, now),
+  };
+  const facts = Object.fromEntries(Object.entries(settled).filter(([, fact]) => fact)); // null: a grader has to look
+  const worth = files.filter((f) => worthReading(f.path));
+  const others = [
+    ...shapeLeads(worth, code, commits),
+    ...driftLeads(
+      files,
+      worth.filter((f) => f.text),
+      source,
+    ),
+  ];
   return {
     kinds: found,
     generated: files.filter((f) => f.generated).map((f) => f.path),
@@ -536,17 +705,10 @@ export function scan(all, { kinds, churn = {}, ignore = [] } = {}) {
       .sort((a, b) => b[1] - a[1])
       .map(([name, lines]) => ({ name, lines })),
     size: { files: source.length, lines: sum(source), testLines: sum(code.filter((f) => f.role === 'test')) },
-    facts: {
-      'has-tests': testAmount(code),
-      'small-units': unitSizes(source),
-      'one-home': duplication(source),
-      'one-style': styleKept(files),
-      ci: continuousTests(files),
-      'locked-deps': lockedVersions(files, code),
-      license: licensed(files),
-    },
-    leads: placesToLook(files, code),
-    read: readingOrder(source, churn),
+    facts,
+    leads: placesToLook(files, code, changed, others),
+    read: readingOrder(source, busyFiles(commits)),
     commands: commandsFound(files),
+    fits: suggest({ files, kinds: found, facts, commits, branch, now }),
   };
 }

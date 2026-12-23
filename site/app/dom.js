@@ -1,4 +1,5 @@
 // Small tools for building the page. Text from repos, answers and links is untrusted, so it only ever becomes text, never HTML.
+import { icon } from './icons.js';
 
 /** Make an element: h('p', { class: 'x', onclick }, 'text', child) */
 export function h(tag, props = {}, ...children) {
@@ -11,19 +12,6 @@ export function h(tag, props = {}, ...children) {
   }
   el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
   return el;
-}
-
-export function drawing(paths, box = '0 0 32 32') {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', box);
-  svg.setAttribute('aria-hidden', 'true');
-  const pen = { fill: 'none', stroke: 'currentColor', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
-  for (const d of paths) {
-    const path = document.createElementNS(svg.namespaceURI, 'path');
-    for (const [k, v] of Object.entries({ d, ...pen })) path.setAttribute(k, v);
-    svg.append(path);
-  }
-  return svg;
 }
 
 /** Text with `code` in backticks shown as code. */
@@ -49,8 +37,17 @@ export async function copy(text, done) {
   }
 }
 
-export const copyBox = (text, done) =>
-  h('div', { class: 'copy' }, h('pre', {}, text), h('button', { class: 'plain', type: 'button', onclick: () => copy(text, done) }, 'Copy'));
+export const copyBox = (text, done, { label = 'Copy', look = 'plain' } = {}) =>
+  h(
+    'div',
+    { class: 'copy' },
+    h('pre', {}, text),
+    button(label, () => copy(text, done), { look, picture: 'copy' }),
+  );
+
+/** `look` is key (the one thing to do next), plain, or link. */
+export const button = (label, onclick, { look = 'plain', picture, ...more } = {}) =>
+  h('button', { class: look, type: 'button', onclick, ...more }, picture ? icon(picture) : null, label);
 
 export function openDialog(title, about, parts, action) {
   const box = h(
@@ -59,7 +56,12 @@ export function openDialog(title, about, parts, action) {
     h('h2', {}, title),
     h('p', {}, about),
     ...parts,
-    h('div', { class: 'acts' }, h('button', { class: 'plain', type: 'button', onclick: () => box.close() }, 'Close'), action),
+    h(
+      'div',
+      { class: 'acts' },
+      button('Close', () => box.close()),
+      action,
+    ),
   );
   document.body.append(box);
   box.showModal();

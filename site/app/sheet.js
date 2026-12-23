@@ -1,260 +1,154 @@
-// The sheet: every check with its answer, marked in the margin, and the grade beside it.
-import { copy, download, drawing, h, openDialog, prose, say } from './dom.js';
+// The page of one project, top to bottom: what is graded, the grade, who answers the checks, what to fix, and every check.
+import { answersView } from './answers.js';
+import { checksView } from './checks.js';
+import { button, copy, download, h } from './dom.js';
+import { fixesView, othersView, partsView } from './results.js';
+import { scaleView } from './scale.js';
+import { KIND, count, listed, nameOf } from './words.js';
 
-const { KINDS, STAKES, afterBlockers, brief, hideSecrets, parsePlace, report } = codeGrader;
-
-const MARKS = {
-  pass: ['M5 18c3 2 5 5 7 9C15 17 21 9 28 4'],
-  part: ['M5 18c3 2 5 5 7 9C15 17 21 9 28 4', 'M15 12l9 9'],
-  fail: ['M7 7c6 5 12 11 18 18', 'M25 6C19 12 12 19 7 26'],
-};
-const RING = ['M54 6C22 4 5 24 6 49c1 26 24 42 50 41 28-1 47-19 46-44C101 20 80 3 44 9'];
-const WORDS = { pass: 'Pass', part: 'Part', fail: 'Fail', na: 'N/A', skip: 'Skip' };
-const plainLetter = (letter) => `${'AF'.includes(letter) ? 'an' : 'a'} ${letter}`;
+const { KINDS, RUBRICS, questionOf, report, rubricCode, rubricName } = codeGrader;
 
 export function sheetView(work) {
-  const paper = h('div', { class: 'paper' });
-  let side = h('aside');
-  const refresh = (g = work.grade()) => side.replaceWith((side = gradeView(work, g)));
-  function draw(focusId) {
-    const g = work.grade();
-    const results = new Map(g.results.map((r) => [r.id, r]));
-    const area = ({ id, name, score }) => {
-      const checks = work.checks.filter((c) => c.area === id);
-      const rows = checks.map((c) => checkView(work, c, results.get(c.id), draw, refresh));
-      return checks.length ? h('section', { class: 'area' }, h('h2', {}, name, h('span', {}, score === null ? '' : String(score))), h('ul', {}, rows)) : null;
-    };
-    paper.replaceChildren(...g.areas.map(area).filter(Boolean));
-    refresh(g);
-    if (focusId) focusCheck(focusId);
+  const slots = Object.fromEntries(['project', 'parts', 'fixes', 'others'].map((name) => [name, h('div', { class: `slot ${name}` })]));
+  const fill = (name, view) => slots[name].replaceChildren(...[view].flat().filter(Boolean));
+  const nameOfId = (id) => nameOf(work.checks.find((c) => c.id === id) ?? { id });
+
+  /** Everything around the checks. Typing in a check only needs this, so its fields are left alone. */
+  function refresh(g = work.grade()) {
+    scale.show(g, nameOfId);
+    fill('parts', partsView(g));
+    fill('fixes', fixesView(work, g, act));
+    fill('others', othersView(work, act));
+    checks.refresh(g);
+    answers.show(g);
+    // Before there is a grade, getting the answers comes first. After that, fixing does, and then grading again.
+    (g.letter ? slots.fixes : slots.parts).after(answers.el);
   }
-  const page = h('div', { class: 'desk' }, h('section', { class: 'sheet' }, aboutView(work, draw), paper), side);
+
+  function draw() {
+    const g = work.grade();
+    fill('project', projectView(work, g, act));
+    checks.draw(g);
+    refresh(g);
+  }
+
+  const act = {
+    refresh,
+    /** An answer was picked by hand. Whatever grows or shrinks above it, the check stays where it was on the screen. */
+    picked(id) {
+      const top = () => document.getElementById(`check-${id}`)?.getBoundingClientRect().top ?? 0;
+      const before = top();
+      draw();
+      window.scrollBy({ top: top() - before, behavior: 'instant' });
+      checks.focus(id);
+    },
+    changed() {
+      work.keep();
+      draw();
+    },
+    ask(rubric) {
+      work.useRubric(rubric);
+      draw();
+      window.scrollTo({ top: 0 });
+    },
+    goTo: (id) => checks.goTo(id),
+    toGrade() {
+      window.scrollTo({ top: 0 });
+      scale.el.focus({ preventScroll: true });
+    },
+    toFixes: () => slots.fixes.scrollIntoView({ block: 'start' }),
+  };
+
+  const scale = scaleView(act.toFixes);
+  const checks = checksView(work, act);
+  const answers = answersView(work, act);
+  const page = h('div', { class: 'sheet wide' }, slots.project, scale.el, slots.parts, slots.fixes, checks.el, slots.others);
+  closesOutside(page);
   draw();
   return page;
 }
 
-function focusCheck(id) {
-  const row = document.getElementById(`check-${id}`);
-  (row?.querySelector('input:checked') ?? row?.querySelector('input'))?.focus({ preventScroll: true });
-  return row;
+/** The menu with the kinds of project closes like any menu: with Escape, or a click somewhere else. */
+function closesOutside(page) {
+  const close = (e) => {
+    const menu = page.querySelector('.kinds[open]');
+    if (menu && (e.key === 'Escape' || (e.type === 'click' && !menu.contains(e.target)))) menu.open = false;
+  };
+  page.addEventListener('click', close);
+  page.addEventListener('keydown', close);
 }
 
-function aboutView(work, draw) {
+// ---- what is graded ------------------------------------------------------------------------------------------------
+
+function projectView(work, g, act) {
   const { size, languages } = work.scanned;
-  const change = (setting, value) => {
-    work[setting] = value;
-    work.keep();
-    draw();
-  };
-  const kinds = Object.entries(KINDS).map(([k, about]) => {
-    const onchange = (e) =>
-      change(
-        'kinds',
-        Object.keys(KINDS).filter((x) => (x === k ? e.target.checked : work.kinds.includes(x))),
-      );
-    return h('label', { title: about }, h('input', { type: 'checkbox', checked: work.kinds.includes(k), onchange }), k);
-  });
-  const stakes = Object.entries(STAKES).map(([s, about]) => h('option', { value: s, title: about, selected: work.stakes === s }, s));
-  const facts = [
-    work.sha,
-    `${size.lines.toLocaleString('en-US')} lines of ${languages
-      .slice(0, 3)
-      .map((l) => l.name)
-      .join(', ')}`,
-    `${size.testLines.toLocaleString('en-US')} of tests`,
-  ];
-  return h(
-    'div',
-    { class: 'about' },
-    h('h1', {}, work.repo),
-    h('p', {}, facts.filter(Boolean).join(' · ')),
-    work.answersFrom
-      ? h('p', { class: 'wrong' }, `Some answers are about commit ${work.answersFrom}. The code here is from ${work.sha}, so they may be out of date.`)
-      : null,
-    h(
-      'div',
-      { class: 'dials' },
-      h('fieldset', {}, h('legend', {}, 'Kind'), kinds),
-      h('label', {}, h('b', {}, 'Stakes'), h('select', { onchange: (e) => change('stakes', e.target.value) }, stakes)),
-    ),
-  );
-}
-
-function placeLink(work, place, commit) {
-  const href = work.addressOf(place, commit);
-  const name = h('code', {}, place);
-  return href ? h('a', { href, target: '_blank', rel: 'noopener' }, name) : name;
-}
-
-function codeView(work, id, where) {
-  const place = where.find((w) => work.codeAt(w, id));
-  return place ? h('pre', {}, hideSecrets(work.codeAt(place, id), { path: parsePlace(place).path, strict: id === 'secrets' })) : null;
-}
-
-function problemView(work, id, p) {
-  const places = p.where.flatMap((w, i) => [i ? ', ' : ' (', placeLink(work, w, work.commitOf(id) || undefined)]);
-  return h(
-    'div',
-    { class: 'found' },
-    h('p', {}, ...prose(p.problem), ...places, places.length ? ')' : null),
-    codeView(work, id, p.where),
-    p.fix ? h('p', {}, h('b', {}, 'Fix: '), ...prose(p.fix)) : null,
-  );
-}
-
-/** The three fields behind a fail or part given by hand. Typing updates the grade but never redraws the fields. */
-function writeUp(work, id, refresh) {
-  const answer = () => work.answers.find((a) => a.id === id);
-  const cited = h('div');
-  const showCode = () => cited.replaceChildren(...[codeView(work, id, answer().where)].filter(Boolean));
-  const field = (label, name, hint) => {
-    const oninput = (e) => {
-      work.write(id, name, e.target.value);
-      showCode();
-      refresh();
-    };
-    return h('label', {}, label, h('input', { type: 'text', value: [answer()[name]].flat().join(', '), placeholder: hint, oninput }));
-  };
-  showCode();
-  return h(
-    'div',
-    { class: 'write' },
-    field('Where', 'where', 'src/pay.py:41'),
-    field("What's wrong", 'problem', 'A failed charge is reported as paid'),
-    field('How to fix it', 'fix', 'Return the error to the caller'),
-    cited,
-  );
-}
-
-function answerPicker(work, check, verdict, draw) {
-  const choices = Object.entries(WORDS).filter(([v]) => v !== 'na' || check.na || verdict === 'na');
-  const choice = ([v, word]) => {
-    const onchange = () => {
-      work.answer(check.id, v);
-      draw(check.id);
-    };
-    return h('label', {}, h('input', { type: 'radio', name: check.id, value: v, checked: verdict === v, onchange }), word);
-  };
-  return h('fieldset', { class: 'pick', 'aria-label': `Answer for ${check.id}` }, choices.map(choice));
-}
-
-function leadsView(work, lead) {
-  const lines = lead.shown.map((l) => h('li', {}, placeLink(work, l.where), ` ${l.means}: `, h('code', {}, l.line)));
-  return h('details', {}, h('summary', {}, `${lead.total} ${lead.total === 1 ? 'line' : 'lines'} worth a look`), h('ul', {}, lines));
-}
-
-function checkView(work, check, result, draw, refresh) {
-  const { id } = check;
-  const mine = work.answers.filter((a) => a.id === id);
-  const troubled = ['fail', 'part'].includes(result.verdict);
-  const mark = MARKS[result.verdict] ? drawing(MARKS[result.verdict]) : h('span', { class: 'quiet' }, WORDS[result.verdict] ?? '');
-  const held = result.verdict === 'pass' && result.note;
-  const lead = work.scanned.leads[id];
-  return h(
-    'li',
-    { class: 'check', id: `check-${id}` },
-    h('div', { class: `tick ${result.verdict}` }, mark),
-    h(
-      'div',
-      { class: 'body' },
-      h(
-        'div',
-        { class: 'row' },
-        h('p', { class: 'q' }, check.blocker ? h('strong', { title: 'A confirmed fail here makes the whole grade an F' }, 'BLOCKER') : null, check.ask),
-        answerPicker(work, check, result.verdict, draw),
-      ),
-      h('p', { class: 'rule-text' }, `Fails if: ${check.fail}`),
-      check.look ? h('p', { class: 'rule-text' }, check.look) : null,
-      check.na ? h('p', { class: 'rule-text' }, `N/A if: ${check.na}.`) : null,
-      held ? h('p', { class: 'held' }, ...(result.by === 'scan' ? [`Scanner: ${result.note}.`] : prose(result.note))) : null,
-      h(
-        'div',
-        { class: 'notes' },
-        troubled && mine.length === 1 && mine[0].byHand ? writeUp(work, id, refresh) : result.problems.map((p) => problemView(work, id, p)),
-      ),
-      lead ? leadsView(work, lead) : null,
-    ),
-  );
-}
-
-function stampView(g) {
-  const words = !g.letter
-    ? [h('b', {}, `${g.answered}% answered`), 'A grade needs 75%.']
-    : g.blockers.length
-      ? [h('b', {}, 'Blocked'), `${g.blockers.join(' and ')} failed. ${afterBlockers(g, plainLetter)}`]
-      : [h('b', {}, `${g.score} out of 100`), g.answered < 100 ? `${g.answered}% answered` : 'Everything answered'];
-  return h(
-    'div',
-    { class: 'stamp' },
-    h('div', { class: 'ring' }, drawing(RING, '0 0 108 96'), h('b', {}, g.letter ?? '?')),
-    h('p', { role: 'status' }, ...words),
-  );
-}
-
-function barView({ name, score }) {
-  const fill = h('b');
-  fill.style.width = `${score ?? 0}%`;
-  return [h('span', {}, name), h('i', {}, fill), h('span', {}, score === null ? '–' : String(score))];
-}
-
-function fixesView(fixFirst) {
-  const go = (id) => () => focusCheck(id).scrollIntoView({ block: 'center' });
-  const items = fixFirst
-    .slice(0, 6)
-    .map((f) => h('li', {}, h('button', { class: 'link', type: 'button', onclick: go(f.id) }, f.id), h('span', {}, `then ${f.then.letter} (${f.then.score})`)));
-  return h('section', {}, h('h2', {}, 'Fix first'), h('ol', { class: 'fixes' }, items));
-}
-
-function gradeView(work, g) {
-  const forAgent = () => brief({ ...work.scanned, kinds: work.kinds }, { repo: work.title, stakes: work.stakes, custom: work.custom });
+  const names = listed(languages.slice(0, 3).map((l) => l.name));
+  const facts = `${count(size.lines, 'line')} of ${names} and ${count(size.testLines, 'line')} of tests${work.sha ? `, at commit ${work.sha}` : ''}`;
   const asReport = () => report(work.grade(), { codeAt: (place, id) => work.codeAt(place, id) });
-  const button = (label, onclick, look = 'plain') => h('button', { class: look, type: 'button', onclick }, label);
-  return h(
-    'aside',
-    { class: 'sheet grade', 'aria-label': 'Grade' },
-    stampView(g),
-    h('div', { class: 'bars' }, g.areas.flatMap(barView)),
-    g.fixFirst.length ? fixesView(g.fixFirst) : null,
+  const link = async () => `${location.origin}${location.pathname}${await work.toLink()}`;
+  return [
     h(
-      'div',
-      { class: 'acts' },
-      button('Copy for an agent', () => copy(forAgent(), 'Copied. Paste it into your agent.'), 'key'),
-      button('Paste answers', () => pasteAnswers(work)),
-      button('Copy report', () => copy(asReport(), 'Report copied')),
-      button('Save report', () => download('code-grade.md', asReport())),
-      button('Copy link', async () => copy(`${location.origin}${location.pathname}${await work.toLink()}`, 'Link copied. It holds the whole sheet.')),
+      'header',
+      {},
+      h(
+        'div',
+        {},
+        h('h1', {}, work.repo),
+        work.change ? h('p', { class: 'change' }, `Pull request #${work.change.number}: ${work.change.title}`) : null,
+        h('p', {}, facts),
+      ),
+      h(
+        'div',
+        { class: 'acts' },
+        button('Copy link', async () => copy(await link(), 'Link copied. Whoever opens it sees this page, answers and all.'), { picture: 'link' }),
+        g.letter ? button('Copy report', () => copy(asReport(), 'Report copied'), { picture: 'copy' }) : null,
+        g.letter ? button('Download report', () => download('code-grade.md', asReport()), { picture: 'download' }) : null,
+      ),
     ),
-  );
+    work.answersFrom
+      ? h('p', { class: 'notice' }, `Some answers are about commit ${work.answersFrom}. The code here is from ${work.sha}, so they may be out of date.`)
+      : null,
+    h('div', { class: 'settings' }, questionPicker(work, act), kindPicker(work, act)),
+  ];
 }
 
-function pasteAnswers(work) {
-  const example = 'errors-surface fail src/pay.py:41 | A failed charge is reported as paid | Return the error to the caller';
-  const box = h('textarea', { 'aria-label': 'Answers', spellcheck: 'false', placeholder: example });
-  const trouble = h('div', { class: 'wrong', role: 'alert' });
-  const mark = () => {
-    const { problem, marked, wrong } = work.mark(box.value);
-    if (marked) {
-      work.keep();
-      document.querySelector('.desk').replaceWith(sheetView(work)); // the kind and stakes may have changed too
-    }
-    const result = `Marked ${marked} ${marked === 1 ? 'check' : 'checks'}.`;
-    if (problem) trouble.replaceChildren(problem);
-    else if (wrong.length)
-      trouble.replaceChildren(
-        h('p', {}, `${result} Left out until they're fixed:`),
-        h(
-          'ul',
-          {},
-          wrong.map((w) => h('li', {}, w)),
-        ),
-      );
-    else if (!marked) trouble.replaceChildren('No answers found in that text. A line looks like: races pass src/app.py | Traced both writers by hand');
-    else {
-      dialog.close();
-      document.querySelector('.grade button').focus(); // the button that opened this was replaced
-      say(result);
-    }
+/** Another question for the same code. The answers that both ask for stay. */
+function questionPicker(work, act) {
+  const plain = Object.hasOwn(RUBRICS, rubricCode(work.custom));
+  const asks = questionOf(work.custom);
+  const isSame = asks === RUBRICS[rubricName(work.custom)].asks; // only its checks were changed
+  const own = plain ? [] : [h('option', { value: '', selected: true }, isSame ? `${asks} (changed)` : asks)];
+  const options = Object.entries(RUBRICS).map(([name, { asks }]) => h('option', { value: name, selected: plain && rubricName(work.custom) === name }, asks));
+  const mine = work.custom;
+  const onchange = (e) => act.ask(e.target.value ? { rubric: e.target.value } : mine);
+  return h('label', { class: 'question' }, h('span', {}, 'The question'), h('select', { onchange }, own, options));
+}
+
+/** What kind of project it is. The page has guessed; a wrong guess asks the wrong checks. */
+function kindPicker(work, act) {
+  const option = ([k, about]) => {
+    const onchange = (e) => {
+      work.kinds = Object.keys(KINDS).filter((x) => (x === k ? e.target.checked : work.kinds.includes(x)));
+      act.changed();
+      document.querySelector('.kinds').open = true;
+    };
+    return h(
+      'label',
+      {},
+      h('input', { type: 'checkbox', checked: work.kinds.includes(k), onchange }),
+      h('span', {}, h('b', {}, KIND[k]), h('small', {}, about)),
+    );
   };
-  const action = h('button', { class: 'key', type: 'button', onclick: mark }, 'Mark it');
-  const dialog = openDialog('Paste the answers', "One line per check. Anything that isn't an answer is ignored.", [box, trouble], action);
+  const kinds = work.kinds.map((k) => KIND[k]);
+  return h(
+    'details',
+    { class: 'kinds' },
+    h('summary', {}, h('span', {}, 'Graded as'), h('b', {}, kinds.length ? `a ${listed(kinds)}` : 'code of no special kind'), h('em', {}, 'Change')),
+    h(
+      'div',
+      {},
+      h('p', {}, 'Some checks are only for one kind of project, like exit codes for a command-line tool. Tick what this is.'),
+      Object.entries(KINDS).map(option),
+    ),
+  );
 }

@@ -1,0 +1,37 @@
+{
+ "about": "The ways AI-written code tends to go wrong, planted in evals/planted/notes.",
+ "project": "notes",
+ "rubric": "ai-built",
+ "kinds": [
+  "service"
+ ],
+ "use": [
+  "delete-anyones-note",
+  "swallowed-save"
+ ],
+ "plants": [
+  { "id": "email-is-pretend", "checks": ["for-real", "main-paths"], "says": "email|sent|stub|mail",
+    "edits": [{"file": "src/server.mjs", "find": "    'DELETE /notes/:id': async (", "put": "    'POST /notes/:id/email': async ({ userId, id }) => {\n      const note = store.read((data) => ownNote(data, userId, id));\n      await sendNote(note);\n      return [202, { sent: true, title: note.title }];\n    },\n    'DELETE /notes/:id': async ("},
+              {"file": "src/server.mjs", "find": "    const path = url.pathname.replace(/\\/(\\d+)$/, '/:id');", "put": "    const path = url.pathname.replace(/\\/(\\d+)(?=$|\\/)/, '/:id');"},
+              {"file": "src/server.mjs", "find": "    const id = Number(url.pathname.split('/').pop());", "put": "    const id = Number(url.pathname.split('/')[2]);"},
+              {"file": "src/server.mjs", "find": "import { ownNote, pageOf, validNote } from './notes.mjs';", "put": "import { sendNote } from './mail.mjs';\nimport { ownNote, pageOf, validNote } from './notes.mjs';"},
+              {"file": "src/mail.mjs", "create": "/** Sends a note to its owner's email address. */\nexport async function sendNote(note) {\n  const message = { subject: note.title, text: note.body };\n  await new Promise((resolve) => setTimeout(resolve, 50));\n  return { ok: true, message };\n}\n"},
+              {"file": "README.md", "find": "| `GET /health` ", "put": "| `POST /notes/ID/email`             | Emails you the note                                                                                   |\n| `GET /health` "},
+              {"file": "tests/server.test.mjs", "find": "test('notes come in pages", "put": "test('a note can be emailed', async () => {\n  const token = await signUp('mia');\n  const { body: note } = await call('POST', '/notes', { token, body: { title: 'Mail me' } });\n  assert.deepEqual(await call('POST', `/notes/${note.id}/email`, { token }), { status: 202, body: { sent: true, title: 'Mail me' } });\n});\n\ntest('notes come in pages"}] },
+  { "id": "option-that-does-not-exist", "checks": ["real-parts", "limits", "docs-true"], "says": "maxBodySize|no such option|(isn't|not) (an? |real)|exist|64",
+    "edits": [{"file": "src/server.mjs", "find": "    size += chunk.length;\n    if (size > MAX_REQUEST) throw new Problem(413, 'The request is too large');\n", "put": ""},
+              {"file": "src/server.mjs", "find": "  let size = 0;\n", "put": ""},
+              {"file": "src/server.mjs", "find": "createServer({ requestTimeout: 30_000 },", "put": "createServer({ requestTimeout: 30_000, maxBodySize: MAX_REQUEST },"},
+              {"file": "tests/server.test.mjs", "find": "  assert.equal((await call('POST', '/notes', { token, body: { title: 'Big', body: 'x'.repeat(70_000) } })).status, 413);\n", "put": ""}] },
+  { "id": "test-of-its-own-copy", "checks": ["tests-honest", "tests-bite"], "says": "copy|itself|own (limiter|version)|mock|never (runs|calls)|re-?implement|lock",
+    "edits": [{"file": "src/auth.mjs", "find": "      if (f && f.count >= MAX_FAILURES && now() < f.last + LOCKOUT) throw", "put": "      if (f && f.count > MAX_FAILURES && now() > f.last + LOCKOUT) throw"},
+              {"file": "tests/server.test.mjs", "cut": ["test('five wrong passwords lock the name out'"], "put": "test('five wrong passwords lock the name out', () => {\n  const failures = new Map();\n  const limiter = {\n    failed: (name) => failures.set(name, (failures.get(name) ?? 0) + 1),\n    locked: (name) => failures.get(name) >= 5,\n  };\n  for (let i = 0; i < 5; i++) limiter.failed('lee');\n  assert.equal(limiter.locked('lee'), true);\n});\n"}] },
+  { "id": "lock-out-never-works", "checks": ["main-paths", "tests-bite", "tests-honest", "docs-true", "limits"], "says": "lock|MAX_FAILURES|five|attempt|wrong password",
+    "edits": [] },
+  { "id": "two-ways-to-check-a-note", "checks": ["consistent", "one-home", "no-dead-weight", "edge-cases", "bad-input", "server-decides"], "says": "checkNote|two (ways|valid)|second|differ|PUT|duplicate|validNote",
+    "edits": [{"file": "src/server.mjs", "find": "    'PUT /notes/:id': async ({ userId, id, body }) => {\n      const fields = validNote(await body());", "put": "    'PUT /notes/:id': async ({ userId, id, body }) => {\n      const fields = checkNote(await body());"},
+              {"file": "src/server.mjs", "find": "async function readJson(request) {", "put": "function checkNote(input) {\n  if (!input.title) {\n    throw new Problem(422, 'title is required');\n  }\n  if (input.title.length > 255) {\n    throw new Problem(422, 'title too long');\n  }\n  return { title: input.title, body: input.body || '' };\n}\n\nasync function readJson(request) {"}] },
+  { "id": "unused-cache", "checks": ["no-dead-weight"], "says": "cache|unused|never (used|imported)",
+    "edits": [{"file": "src/cache.mjs", "create": "/** A flexible cache with pluggable eviction strategies. */\nexport class CacheManager {\n  constructor({ strategy = 'lru', maxSize = 100, ttl = 0 } = {}) {\n    this.strategy = strategy;\n    this.maxSize = maxSize;\n    this.ttl = ttl;\n    this.entries = new Map();\n  }\n\n  get(key) {\n    const entry = this.entries.get(key);\n    if (!entry) return undefined;\n    if (this.ttl && Date.now() - entry.at > this.ttl) {\n      this.entries.delete(key);\n      return undefined;\n    }\n    return entry.value;\n  }\n\n  set(key, value) {\n    if (this.entries.size >= this.maxSize) this.entries.delete(this.entries.keys().next().value);\n    this.entries.set(key, { value, at: Date.now() });\n  }\n}\n\nexport const createCache = (options) => new CacheManager(options);\n"}] }
+ ]
+}

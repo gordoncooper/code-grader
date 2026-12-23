@@ -1,0 +1,101 @@
+// What the answers add up to: the halves of the grade, what to fix in which order, and what they say about other questions.
+import { button, copy, h, prose } from './dom.js';
+import { icon } from './icons.js';
+import { letterTile } from './scale.js';
+import { RUBRIC, count, nameOf } from './words.js';
+
+const { RUBRICS, WORDS, rubricName } = codeGrader;
+const FIRST = 6; // fixes shown before "Show all"
+
+/** The two halves of the grade, when the question has two. */
+export function partsView({ parts, letter }) {
+  if (parts.length < 2 || !letter) return null;
+  const part = (p) =>
+    h(
+      'li',
+      {},
+      letterTile(p.letter),
+      h('div', {}, h('b', {}, p.asks), h('span', {}, `${WORDS[p.letter]}. ${p.blocked ? 'A must-pass check failed' : `${p.score} out of 100`}`)),
+    );
+  return [h('ul', { class: 'halves' }, parts.map(part)), h('p', {}, "The grade is the lower of these two: being good at one doesn't make up for the other.")];
+}
+
+/** The problems found in a check, in one line. */
+export function gist(result) {
+  const [first, ...more] = result.problems;
+  return first ? [...prose(first.problem), more.length ? ` And ${more.length} more.` : ''] : [];
+}
+
+/** What to do, most useful first, with the grade there is after each. A line goes across wherever the letter changes. */
+export function fixesView(work, g, act) {
+  if (!g.letter || !g.fixFirst.length) return g.letter ? h('p', { class: 'all-good' }, 'Every check passed. There is nothing to fix.') : null;
+  const checks = new Map(work.checks.map((c) => [c.id, c]));
+  const results = new Map(g.results.map((r) => [r.id, r]));
+  let letter = g.letter;
+  const items = g.fixFirst.map(({ id, then }) => {
+    const climbs = then.letter !== letter;
+    letter = then.letter;
+    return h(
+      'li',
+      { class: climbs ? 'climbs' : '' },
+      h(
+        'div',
+        {},
+        button(nameOf(checks.get(id)), () => act.goTo(id), { look: 'link' }),
+        h('p', {}, ...gist(results.get(id))),
+      ),
+      h('span', { class: 'then', title: `By then the grade is ${then.letter}, ${then.score} out of 100` }, letterTile(then.letter), String(then.score)),
+    );
+  });
+  const list = h('ol', {}, items.slice(0, FIRST));
+  const rest = items.length - FIRST;
+  const more = button(`Show ${count(rest, 'more fix', 'more fixes')}`, () => (list.append(...items.slice(FIRST)), more.remove()));
+  return h(
+    'section',
+    { class: 'fix' },
+    h(
+      'header',
+      {},
+      h('div', {}, h('h2', {}, 'What to fix, in this order'), h('p', {}, 'On the right is the grade once that line and all above it are fixed.')),
+      button('Copy the list for your agent', () => copy(fixPrompt(work, g), 'Copied. Paste it into your agent.'), { picture: 'copy' }),
+    ),
+    list,
+    rest > 0 ? more : null,
+  );
+}
+
+/** The same list as an assignment for a coding agent. */
+function fixPrompt(work, g) {
+  const results = new Map(g.results.map((r) => [r.id, r]));
+  const problem = ({ where, problem, fix }) => `   - ${problem}${where.length ? ` (${where.join(', ')})` : ''}${fix ? `\n     Suggested: ${fix}` : ''}`;
+  const lines = g.fixFirst.map(({ id }, i) => [`${i + 1}. ${results.get(id).ask} (${id})`, ...results.get(id).problems.map(problem)].join('\n'));
+  return `A review of ${work.title} found these problems. Fix them in this order, one commit each. Check each one in the code first, and say so if it isn't a real problem. Run the tests after every fix.\n\n${lines.join('\n')}\n`;
+}
+
+/** The other questions, with what the answers so far already say about them. */
+export function othersView(work, act) {
+  const why = new Map((work.scanned.fits ?? []).map((f) => [f.rubric, f.why]));
+  const names = Object.keys(RUBRICS).filter((name) => name !== rubricName(work.custom) && name !== 'change');
+  const tiles = names.map((name) => {
+    const g = work.gradeWith(name);
+    const open = g.results.filter((r) => r.verdict === 'open').length;
+    const says = g.letter ? `${g.word}, ${g.score} out of 100` : `${count(open, 'answer')} to go`;
+    return h(
+      'li',
+      {},
+      h(
+        'button',
+        { type: 'button', onclick: () => act.ask({ rubric: name }) },
+        g.letter ? letterTile(g.letter) : h('span', { class: 'tile is-none' }, icon(RUBRIC[name].icon)),
+        h('span', {}, h('b', {}, g.asks), h('small', {}, says), why.has(name) ? h('small', { class: 'why' }, `Fits this project: ${why.get(name)}.`) : null),
+      ),
+    );
+  });
+  return h(
+    'section',
+    { class: 'others' },
+    h('h2', {}, 'Ask something else about this code'),
+    h('p', {}, 'Your answers count for every question that shares the check, so some already have a grade.'),
+    h('ul', {}, tiles),
+  );
+}

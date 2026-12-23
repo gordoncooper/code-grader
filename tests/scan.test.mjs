@@ -12,6 +12,8 @@ test('tests are weighed against the source', () => {
   assert.equal(fact({ 'src/app.py': lines(40), 'tests/test_app.py': lines(10) }, 'has-tests'), 'pass');
   const rust = project({ 'src/lib.rs': `fn a() {}\n#[cfg(test)]\nmod tests {\n${lines(5, (i) => `const A${i}: u8 = 1;`)}\n}\n` });
   assert.deepEqual([rust.size.lines, rust.size.testLines], [1, 8], 'tests inside a Rust source file count as tests');
+  const loose = project({ 'src/lib.rs': 'fn a() {\n}\n\n#[test]\nfn a_works() {\n    a();\n}\n\nfn b() {\n}\n' });
+  assert.deepEqual([loose.size.lines, loose.size.testLines], [4, 4], 'so do tests that stand on their own');
 });
 
 test('CI counts when tests run on every change, directly or through a script', () => {
@@ -32,6 +34,8 @@ test('CI counts when tests run on every change, directly or through a script', (
   assert.equal(fact(ci('x\n        push: true\n      - run: pytest', 'on: workflow_dispatch'), 'ci'), 'part', 'a push that is not a trigger');
   assert.equal(fact(ci('echo hi\n      - name: Set up pytest'), 'ci'), 'part', 'a name runs nothing');
   assert.equal(fact({ '.gitlab-ci.yml': 'test:\n  script: pytest\n' }, 'ci'), 'pass');
+  assert.equal(fact({ '.travis.yml': 'language: ruby\nrvm: 3.3\n' }, 'ci'), 'pass', 'Travis knows how Ruby is tested');
+  assert.equal(fact({ '.travis.yml': 'language: ruby\nscript: rubocop\n' }, 'ci'), 'part');
   assert.equal(fact({ ...ci('./scripts/check.sh'), 'scripts/check.sh': 'go test ./...\n' }, 'ci'), 'pass');
   assert.equal(fact({ ...ci('npm run all'), 'package.json': '{"scripts": {"all": "npm run unit", "unit": "vitest run"}}' }, 'ci'), 'pass');
 });
@@ -62,13 +66,30 @@ test('style, size, copies and license are settled from the files', () => {
   assert.deepEqual([units(1, 0, long(59)), units(1, 0, long(60))], ['pass', 'fail'], '60 lines, the def included, is the limit');
   assert.deepEqual([units(1, 0, branchy(15)), units(1, 0, branchy(16))], ['pass', 'fail'], '15 branches is the limit');
   assert.deepEqual([units(1, 39, long(80)), units(1, 19, long(80)), units(3, 17, long(80))], ['pass', 'part', 'fail'], 'by share: 3% and 10%');
-  const copied = (n) =>
-    fact(
-      { 'src/app.py': lines(200, (i) => `a${i} = ${i}`), 'src/b.py': `${lines(n, (i) => `a${i} = ${i}`)}\n${lines(200 - n, (i) => `b${i} = ${i}`)}` },
-      'one-home',
-    );
-  assert.deepEqual([copied(8), copied(10), copied(20), copied(24)], ['pass', 'part', 'part', 'fail'], 'by share: 4% and 10%');
+  const copied = (n) => {
+    const half = `${lines(n, (i) => `a${i} = ${i}`)}\n${lines(200 - n, (i) => `b${i} = ${i}`)}`;
+    return project({ 'src/app.py': lines(200, (i) => `a${i} = ${i}`), 'src/b.py': half }).facts['one-home']?.verdict;
+  };
+  assert.deepEqual([copied(8), copied(10), copied(20), copied(24)], [undefined, 'part', 'part', 'fail'], 'by share: 4% and 10%; below that a grader looks');
   assert.equal(fact({ LICENSE: 'MIT' }, 'license'), 'pass');
+});
+
+test('upkeep is read from the history, bots left out', () => {
+  const now = Date.parse('2026-12-01');
+  const facts = (...commits) => {
+    const list = commits.flatMap(([author, daysAgo, n = 1]) =>
+      Array.from({ length: n }, () => ({ author, date: new Date(now - daysAgo * 86_400_000).toISOString() })),
+    );
+    const { alive, shared } = scan([{ path: 'a.py', text: 'x = 1' }], { commits: list, now }).facts;
+    return [alive?.verdict, shared?.verdict];
+  };
+  assert.deepEqual(facts(['Ana', 10, 6], ['Bo', 20, 4]), ['pass', 'pass']);
+  assert.deepEqual(facts(['dependabot[bot]', 1, 50], ['Ana', 400, 9]), ['part', undefined], 'only a robot is still working on it');
+  assert.deepEqual(facts(['Ana', 800]), ['fail', undefined]);
+  assert.deepEqual(facts(['Ana', 5, 9], ['Bo', 5]), ['pass', 'part']);
+  assert.deepEqual(facts(['Ana', 5, 9], ['ana', 9]), ['pass', 'fail'], 'one person with two spellings');
+  assert.deepEqual(facts(), [undefined, undefined], 'no history, no verdict: a grader answers');
+  assert.equal(fact({ '.github/SECURITY.md': 'Write to us.' }, 'report-holes'), 'pass');
 });
 
 test('leads point at lines, and leave placeholders, comments and tests alone', () => {

@@ -1,4 +1,6 @@
 // Reading a project's files in the browser: from GitHub, or from a folder that never leaves the computer.
+import { ignoredBy } from './gitignore.js';
+
 const { isOwn, worthReading } = codeGrader;
 
 const MAX_FILES = 900;
@@ -11,10 +13,13 @@ const TEXTUAL =
 /** A problem the reader can do something about. */
 export class LoadProblem extends Error {}
 
-/** owner/repo, and a branch or commit when the address has one; null when it isn't a GitHub repo. */
+/** { name: owner/repo, ref, pull }, with a branch or a pull request when the address has one; null when it isn't a GitHub repo. */
 export function repoIn(text) {
-  const m = /^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:\/(?:tree|commit)\/([^?#]+?))?\/?(?:[?#].*)?$/.exec(text.trim());
-  return m && { name: m[1], ref: m[2] };
+  const m =
+    /^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:\/pull\/(\d+)(?:\/\w+)?|\/(?:tree|commit)\/([^?#]+?))?\/?(?:[?#].*)?$/.exec(
+      text.trim(),
+    );
+  return m && { name: m[1], pull: m[2], ref: m[3] };
 }
 
 async function request(url, signal) {
@@ -64,14 +69,25 @@ async function inParallel(items, signal, job) {
   }
 }
 
-export async function readGitHub({ name, ref }, signal, tell) {
+/** What a pull request changes: { sha, change: { title, files } }. */
+async function readPull(name, number, signal) {
+  const pull = await askGitHub(`${name}/pulls/${number}`, signal);
+  const files = await askGitHub(`${name}/pulls/${number}/files?per_page=100`, signal);
+  return { sha: pull.head.sha, change: { number, title: pull.title, files: files.map((f) => f.filename), more: pull.changed_files > files.length } };
+}
+
+export async function readGitHub({ name, ref, pull }, signal, tell) {
   tell('Asking GitHub for the file list…');
-  const commit = await askGitHub(`${name}/commits/${encodeURIComponent(ref || 'HEAD')}`, signal);
+  const { sha, change } = pull ? await readPull(name, pull, signal) : {};
+  const commits = await askGitHub(`${name}/commits?sha=${encodeURIComponent(sha ?? ref ?? 'HEAD')}&per_page=100`, signal);
+  if (!commits.length) throw new LoadProblem('That repo is still empty.');
+  const [commit] = commits;
   const { tree, truncated } = await askGitHub(`${name}/git/trees/${commit.commit.tree.sha}?recursive=1`, signal);
   const blobs = tree.filter((f) => f.type === 'blob' && f.mode !== '120000'); // links are left alone
   const depth = (f) => f.path.split('/').length;
   const readable = blobs.filter((f) => f.size <= MAX_BYTES && worthReading(f.path) && TEXTUAL.test(f.path));
-  const wanted = readable.sort((a, b) => depth(a) - depth(b)).slice(0, MAX_FILES);
+  const first = (f) => (change?.files.includes(f.path) ? 0 : depth(f)); // what changed, then what is near the top
+  const wanted = readable.sort((a, b) => first(a) - first(b)).slice(0, MAX_FILES);
   const files = new Map(blobs.map((f) => [f.path, null]));
   let done = 0;
   await inParallel(wanted, signal, async (f, stopped) => {
@@ -81,21 +97,31 @@ export async function readGitHub({ name, ref }, signal, tell) {
     if (!stopped.aborted) tell(`Read ${++done} of ${wanted.length} files…`);
   });
   signal.throwIfAborted();
+  const notes = [
+    (truncated || wanted.length < readable.length) && `This is a big repo: read ${wanted.length} files of ${blobs.length}.`,
+    change?.more && 'This is a big change: only its first 100 files count as changed here.',
+  ];
   return {
     files: [...files].map(([path, text]) => ({ path, text })),
     repo: name,
     sha: commit.sha.slice(0, 10),
-    note: truncated || wanted.length < readable.length ? `This is a big repo: read ${wanted.length} files of ${blobs.length}.` : '',
+    change,
+    commits: commits
+      .filter((c) => c.parents.length < 2)
+      .map((c) => ({ date: c.commit.author.date, author: c.author?.login ?? c.commit.author.name, message: c.commit.message })),
+    note: notes.filter(Boolean).join(' '),
   };
 }
 
 export async function readFolder(picked, signal, tell) {
   const root = picked[0].webkitRelativePath.split('/')[0];
+  const own = [...picked].map((f) => ({ f, path: f.webkitRelativePath.slice(root.length + 1) })).filter(({ path }) => isOwn(path));
+  const rules = own.filter(({ path }) => /(^|\/)\.gitignore$/.test(path)).map(async ({ f, path }) => ({ path, text: await f.text() }));
+  const ignored = ignoredBy(await Promise.all(rules));
   const files = [];
-  for (const f of picked) {
+  for (const { f, path } of own) {
     signal.throwIfAborted();
-    const path = f.webkitRelativePath.slice(root.length + 1);
-    if (!isOwn(path)) continue;
+    if (ignored(path)) continue;
     files.push({ path, text: f.size <= MAX_BYTES && worthReading(path) && TEXTUAL.test(path) ? await f.text() : null });
     if (files.length % 50 === 0) tell(`Read ${files.length} files…`);
   }

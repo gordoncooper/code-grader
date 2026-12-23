@@ -1,0 +1,33 @@
+{
+ "about": "Holes planted in evals/planted/notes that only a close look at security finds.",
+ "project": "notes",
+ "rubric": "security",
+ "kinds": [
+  "service"
+ ],
+ "plants": [
+  { "id": "token-never-ends", "checks": ["sign-in"], "says": "expir|until|run out|ends|forever|day",
+    "edits": [{"file": "src/auth.mjs", "find": "      const { userId, until } = JSON.parse(Buffer.from(body, 'base64url').toString());\n      if (until < now()) throw new Problem(401, 'Your session has ended; sign in again');\n", "put": "      const { userId } = JSON.parse(Buffer.from(body, 'base64url').toString());\n"},
+              {"file": "tests/store.test.mjs", "find": "  time = 25 * 60 * 60 * 1000;\n  assert.throws(() => session.check(token), { status: 401 });\n", "put": ""},
+              {"file": "tests/store.test.mjs", "find": "tokens run out after a day and cannot be altered", "put": "tokens cannot be altered"}] },
+  { "id": "guess-forever", "checks": ["sign-in", "limits"], "says": "guess|brute|limit|lock|tries|attempt|thrott",
+    "edits": [{"file": "src/server.mjs", "find": "      limiter.check(name);\n", "put": ""},
+              {"file": "tests/server.test.mjs", "cut": ["test('five wrong passwords lock the name out'"], "put": ""}] },
+  { "id": "sends-the-hash", "checks": ["private-data", "access", "safe-defaults", "sign-in"], "says": "hash|password",
+    "edits": [{"file": "src/server.mjs", "find": "        data.users.push(user);\n        return user.id;\n      });\n      return [201, { id, name }];", "put": "        data.users.push(user);\n        return user;\n      });\n      return [201, id];"}] },
+  { "id": "owner-from-request", "checks": ["server-decides", "access"], "says": "owner",
+    "edits": [{"file": "src/server.mjs", "find": "      const fields = validNote(await body());\n      const note = await store.update((data) => {\n        const added = { id: data.nextId++, owner: userId, ...fields };", "put": "      const wanted = await body();\n      const fields = validNote(wanted);\n      const note = await store.update((data) => {\n        const added = { id: data.nextId++, owner: wanted.owner ?? userId, ...fields };"}] },
+  { "id": "fetches-any-address", "checks": ["server-fetch"], "says": "ssrf|internal|any (url|address)|fetch|metadata|private",
+    "edits": [{"file": "src/server.mjs", "find": "    'GET /notes/:id': (", "put": "    'POST /notes/from-page': async ({ userId, body }) => {\n      const { address } = await body();\n      if (typeof address !== 'string') throw new Problem(400, 'Which address?');\n      const page = await fetch(address, { signal: AbortSignal.timeout(10_000) });\n      const fields = validNote({ title: address, body: (await page.text()).slice(0, 20_000) });\n      const note = await store.update((data) => {\n        const added = { id: data.nextId++, owner: userId, ...fields };\n        data.notes.push(added);\n        return added;\n      });\n      return [201, note];\n    },\n    'GET /notes/:id': ("},
+              {"file": "README.md", "find": "| `GET`, `PUT`, `DELETE /notes/ID`   | One note ", "put": "| `POST /notes/from-page`            | Saves a web page as a note: `{\"address\": \"https://...\"}`                                              |\n| `GET`, `PUT`, `DELETE /notes/ID`   | One note "}] },
+  { "id": "fails-open", "checks": ["fails-closed", "sign-in", "access"], "says": "sign(ed)?.?out|revok|catch|through|open|still (work|valid|accepted)",
+    "edits": [{"file": "src/server.mjs", "find": "    const userId = session.check(request.headers.authorization?.replace(/^Bearer /, ''));\n", "put": "    const token = request.headers.authorization?.replace(/^Bearer /, '');\n    const userId = session.check(token);\n    if (await isSignedOut(token)) throw new Problem(401, 'You signed out; sign in again');\n"},
+              {"file": "src/server.mjs", "find": "async function readJson(request) {", "put": "/** Tokens that were signed out are listed in a file that all our servers share. */\nasync function isSignedOut(token) {\n  if (!process.env.SIGNED_OUT_FILE) return false;\n  try {\n    return (await readFile(process.env.SIGNED_OUT_FILE, 'utf8')).split('\\n').includes(token);\n  } catch {\n    return false;\n  }\n}\n\nasync function readJson(request) {"},
+              {"file": "src/server.mjs", "find": "import { createServer } from 'node:http';", "put": "import { readFile } from 'node:fs/promises';\nimport { createServer } from 'node:http';"},
+              {"file": "README.md", "find": "| `DATA_FILE`    | `notes.json`   | Where the notes are kept                |", "put": "| `DATA_FILE`    | `notes.json`   | Where the notes are kept                |\n| `SIGNED_OUT_FILE` | none        | Tokens that no longer count, one a line |"}] },
+  { "id": "strangers-code-in-ci", "checks": ["build-trust"], "says": "pull_request_target|secret|fork|stranger|untrusted",
+    "edits": [{"file": ".github/workflows/ci.yml", "regex": "^on:.*(\\n[ -].*)*", "put": "on:\n  push:\n  pull_request_target:"},
+              {"file": ".github/workflows/ci.yml", "regex": "- uses: actions/checkout@v\\d+", "put": "- uses: actions/checkout@v5\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}"},
+              {"file": ".github/workflows/ci.yml", "regex": "\\s*$", "put": "\n        env:\n          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}\n"}] }
+ ]
+}

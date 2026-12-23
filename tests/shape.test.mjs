@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { scan } from '../src/scan.mjs';
+
+const project = (files, more) =>
+  scan(
+    Object.entries(files).map(([path, text]) => ({ path, text })),
+    more,
+  );
+/** Where the leads of one check point, as `path:line`, for those whose meaning fits. */
+const places = (files, check, means = /./, more = {}) =>
+  (project(files, more).leads[check]?.shown ?? []).filter((l) => means.test(l.means)).map((l) => l.where);
+
+test('files that import each other are found in each language that names files', () => {
+  const circle = /import each other/;
+  const found = (files) => places(files, 'boundaries', circle);
+  assert.deepEqual(
+    found({ 'src/a.ts': "import { b } from './b';\n", 'src/b.ts': "import { c } from './lib/c.js';\n", 'src/lib/c.ts': "import { a } from '../a';\n" }),
+    ['src/a.ts:1'],
+  );
+  assert.deepEqual(found({ 'src/a.ts': "import type { B } from './b';\n", 'src/b.ts': "import { a } from './a';\n" }), [], 'a type is gone when it runs');
+  assert.deepEqual(found({ 'a.js': "const b = require('./b');\n", 'b.js': "const a = require('./a');\n" }), ['a.js:1']);
+  assert.deepEqual(found({ 'app/__init__.py': '', 'app/a.py': 'from .b import f\n', 'app/b.py': 'import os\nfrom app.a import g\n' }), ['app/a.py:1']);
+  assert.deepEqual(
+    found({ 'app/__init__.py': '', 'app/a.py': 'from . import b\n', 'app/b.py': 'def f():\n    from . import a\n' }),
+    [],
+    'inside a function it is harmless',
+  );
+  assert.deepEqual(
+    found({ 'pkg/__init__.py': '', 'pkg/util.py': 'from types import Tracer\n', 'pkg/types.py': 'from .util import f\n' }),
+    [],
+    'types is Python’s own',
+  );
+  assert.deepEqual(found({ 'a.h': '#include "b.h"\n', 'a.c': '#include "a.h"\n', 'b.h': '#include "a.h"\n' }), ['a.h:1']);
+  assert.deepEqual(found({ 'lib/a.rb': "require_relative 'b'\n", 'lib/b.rb': "require_relative 'a'\n" }), ['lib/a.rb:1']);
+  const java = (pkg, uses) => `package com.shop.${pkg};\nimport com.shop.${uses}.Thing;\nclass X {}\n`;
+  assert.deepEqual(found({ 'src/main/java/com/shop/cart/A.java': java('cart', 'pay'), 'src/main/java/com/shop/pay/B.java': java('pay', 'cart') }), [
+    'src/main/java/com/shop/cart/A.java:2',
+  ]);
+});
+
+test('what nothing uses is found by its name, in any spelling', () => {
+  const long = (name) => `export function ${name}() {\n  return 1;\n}\n${'const x = 1;\n'.repeat(4)}`;
+  const unused = (files) => places(files, 'no-dead-weight', /names this file/);
+  assert.deepEqual(
+    unused({ 'src/index.ts': "import { priceOf } from './price-list';\n", 'src/price-list.ts': long('priceOf'), 'src/old_prices.ts': long('oldPrice') }),
+    ['src/old_prices.ts:1'],
+  );
+  const ruby = (name) => `class ${name}\n  def call\n    1\n  end\n  def undo\n  end\nend\n`;
+  assert.deepEqual(
+    unused({ 'app.rb': 'AccountService.new.call\n', 'lib/account_service.rb': ruby('AccountService') }),
+    [],
+    'AccountService lives in account_service',
+  );
+  assert.deepEqual(unused({ 'src/a.py': 'x = 1\n', 'src/once.py': `#!/usr/bin/env python3\n${'x = 1\n'.repeat(9)}` }), [], 'a script is run, not imported');
+
+  const nothing = (files) => places(files, 'no-dead-weight', /nothing calls/);
+  assert.deepEqual(nothing({ 'a.py': 'def _used():\n    pass\n\ndef _left():\n    pass\n\n_used()\n' }), ['a.py:4']);
+  assert.deepEqual(nothing({ 'a.go': 'package a\n\nfunc left() {\n}\n\nfunc Public() {\n}\n' }), ['a.go:3']);
+  assert.deepEqual(nothing({ 'A.java': 'class A {\n  private int left() {\n    return 1;\n  }\n\n  @Inject\n  private void told() {\n  }\n}\n' }), [
+    'A.java:2',
+  ]);
+  assert.deepEqual(nothing({ 'a.py': 'def _show_json():\n    pass\n\ngetattr(x, f"_show_{kind}")()\n' }), [], 'its name is put together');
+});
+
+test('files that no test names are pointed out, but only when there are tests', () => {
+  const code = (name) => `def ${name}_total(a):\n    return a\n\ndef ${name}_count(a):\n    return a\n${'x = 1\n'.repeat(40)}`;
+  const files = { 'shop/cart.py': code('cart'), 'shop/refunds.py': code('refund') };
+  assert.deepEqual(places({ ...files, 'tests/test_cart.py': 'from shop.cart import cart_total\n' }, 'tests-bite', /no test names/), ['shop/refunds.py:1']);
+  assert.deepEqual(places(files, 'tests-bite', /no test names/), []);
+});
+
+test('deep nesting is counted from indents, in any language', () => {
+  const nest = (words, body, indent = '  ') => words.map((w, i) => indent.repeat(i + 1) + w).join('\n') + `\n${indent.repeat(words.length + 1)}${body}\n`;
+  const deep = (path, text) => places({ [path]: text }, 'readable', /inside each other/);
+  assert.deepEqual(deep('a.py', `def f(a):\n${nest(['for x in a:', 'if x:', 'while x:', 'try:', 'if x > 1:'], 'x -= 1')}`), ['a.py:6']);
+  const closed = nest(['for {', 'if a {', 'for {', 'switch b {', 'if c {'], 'd()') + [5, 4, 3, 2, 1].map((n) => `${'  '.repeat(n)}}\n`).join('');
+  assert.deepEqual(deep('a.go', `func f() {\n${closed}}\n`), ['a.go:6']);
+  assert.deepEqual(
+    deep('a.js', 'function f() {\n  if (a) {\n    b();\n  } else if (c) {\n    d();\n  } else if (e) {\n    g();\n  }\n}\n'),
+    [],
+    'a chain is flat',
+  );
+});
+
+test('the same steps under other names are found', () => {
+  const save = (thing, table) =>
+    `export async function save${thing}(db, ${table}) {\n  const found = await db.find('${table}', ${table}.id);\n  if (!found) {\n    throw new Error('no ${thing}');\n  }\n  const next = { ...found, ...${table}, changed: Date.now() };\n  await db.write('${table}', next);\n  await db.log('${table}', next.id);\n  return next;\n}\n`;
+  const twice = (files) => places(files, 'one-home', /same steps/);
+  assert.deepEqual(twice({ 'src/users.ts': save('User', 'user'), 'src/orders.ts': save('Order', 'order') }), ['src/users.ts:1']);
+  assert.deepEqual(twice({ 'src/users.ts': save('User', 'user'), 'src/sum.ts': 'export function sum(a, b) {\n  return a + b;\n}\n' }), []);
+});
+
+test('history shows what changes together and what keeps being fixed', () => {
+  const body = (name) => `export function ${name}() {\n  return 1;\n}\n`;
+  const files = { 'src/mysql.ts': body('fromMysql'), 'src/postgres.ts': body('fromPostgres'), 'src/log.ts': body('note') };
+  const commit = (message, ...names) => ({ message, files: names, date: '2026-12-01T00:00:00Z', author: 'Ana' });
+  const commits = [
+    ...Array(6).fill(commit('Fix the date in queries', 'src/mysql.ts', 'src/postgres.ts')),
+    commit('Fix typo', 'src/log.ts'),
+    commit('Log more', 'src/log.ts'),
+  ];
+  assert.deepEqual(places(files, 'easy-to-change', /changes together/, { commits }), ['src/mysql.ts']);
+  assert.deepEqual(
+    Object.fromEntries(project(files, { commits }).read.map((f) => [f.path, f.fixes])),
+    { 'src/mysql.ts': 6, 'src/postgres.ts': 6, 'src/log.ts': 0 },
+    'a typo is not a bug',
+  );
+});
+
+test('documents that name what is not there, and settings that no document names', () => {
+  const base = {
+    'src/main.py': 'import os\nPORT = os.getenv("SHOP_PORT")\nKEY = os.environ["SHOP_KEY"]\nHOME = os.getenv("HOME")\n',
+    '.gitignore': 'out.json\n',
+  };
+  const docs = { 'README.md': 'See [the guide](docs/guide.md) and `src/gone.py`.\nSet `SHOP_PORT`.\nIt writes `src/out.json`.\nMade like `src/example.py`.\n' };
+  assert.deepEqual(places({ ...base, ...docs }, 'docs-true'), ['README.md:1']);
+  assert.deepEqual(places({ ...base, ...docs, 'docs/guide.md': 'x', 'src/gone.py': '' }, 'docs-true'), []);
+  assert.deepEqual(places({ ...base, ...docs }, 'settings'), ['src/main.py:3']);
+  const manifest = { 'package.json': '{"name": "shop", "bin": "cli.js", "scripts": {"build": "tsc"}}', 'cli.js': "const known = ['dryRun'];\n" };
+  const says = (line) => ({ ...manifest, 'README.md': `# Shop\n\n${line}\n` });
+  assert.deepEqual(places(says('Run `npm run deploy`.'), 'dev-setup'), ['README.md:3']);
+  assert.deepEqual(places(says('Run `npm run build`. There is no `npm run deploy`.'), 'dev-setup'), []);
+  assert.deepEqual(places(says('    shop pay --dry-run --force'), 'docs-true'), ['README.md:3']);
+  assert.deepEqual(places(says('    shop pay --dry-run'), 'docs-true'), []);
+  assert.deepEqual(places(says('    npm install shop --save'), 'docs-true'), [], "npm's own option");
+});
+
+test('a project shows which other questions fit it', () => {
+  const fits = (files, more) => project({ 'src/app.py': 'x = 1\n', ...files }, more).fits.map((f) => f.rubric);
+  const commits = (author, message = 'Work') => Array.from({ length: 10 }, () => ({ author, message, date: new Date().toISOString(), files: [] }));
+  assert.deepEqual(fits({}), []);
+  assert.deepEqual(fits({ 'ASSIGNMENT.md': 'Write a parser.' }), ['learning']);
+  assert.deepEqual(fits({ 'README.md': 'My solution to this coding challenge.' }), ['learning']);
+  assert.deepEqual(fits({}, { commits: commits('Ana', 'Add it\n\nCo-Authored-By: Claude <x@y.z>') }), ['ai-built', 'takeover']);
+  assert.deepEqual(fits({ 'requirements.txt': 'flask==3\n', Dockerfile: 'FROM python' }), ['launch', 'security']);
+  assert.deepEqual(fits({}, { branch: { name: 'dark-mode', base: 'main', ahead: 2 } }), ['change']);
+});
+
+test('a project made of examples is graded for what it is', () => {
+  const pet = (role) => `src/${role}/java/org/spring/samples/pets/Pet${role === 'test' ? 'Test' : ''}.java`;
+  const { size } = project({ [pet('main')]: 'class Pet {\n}\n', [pet('test')]: 'class PetTest {\n}\n' });
+  assert.deepEqual([size.files, size.lines, size.testLines], [1, 2, 2], 'samples is part of the package name');
+  assert.equal(project({ 'examples/a.py': 'x = 1\n' }).size.files, 1);
+  const bench = project({ 'src/benchmark.rs': 'fn a() {\n}\n', 'src/benchmark/run.rs': 'fn b() {\n}\n', 'benchmarks/big.rs': 'fn c() {\n}\n' });
+  assert.equal(bench.size.files, 2, 'a benchmarking tool has a benchmark folder in src');
+  const net = project({
+    'src/Shop/Cart.cs': 'class Cart {\n}\n',
+    'src/Shop.Tests/CartChecks.cs': 'class CartChecks {\n}\n',
+    'src/commonTest/kotlin/A.kt': 'class A {\n}\n',
+  });
+  assert.deepEqual([net.size.lines, net.size.testLines], [2, 4], 'Shop.Tests and commonTest hold tests');
+});

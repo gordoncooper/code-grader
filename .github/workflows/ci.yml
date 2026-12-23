@@ -5,16 +5,26 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency: # a newer push to a pull request replaces the older one's run
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
-    name: tests (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
+    name: tests (Node ${{ matrix.node }}, ${{ matrix.system }})
+    runs-on: ${{ matrix.system }}-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         node: [18, 22, 24]
+        system: [ubuntu]
+        include:
+          - { node: 22, system: windows }
+          - { node: 22, system: macos }
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # one test reads this branch's commit messages
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
@@ -22,6 +32,8 @@ jobs:
         with:
           python-version: '3.13'
       - run: npm test
+        env:
+          PULL_REQUEST: ${{ github.event.pull_request.title }} ${{ github.event.pull_request.body }}
 
   style:
     runs-on: ubuntu-latest
@@ -42,6 +54,7 @@ jobs:
       - run: npm install --no-save --no-package-lock playwright@1.63
       - run: npx playwright install --with-deps chromium
       - run: node --test tests/browser.mjs
+      - run: node tests/live.mjs # the same page, with the real GitHub
 
   own-grade:
     name: its own grade

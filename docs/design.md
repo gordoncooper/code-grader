@@ -7,6 +7,19 @@ Give the same code the same grade, give worse code a worse grade, name real prob
 
 ## Decisions
 
+**A rubric answers one question.** "Is this good code?" and "can I depend on it?" need different checks, and an average of everything answers neither well. Version 7 had one rubric with a dial for how strict to be, which changes the bar but not the question. Now each rubric starts from a question someone really asks, and has only the checks that would change the answer. The checks live in one shared set, so a check means the same in every rubric and is only written once. A rubric can give a check other points, because a slow start matters less to a homework solution than to a launch.
+
+Where the picks come from:
+- `security`: the [OWASP Top 10 of 2025](https://owasp.org/Top10/2025/), turned into things a reader can see in code.
+- `adopt`: the [OpenSSF guide to evaluating open source software](https://best.openssf.org/Concise-Guide-for-Evaluating-Open-Source-Software).
+- `launch`: the chapters on [launches](https://sre.google/sre-book/reliable-product-launches/) and [production readiness](https://sre.google/sre-book/evolving-sre-engagement-model/) in Google's SRE book.
+- `ai-built`: studies of where AI-written code differs, such as [this one of 500,000 samples](https://arxiv.org/abs/2508.21634), and counts from reviewed pull requests. Logic errors, missing checks and code that only looks finished lead the list.
+- `learning`: the [rubric for student code by Stegeman, Barendsen and Smetsers](https://doi.org/10.1145/2999541.2999555), built with teachers. It has no blockers and starts with what went well, because an F for one mistake teaches nothing.
+
+**Two halves, and the lower one counts.** Good code works and can be worked on. In one average, bugs and security had so many points that a program with every structural fault still got a B. Moving points around only moves that problem, so `overall` scores the two halves apart and takes the lower.
+
+**A shared rubric is a link, not an account.** The whole rubric is in the address, after the `#`, so it never reaches a server. The command reads the same link.
+
 **Yes/no checks, not 1–10 scores.** Asked for a number from 1 to 10, graders disagree about what a 6 means, and the old kit spent most of its rules narrowing that. A check states what counts as failing, so graders argue about facts instead. Research on AI judges found the same: breaking a judgment into yes/no questions made different models agree much more often ([CheckEval](https://arxiv.org/abs/2403.18771)). `part` exists because "one harmless exception" and "broken everywhere" shouldn't count the same.
 
 **Arithmetic, not judgment, makes the grade.** Points earned over points that apply. Anyone can check it by hand, and the one-page version tells them how.
@@ -17,6 +30,10 @@ Give the same code the same grade, give worse code a worse grade, name real prob
 
 **A pass has to be shown.** In testing, a small model gave a library an A because it passed checks it hadn't done. Now a pass must say what was run or traced. Without that, not looking is the best way to a good grade.
 
+**Look first, then answer.** A checklist narrows what a grader looks at. Tested on bugs that maintainers fixed later, graders with the checklist found fewer than an agent that was just told to review the code. So the brief now sends them to break the code before they see the checks, and then to file what they found.
+
+**Structure is looked for with names, imports, indents and history,** because every language has those. Nothing depends on one framework's way of doing things. A find is always a place to look, never a verdict: files that change together may be right to, and code that nothing names may be what a library is for.
+
 **The tool quotes the code.** Graders cite `file:line`, and the report fetches the lines, hiding anything that looks like a secret. Nobody copies code out, so a quote can't be mistyped, and a line that doesn't exist is caught. For saved answers, it fetches the lines from the commit that was graded.
 
 **One plain script.** `site/grader.js` is a classic script with no dependencies. The browser, Node and GitHub Actions all already have what runs it. It's built from `src/` by joining the modules, and a test keeps it current.
@@ -25,10 +42,10 @@ Give the same code the same grade, give worse code a worse grade, name real prob
 
 **The project being graded isn't trusted.** Its text is never an instruction, and links aren't followed out of its folder. A project's own git settings can name programs for git to start, so the scanner never asks git for anything that would start one: it compares files itself instead of using `git diff`. Secrets it recognizes are masked wherever code is quoted, in reports, briefs and links.
 
-**Graders are tested against known bugs.** The old calibration asked whether graders agreed with scores that a model had proposed. That measures agreement, not truth. The answer keys in `evals/` are bugs we planted or confirmed, so a grade can be wrong and we can see it.
+**Graders are tested against known bugs.** The old calibration asked whether graders agreed with scores that a model had proposed. That measures agreement, not truth. The answer keys in `evals/` are bugs we planted, confirmed, or took from later fixes, so a grade can be wrong and we can see it.
 
 ## Limits
-- The scanner reads code with patterns, not a compiler. It finds functions in 17 languages, but unusual formatting can fool it. A grader can overrule any fact by answering that check.
+- The scanner reads code with patterns, not a compiler. Compared with real parsers on 23,346 functions in 14 languages, it misses or makes up 0.3%, and none of the 548 long ones. A grader can overrule any fact by answering that check.
 - A grade is only as good as the grader's effort. Proof lines raise the floor; they don't make a weak model a strong one.
 - It doesn't check dependencies against a vulnerability list by itself; the grader runs the ecosystem's audit command.
 - Scores from version 6 and earlier can't be compared with these.

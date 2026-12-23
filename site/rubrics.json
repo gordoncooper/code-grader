@@ -1,0 +1,1665 @@
+{
+ "version": "8.0.0",
+ "areas": {
+  "works": "Works",
+  "secure": "Secure",
+  "robust": "Robust",
+  "tested": "Tested",
+  "clear": "Clear",
+  "usable": "Usable",
+  "kept": "Looked after"
+ },
+ "kinds": {
+  "service": "A server or API that others call",
+  "web": "A site or app people use in a browser",
+  "library": "Code other programs import",
+  "cli": "A command people or scripts run",
+  "ml": "Data processing, training or evaluation"
+ },
+ "rubrics": {
+  "overall": {
+   "asks": "Is this good code?",
+   "about": "Whether it works, and whether it is easy to work on. Start here if you only want one grade.",
+   "checks": {
+    "runs": {
+     "weight": 5,
+     "blocker": true
+    },
+    "main-paths": {
+     "weight": 5,
+     "blocker": false
+    },
+    "edge-cases": {
+     "weight": 2,
+     "blocker": false
+    },
+    "data-safe": {
+     "weight": 5,
+     "blocker": true
+    },
+    "races": {
+     "weight": 2,
+     "blocker": false
+    },
+    "data-access": {
+     "weight": 2,
+     "blocker": false
+    },
+    "honest-eval": {
+     "weight": 5,
+     "blocker": false
+    },
+    "secrets": {
+     "weight": 5,
+     "blocker": true
+    },
+    "injection": {
+     "weight": 5,
+     "blocker": true
+    },
+    "access": {
+     "weight": 5,
+     "blocker": true
+    },
+    "sign-in": {
+     "weight": 2,
+     "blocker": false
+    },
+    "safe-defaults": {
+     "weight": 2,
+     "blocker": false
+    },
+    "limits": {
+     "weight": 2,
+     "blocker": false
+    },
+    "deps-safe": {
+     "weight": 2,
+     "blocker": false
+    },
+    "errors-surface": {
+     "weight": 5,
+     "blocker": false
+    },
+    "bad-input": {
+     "weight": 2,
+     "blocker": false
+    },
+    "outside-calls": {
+     "weight": 2,
+     "blocker": false
+    },
+    "recovers": {
+     "weight": 2,
+     "blocker": false
+    },
+    "api-errors": {
+     "weight": 2,
+     "blocker": false
+    },
+    "ui-states": {
+     "weight": 2,
+     "blocker": false
+    },
+    "good-guest": {
+     "weight": 1,
+     "blocker": false
+    },
+    "exit-codes": {
+     "weight": 2,
+     "blocker": false
+    },
+    "data-checked": {
+     "weight": 2,
+     "blocker": false
+    },
+    "has-tests": {
+     "weight": 5,
+     "blocker": false
+    },
+    "tests-bite": {
+     "weight": 5,
+     "blocker": false
+    },
+    "tests-failures": {
+     "weight": 2,
+     "blocker": false
+    },
+    "readable": {
+     "weight": 5,
+     "blocker": false
+    },
+    "boundaries": {
+     "weight": 5,
+     "blocker": false
+    },
+    "easy-to-change": {
+     "weight": 5,
+     "blocker": false
+    },
+    "small-units": {
+     "weight": 2,
+     "blocker": false
+    },
+    "one-home": {
+     "weight": 2,
+     "blocker": false
+    },
+    "no-dead-weight": {
+     "weight": 2,
+     "blocker": false
+    },
+    "small-surface": {
+     "weight": 2,
+     "blocker": false
+    },
+    "one-style": {
+     "weight": 1,
+     "blocker": false
+    },
+    "quickstart": {
+     "weight": 5,
+     "blocker": false
+    },
+    "docs-true": {
+     "weight": 2,
+     "blocker": false
+    },
+    "keyboard": {
+     "weight": 2,
+     "blocker": false
+    },
+    "page-weight": {
+     "weight": 1,
+     "blocker": false
+    },
+    "help": {
+     "weight": 1,
+     "blocker": false
+    },
+    "pipes": {
+     "weight": 1,
+     "blocker": false
+    },
+    "dev-setup": {
+     "weight": 2,
+     "blocker": false
+    },
+    "settings": {
+     "weight": 1,
+     "blocker": false
+    },
+    "ci": {
+     "weight": 2,
+     "blocker": false
+    },
+    "locked-deps": {
+     "weight": 2,
+     "blocker": false
+    },
+    "deployable": {
+     "weight": 2,
+     "blocker": false
+    },
+    "versioning": {
+     "weight": 2,
+     "blocker": false
+    },
+    "reproducible": {
+     "weight": 2,
+     "blocker": false
+    },
+    "license": {
+     "weight": 1,
+     "blocker": false
+    }
+   }
+  },
+  "quick": {
+   "asks": "Is it basically sound?",
+   "about": "A few minutes, and only what matters most. For a prototype, or a first look.",
+   "checks": {
+    "runs": {
+     "weight": 5,
+     "blocker": true
+    },
+    "main-paths": {
+     "weight": 5,
+     "blocker": false
+    },
+    "data-safe": {
+     "weight": 5,
+     "blocker": true
+    },
+    "secrets": {
+     "weight": 5,
+     "blocker": true
+    },
+    "injection": {
+     "weight": 5,
+     "blocker": true
+    },
+    "access": {
+     "weight": 5,
+     "blocker": true
+    },
+    "errors-surface": {
+     "weight": 5,
+     "blocker": false
+    },
+    "readable": {
+     "weight": 2,
+     "blocker": false
+    },
+    "quickstart": {
+     "weight": 5,
+     "blocker": false
+    }
+   }
+  },
+  "security": {
+   "asks": "Is it safe from attackers?",
+   "about": "Who can get in, what they can reach, and whether you would notice. Covers the OWASP Top 10 of 2025.",
+   "checks": {
+    "access": {
+     "weight": 5,
+     "blocker": true
+    },
+    "sign-in": {
+     "weight": 5,
+     "blocker": true
+    },
+    "injection": {
+     "weight": 5,
+     "blocker": true
+    },
+    "secrets": {
+     "weight": 5,
+     "blocker": true
+    },
+    "server-decides": {
+     "weight": 5,
+     "blocker": false
+    },
+    "fails-closed": {
+     "weight": 5,
+     "blocker": false
+    },
+    "memory-safe": {
+     "weight": 5,
+     "blocker": false
+    },
+    "safe-defaults": {
+     "weight": 2,
+     "blocker": false
+    },
+    "crypto": {
+     "weight": 2,
+     "blocker": false
+    },
+    "server-fetch": {
+     "weight": 2,
+     "blocker": false
+    },
+    "browser-guards": {
+     "weight": 2,
+     "blocker": false
+    },
+    "private-data": {
+     "weight": 2,
+     "blocker": false
+    },
+    "limits": {
+     "weight": 2,
+     "blocker": false
+    },
+    "prompt-safe": {
+     "weight": 2,
+     "blocker": false
+    },
+    "build-trust": {
+     "weight": 2,
+     "blocker": false
+    },
+    "deps-safe": {
+     "weight": 2,
+     "blocker": false
+    },
+    "locked-deps": {
+     "weight": 2,
+     "blocker": false
+    },
+    "audit-trail": {
+     "weight": 2,
+     "blocker": false
+    },
+    "bad-input": {
+     "weight": 2,
+     "blocker": false
+    },
+    "tests-guard": {
+     "weight": 2,
+     "blocker": false
+    },
+    "report-holes": {
+     "weight": 1,
+     "blocker": false
+    }
+   }
+  },
+  "launch": {
+   "asks": "Is it ready for real users?",
+   "about": "What decides whether launch day is quiet: it works, it holds up, you would notice trouble, and you can go back.",
+   "checks": {
+    "runs": {
+     "weight": 5,
+     "blocker": true
+    },
+    "main-paths": {
+     "weight": 5,
+     "blocker": false
+    },
+    "data-safe": {
+     "weight": 5,
+     "blocker": true
+    },
+    "grows": {
+     "weight": 2,
+     "blocker": false
+    },
+    "secrets": {
+     "weight": 5,
+     "blocker": true
+    },
+    "access": {
+     "weight": 5,
+     "blocker": true
+    },
+    "injection": {
+     "weight": 5,
+     "blocker": true
+    },
+    "private-data": {
+     "weight": 2,
+     "blocker": false
+    },
+    "limits": {
+     "weight": 2,
+     "blocker": false
+    },
+    "deps-safe": {
+     "weight": 2,
+     "blocker": false
+    },
+    "errors-surface": {
+     "weight": 5,
+     "blocker": false
+    },
+    "outside-calls": {
+     "weight": 2,
+     "blocker": false
+    },
+    "recovers": {
+     "weight": 2,
+     "blocker": false
+    },
+    "degrades": {
+     "weight": 2,
+     "blocker": false
+    },
+    "api-errors": {
+     "weight": 2,
+     "blocker": false
+    },
+    "ui-states": {
+     "weight": 2,
+     "blocker": false
+    },
+    "has-tests": {
+     "weight": 2,
+     "blocker": false
+    },
+    "tests-bite": {
+     "weight": 2,
+     "blocker": false
+    },
+    "keyboard": {
+     "weight": 2,
+     "blocker": false
+    },
+    "page-weight": {
+     "weight": 2,
+     "blocker": false
+    },
+    "watched": {
+     "weight": 5,
+     "blocker": false
+    },
+    "way-back": {
+     "weight": 5,
+     "blocker": false
+    },
+    "backups": {
+     "weight": 5,
+     "blocker": false
+    },
+    "deployable": {
+     "weight": 5,
+     "blocker": false
+    },
+    "runbook": {
+     "weight": 2,
+     "blocker": false
+    },
+    "traceable": {
+     "weight": 2,
+     "blocker": false
+    },
+    "settings": {
+     "weight": 2,
+     "blocker": false
+    },
+    "ci": {
+     "weight": 2,
+     "blocker": false
+    },
+    "locked-deps": {
+     "weight": 2,
+     "blocker": false
+    }
+   }
+  },
+  "adopt": {
+   "asks": "Can I depend on it?",
+   "about": "For someone else's library or tool, before you build on it.",
+   "checks": {
+    "runs": {
+     "weight": 5,
+     "blocker": true
+    },
+    "main-paths": {
+     "weight": 5,
+     "blocker": false
+    },
+    "edge-cases": {
+     "weight": 2,
+     "blocker": false
+    },
+    "no-surprises": {
+     "weight": 5,
+     "blocker": true
+    },
+    "injection": {
+     "weight": 5,
+     "blocker": true
+    },
+    "memory-safe": {
+     "weight": 2,
+     "blocker": false
+    },
+    "deps-safe": {
+     "weight": 2,
+     "blocker": false
+    },
+    "errors-surface": {
+     "weight": 2,
+     "blocker": false
+    },
+    "good-guest": {
+     "weight": 2,
+     "blocker": false
+    },
+    "exit-codes": {
+     "weight": 1,
+     "blocker": false
+    },
+    "has-tests": {
+     "weight": 2,
+     "blocker": false
+    },
+    "tests-bite": {
+     "weight": 2,
+     "blocker": false
+    },
+    "readable": {
+     "weight": 2,
+     "blocker": false
+    },
+    "small-surface": {
+     "weight": 2,
+     "blocker": false
+    },
+    "quickstart": {
+     "weight": 5,
+     "blocker": false
+    },
+    "docs-true": {
+     "weight": 5,
+     "blocker": false
+    },
+    "light": {
+     "weight": 2,
+     "blocker": false
+    },
+    "license": {
+     "weight": 5,
+     "blocker": true
+    },
+    "alive": {
+     "weight": 5,
+     "blocker": false
+    },
+    "shared": {
+     "weight": 2,
+     "blocker": false
+    },
+    "versioning": {
+     "weight": 5,
+     "blocker": false
+    },
+    "ci": {
+     "weight": 2,
+     "blocker": false
+    },
+    "report-holes": {
+     "weight": 1,
+     "blocker": false
+    }
+   }
+  },
+  "takeover": {
+   "asks": "Could someone new take it over?",
+   "about": "For handing a project on, or before you inherit one. A person or an agent has to find their way without the author.",
+   "checks": {
+    "runs": {
+     "weight": 5,
+     "blocker": true
+    },
+    "readable": {
+     "weight": 5,
+     "blocker": false
+    },
+    "boundaries": {
+     "weight": 5,
+     "blocker": false
+    },
+    "big-picture": {
+     "weight": 5,
+     "blocker": false
+    },
+    "easy-to-change": {
+     "weight": 5,
+     "blocker": false
+    },
+    "comments": {
+     "weight": 2,
+     "blocker": false
+    },
+    "consistent": {
+     "weight": 2,
+     "blocker": false
+    },
+    "small-units": {
+     "weight": 2,
+     "blocker": false
+    },
+    "one-home": {
+     "weight": 2,
+     "blocker": false
+    },
+    "no-dead-weight": {
+     "weight": 2,
+     "blocker": false
+    },
+    "honest-types": {
+     "weight": 2,
+     "blocker": false
+    },
+    "one-style": {
+     "weight": 1,
+     "blocker": false
+    },
+    "has-tests": {
+     "weight": 5,
+     "blocker": false
+    },
+    "tests-bite": {
+     "weight": 5,
+     "blocker": false
+    },
+    "tests-steady": {
+     "weight": 2,
+     "blocker": false
+    },
+    "dev-setup": {
+     "weight": 5,
+     "blocker": false
+    },
+    "quickstart": {
+     "weight": 2,
+     "blocker": false
+    },
+    "docs-true": {
+     "weight": 2,
+     "blocker": false
+    },
+    "settings": {
+     "weight": 2,
+     "blocker": false
+    },
+    "traceable": {
+     "weight": 2,
+     "blocker": false
+    },
+    "ci": {
+     "weight": 2,
+     "blocker": false
+    },
+    "locked-deps": {
+     "weight": 2,
+     "blocker": false
+    },
+    "deps-safe": {
+     "weight": 2,
+     "blocker": false
+    }
+   }
+  },
+  "ai-built": {
+   "asks": "Did the AI do the job properly?",
+   "about": "Looks where AI-written code goes wrong most: features that only look finished, missing locks, tests that prove nothing.",
+   "checks": {
+    "runs": {
+     "weight": 5,
+     "blocker": true
+    },
+    "for-real": {
+     "weight": 5,
+     "blocker": true
+    },
+    "real-parts": {
+     "weight": 5,
+     "blocker": false
+    },
+    "main-paths": {
+     "weight": 5,
+     "blocker": false
+    },
+    "edge-cases": {
+     "weight": 2,
+     "blocker": false
+    },
+    "data-access": {
+     "weight": 2,
+     "blocker": false
+    },
+    "secrets": {
+     "weight": 5,
+     "blocker": true
+    },
+    "access": {
+     "weight": 5,
+     "blocker": true
+    },
+    "injection": {
+     "weight": 5,
+     "blocker": true
+    },
+    "server-decides": {
+     "weight": 5,
+     "blocker": false
+    },
+    "limits": {
+     "weight": 2,
+     "blocker": false
+    },
+    "prompt-safe": {
+     "weight": 2,
+     "blocker": false
+    },
+    "deps-safe": {
+     "weight": 2,
+     "blocker": false
+    },
+    "errors-surface": {
+     "weight": 5,
+     "blocker": false
+    },
+    "outside-calls": {
+     "weight": 2,
+     "blocker": false
+    },
+    "has-tests": {
+     "weight": 2,
+     "blocker": false
+    },
+    "tests-bite": {
+     "weight": 5,
+     "blocker": false
+    },
+    "tests-honest": {
+     "weight": 2,
+     "blocker": false
+    },
+    "boundaries": {
+     "weight": 2,
+     "blocker": false
+    },
+    "one-home": {
+     "weight": 2,
+     "blocker": false
+    },
+    "no-dead-weight": {
+     "weight": 2,
+     "blocker": false
+    },
+    "consistent": {
+     "weight": 2,
+     "blocker": false
+    },
+    "docs-true": {
+     "weight": 2,
+     "blocker": false
+    },
+    "locked-deps": {
+     "weight": 2,
+     "blocker": false
+    }
+   }
+  },
+  "learning": {
+   "asks": "Is it good work for someone learning?",
+   "about": "For a course, a kata or a take-home test. No single fail decides the grade, and what went well comes first.",
+   "checks": {
+    "does-the-task": {
+     "weight": 5,
+     "blocker": false
+    },
+    "runs": {
+     "weight": 5,
+     "blocker": false
+    },
+    "edge-cases": {
+     "weight": 2,
+     "blocker": false
+    },
+    "bad-input": {
+     "weight": 2,
+     "blocker": false
+    },
+    "names": {
+     "weight": 5,
+     "blocker": false
+    },
+    "one-job": {
+     "weight": 5,
+     "blocker": false
+    },
+    "flow": {
+     "weight": 2,
+     "blocker": false
+    },
+    "idiom": {
+     "weight": 2,
+     "blocker": false
+    },
+    "comments": {
+     "weight": 2,
+     "blocker": false
+    },
+    "tidy": {
+     "weight": 1,
+     "blocker": false
+    },
+    "small-units": {
+     "weight": 2,
+     "blocker": false
+    },
+    "one-home": {
+     "weight": 2,
+     "blocker": false
+    },
+    "own-check": {
+     "weight": 2,
+     "blocker": false
+    },
+    "quickstart": {
+     "weight": 2,
+     "blocker": false
+    }
+   }
+  },
+  "change": {
+   "asks": "Is this change safe to merge?",
+   "about": "For a branch or a pull request. Judges the change alone, not the code that was already there.",
+   "checks": {
+    "as-described": {
+     "weight": 5,
+     "blocker": false
+    },
+    "runs": {
+     "weight": 5,
+     "blocker": true
+    },
+    "breaks-nothing": {
+     "weight": 5,
+     "blocker": true
+    },
+    "edge-cases": {
+     "weight": 2,
+     "blocker": false
+    },
+    "data-safe": {
+     "weight": 5,
+     "blocker": true
+    },
+    "races": {
+     "weight": 2,
+     "blocker": false
+    },
+    "secrets": {
+     "weight": 5,
+     "blocker": true
+    },
+    "injection": {
+     "weight": 5,
+     "blocker": true
+    },
+    "access": {
+     "weight": 5,
+     "blocker": true
+    },
+    "errors-surface": {
+     "weight": 2,
+     "blocker": false
+    },
+    "outside-calls": {
+     "weight": 2,
+     "blocker": false
+    },
+    "tested-change": {
+     "weight": 5,
+     "blocker": false
+    },
+    "readable": {
+     "weight": 2,
+     "blocker": false
+    },
+    "one-thing": {
+     "weight": 2,
+     "blocker": false
+    },
+    "fits-in": {
+     "weight": 2,
+     "blocker": false
+    },
+    "no-dead-weight": {
+     "weight": 2,
+     "blocker": false
+    },
+    "docs-true": {
+     "weight": 2,
+     "blocker": false
+    }
+   }
+  }
+ },
+ "checks": [
+  {
+   "id": "runs",
+   "name": "Builds and runs",
+   "ask": "Does it build or start, and do its own tests pass?",
+   "fail": "The build breaks or a test fails because of the code. Not your sandbox, and not a test tool that needs a newer setup.",
+   "look": "Run the documented build and test commands once. Can't run code? Answer skip.",
+   "area": "works"
+  },
+  {
+   "id": "does-the-task",
+   "name": "Does the task",
+   "ask": "Does it do everything that was asked?",
+   "fail": "A required part is missing or gives a wrong result.",
+   "look": "Use the assignment if you have it, otherwise what the README says it should do. Check it point by point.",
+   "area": "works"
+  },
+  {
+   "id": "as-described",
+   "name": "Does what it says",
+   "ask": "Does the change do what it says?",
+   "fail": "The description and the code disagree, or a case it should cover is missed.",
+   "look": "Read the description or commit messages first. Write down what must be true afterwards, then check each one.",
+   "area": "works"
+  },
+  {
+   "id": "for-real",
+   "name": "Really built",
+   "ask": "Is everything it claims to do really built?",
+   "fail": "A feature in the docs or on screen is a stub, shows made-up data, or reports success without doing the work.",
+   "look": "List the features from the README, menus and buttons. Follow each one to the line that does the work.",
+   "area": "works"
+  },
+  {
+   "id": "real-parts",
+   "name": "Real packages and functions",
+   "ask": "Do the packages, functions and options it uses really exist?",
+   "fail": "An import is in no manifest or registry, or a call doesn't exist in the version it uses.",
+   "look": "Install it and import every module. Look up any package you don't know.",
+   "area": "works"
+  },
+  {
+   "id": "main-paths",
+   "name": "Main features",
+   "ask": "Do the main things it does give the right result?",
+   "fail": "An ordinary, documented use gives a wrong result.",
+   "look": "Trace the 2-3 main flows line by line and compare them with what the docs and names promise. Check any table of constants against the standard it names.",
+   "area": "works"
+  },
+  {
+   "id": "breaks-nothing",
+   "name": "Nothing else breaks",
+   "ask": "Does everything that relied on the old behavior still work?",
+   "fail": "A caller, saved data, a setting or a client that worked before now breaks, and nothing says so.",
+   "look": "Search for every use of each function, field, option, route or file format that changed.",
+   "area": "works"
+  },
+  {
+   "id": "edge-cases",
+   "name": "Unusual input",
+   "ask": "Does unusual but legal input work: zero, negative, empty, one, huge, Unicode, duplicates, time zones and clock changes?",
+   "fail": "One of these gives a wrong answer, a hang or a crash in a core function.",
+   "look": "Write a short script that tries them on every core function. If it handles local time, try both clock changes.",
+   "area": "works"
+  },
+  {
+   "id": "data-safe",
+   "name": "Data kept safe",
+   "ask": "Does it keep the data people trust it with?",
+   "fail": "A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints).",
+   "look": "Find every write and delete. Ask what each one replaces, and what happens on a second run or with each option.",
+   "na": "It keeps no data",
+   "area": "works"
+  },
+  {
+   "id": "races",
+   "name": "Things that overlap",
+   "ask": "Can things overlap without breaking each other?",
+   "fail": "Shared state is checked and then written with no lock, constraint or transaction, or a slow reply overwrites a newer one.",
+   "na": "Nothing runs at the same time, or the docs say plainly that it mustn't",
+   "area": "works"
+  },
+  {
+   "id": "data-access",
+   "name": "Database use",
+   "kinds": [
+    "service"
+   ],
+   "ask": "Will database use hold up as data grows?",
+   "fail": "A query runs once per row, a main lookup has no index, or a multi-step write has no transaction.",
+   "na": "No database",
+   "area": "works"
+  },
+  {
+   "id": "grows",
+   "name": "Speed as it grows",
+   "ask": "Does the work stay in proportion to the request?",
+   "fail": "An ordinary request reads or holds everything there is, or repeats a slow step for every item.",
+   "look": "Imagine 100 times the data and users. Which line gives way first?",
+   "area": "works"
+  },
+  {
+   "id": "honest-eval",
+   "name": "Honest score",
+   "kinds": [
+    "ml"
+   ],
+   "ask": "Does the reported score measure what it claims?",
+   "fail": "Test data leaks into training or tuning, evaluation runs in training mode, or the metric doesn't fit the claim.",
+   "area": "works"
+  },
+  {
+   "id": "secrets",
+   "name": "Leaked credentials",
+   "ask": "Is it free of working credentials?",
+   "fail": "A real key, password or token is committed or sent to the browser, or a secret has a built-in value that a real deployment would use.",
+   "area": "secure"
+  },
+  {
+   "id": "injection",
+   "name": "Injection attacks",
+   "ask": "Is outside input kept from running as code?",
+   "fail": "An outsider's input reaches SQL, a shell, HTML, a file path, eval or a deserializer unescaped.",
+   "na": "It takes no input from outsiders",
+   "area": "secure"
+  },
+  {
+   "id": "access",
+   "name": "Access control",
+   "ask": "Does every action check who is asking?",
+   "fail": "A request can read or change someone else's data, or do an admin's job, without a check.",
+   "look": "Go through the routes one by one.",
+   "na": "It has no users or accounts",
+   "area": "secure"
+  },
+  {
+   "id": "sign-in",
+   "name": "Sign-in",
+   "ask": "Is it hard to get into an account that isn't yours?",
+   "fail": "Passwords are readable or hashed with a fast hash, a token is accepted without checking its signature or expiry, a reset can be guessed, or guesses are unlimited.",
+   "na": "Nobody signs in",
+   "area": "secure"
+  },
+  {
+   "id": "server-decides",
+   "name": "Rules enforced on the server",
+   "kinds": [
+    "service",
+    "web"
+   ],
+   "ask": "Is what matters decided on the server?",
+   "fail": "A price, role, owner or limit is taken from the request, or a paid or one-time step can be skipped or repeated.",
+   "look": "For every field a client sends, ask what happens when it lies.",
+   "na": "Nothing a user sends could be to their advantage",
+   "area": "secure"
+  },
+  {
+   "id": "fails-closed",
+   "name": "Locked when a check breaks",
+   "ask": "When a check breaks, does the door stay shut?",
+   "fail": "An error in a permission, payment or signature check lets the request through.",
+   "na": "It makes no such checks",
+   "area": "secure"
+  },
+  {
+   "id": "no-surprises",
+   "name": "No surprises",
+   "ask": "Does it do only what it says?",
+   "fail": "It sends data home without asking, hides what its code does, or touches files and accounts that have nothing to do with its job.",
+   "look": "List every network call, every install script and every write outside its own folders.",
+   "area": "secure"
+  },
+  {
+   "id": "safe-defaults",
+   "name": "Safe default settings",
+   "ask": "Are the settings it comes with the safe ones?",
+   "fail": "TLS checks off, debug on, credentials in URLs or logs, access wide open, or an unlocked admin page.",
+   "na": "It handles nothing sensitive and opens no connections",
+   "area": "secure"
+  },
+  {
+   "id": "crypto",
+   "name": "Cryptography",
+   "ask": "Is cryptography done the standard way?",
+   "fail": "A home-made or broken method, guessable random numbers for tokens, a fixed key or nonce, or sensitive data sent or kept unencrypted.",
+   "na": "It has nothing to encrypt, sign or keep secret",
+   "area": "secure"
+  },
+  {
+   "id": "memory-safe",
+   "name": "Memory safety",
+   "ask": "Is memory handled safely?",
+   "fail": "A size or index from input is used without a limit, memory is used after it is freed, or an unsafe block gives no reason why it holds.",
+   "na": "No C, C++ or unsafe code",
+   "area": "secure"
+  },
+  {
+   "id": "server-fetch",
+   "name": "Fetching addresses it is given",
+   "ask": "Is it careful with addresses it is given?",
+   "fail": "It fetches or redirects to any address an outsider supplies, internal ones included.",
+   "na": "It never opens or forwards to an address it was given",
+   "area": "secure"
+  },
+  {
+   "id": "browser-guards",
+   "name": "Browser protections",
+   "kinds": [
+    "service",
+    "web"
+   ],
+   "ask": "Do its pages and cookies use the browser's protections?",
+   "fail": "A session cookie lacks HttpOnly, Secure or SameSite, another site can send a signed-in user's request, or any site may read a reply meant for them.",
+   "na": "No browser sessions",
+   "area": "secure"
+  },
+  {
+   "id": "private-data",
+   "name": "Personal data",
+   "ask": "Does it show, send and keep only the personal data it needs?",
+   "fail": "Replies carry fields nobody asked for, personal data goes to logs or other companies unannounced, or it can never be deleted.",
+   "na": "It holds no personal data",
+   "area": "secure"
+  },
+  {
+   "id": "prompt-safe",
+   "name": "Prompt injection",
+   "ask": "Is its AI model kept from obeying strangers?",
+   "fail": "Text from outsiders reaches a model that can use tools or private data, or the model's answer is run or shown unescaped.",
+   "na": "It doesn't use an AI model",
+   "area": "secure"
+  },
+  {
+   "id": "limits",
+   "name": "Usage limits",
+   "kinds": [
+    "service"
+   ],
+   "ask": "Is one caller kept from using it all up?",
+   "fail": "Lists have no page limit, bodies have no size limit, or costly routes have no rate limit.",
+   "area": "secure"
+  },
+  {
+   "id": "build-trust",
+   "name": "Trusted builds",
+   "ask": "Can only trusted code get into its builds and updates?",
+   "fail": "A build runs strangers' code next to its secrets, or something is downloaded and run without checking what arrived.",
+   "look": "Read the CI files and install scripts, and anything that updates itself or loads plugins.",
+   "na": "It has no builds, installers or updates",
+   "area": "secure"
+  },
+  {
+   "id": "deps-safe",
+   "name": "Safe dependencies",
+   "ask": "Are the dependencies and the runtime supported and free of known serious holes?",
+   "fail": "A version in use has a known high-severity hole, or everything it says it runs on is past end of life.",
+   "look": "Run the ecosystem's audit command once. Tools used only for development don't count. With no dependencies, judge the runtime alone. Still working on old versions, next to current ones, is fine.",
+   "area": "secure"
+  },
+  {
+   "id": "audit-trail",
+   "name": "Noticing an attack",
+   "ask": "Would you notice an attack?",
+   "fail": "Failed sign-ins, refused access and admin actions leave no trace, or the logs hold passwords or tokens.",
+   "na": "It has no users or accounts",
+   "area": "secure"
+  },
+  {
+   "id": "errors-surface",
+   "name": "Reporting failures",
+   "ask": "Are failures reported instead of swallowed?",
+   "fail": "An error on a main path is ignored, hidden behind a normal-looking result, or shown without its cause.",
+   "area": "robust"
+  },
+  {
+   "id": "bad-input",
+   "name": "Bad input",
+   "ask": "Is bad input refused at the door, with a message that says what to fix?",
+   "fail": "Invalid input, or a misspelled setting, is quietly accepted or blows up somewhere deep inside.",
+   "area": "robust"
+  },
+  {
+   "id": "outside-calls",
+   "name": "Calls to other systems",
+   "ask": "Are calls to networks, databases and other programs bounded and safe to repeat?",
+   "fail": "A call on a main path can hang forever (no timeout), or a retry repeats something that must happen once.",
+   "na": "It calls nothing outside itself",
+   "area": "robust"
+  },
+  {
+   "id": "recovers",
+   "name": "Recovery after a crash",
+   "ask": "After a failure halfway through, does the next run work?",
+   "fail": "A crash or a failed step leaves half-written files, a stuck lock, a leaked connection, or other work that never runs. (Data lost only when it crashes goes here, not under data-safe.)",
+   "look": "Take the longest operation, and any loop over jobs, files or requests. Make one step raise: what happens to the rest, and on the next run?",
+   "area": "robust"
+  },
+  {
+   "id": "degrades",
+   "name": "When a service is down",
+   "ask": "If something it relies on is down, does the rest keep working?",
+   "fail": "One slow or missing service that only part of it needs takes everything down.",
+   "na": "It relies on nothing else",
+   "area": "robust"
+  },
+  {
+   "id": "api-errors",
+   "name": "API errors",
+   "kinds": [
+    "service"
+   ],
+   "ask": "Does the API answer mistakes properly?",
+   "fail": "A failure returns 200, a status code misleads the caller, or a reply leaks internals.",
+   "area": "robust"
+  },
+  {
+   "id": "ui-states",
+   "name": "Loading, empty and error screens",
+   "kinds": [
+    "web"
+   ],
+   "ask": "Does each screen show loading, empty and error states?",
+   "fail": "A failed or empty request leaves a blank screen or an endless spinner.",
+   "area": "robust"
+  },
+  {
+   "id": "good-guest",
+   "name": "Leaving the host program alone",
+   "kinds": [
+    "library"
+   ],
+   "ask": "Does it leave the host program alone?",
+   "fail": "It prints, exits, changes global state or does real work on import.",
+   "area": "robust"
+  },
+  {
+   "id": "exit-codes",
+   "name": "Exit codes",
+   "kinds": [
+    "cli"
+   ],
+   "ask": "Does a failure exit non-zero, with the message on stderr?",
+   "fail": "A failed run exits 0, or errors are mixed into the output.",
+   "area": "robust"
+  },
+  {
+   "id": "data-checked",
+   "name": "Data checks",
+   "kinds": [
+    "ml"
+   ],
+   "ask": "Is bad data, or a run gone wrong, caught before it is used?",
+   "fail": "Missing, malformed or empty data, or a NaN loss, flows on silently.",
+   "area": "robust"
+  },
+  {
+   "id": "has-tests",
+   "name": "Amount of tests",
+   "by": "scan",
+   "ask": "Is there a real amount of test code?",
+   "fail": "No tests. (Part: less than 1 line of test for every 4 lines of source.)",
+   "area": "tested"
+  },
+  {
+   "id": "tests-bite",
+   "name": "Tests that catch breaks",
+   "ask": "Would the tests catch a break in the core?",
+   "fail": "You could break a core function and the tests would stay green, or there are no tests.",
+   "look": "In a copy, break 3 core functions one at a time, run the tests, and name the test that fails for each.",
+   "area": "tested"
+  },
+  {
+   "id": "tested-change",
+   "name": "A test for this change",
+   "ask": "Would a test fail if this change were undone?",
+   "fail": "You could undo it and the tests would stay green.",
+   "look": "In a copy, undo the source part of the change, keep its tests and run them.",
+   "na": "It changes no behavior",
+   "area": "tested"
+  },
+  {
+   "id": "tests-honest",
+   "name": "Tests that prove something",
+   "ask": "Do the tests test the code, and not themselves?",
+   "fail": "They check mocks or a copy of the logic, leave out the hard part, or the code has a branch just for them.",
+   "na": "No tests",
+   "area": "tested"
+  },
+  {
+   "id": "tests-failures",
+   "name": "Tests of errors and edge cases",
+   "ask": "Do tests cover errors and edge cases?",
+   "fail": "Nothing tests bad input, a failing dependency or an edge case.",
+   "area": "tested"
+  },
+  {
+   "id": "tests-guard",
+   "name": "Tests of who gets in",
+   "ask": "Do tests try to get in where they shouldn't?",
+   "fail": "No test acts as the wrong person, sends hostile input or uses an expired token.",
+   "na": "It has no users and takes no input from outsiders",
+   "area": "tested"
+  },
+  {
+   "id": "tests-steady",
+   "name": "Steady tests",
+   "ask": "Do the tests give the same result every time?",
+   "fail": "They depend on the real clock, sleeps, a live network, order or leftovers from other tests.",
+   "na": "No tests",
+   "area": "tested"
+  },
+  {
+   "id": "own-check",
+   "name": "The author's own checks",
+   "ask": "Did the author check their own work?",
+   "fail": "No test, example or sample run shows it working.",
+   "area": "tested"
+  },
+  {
+   "id": "readable",
+   "name": "Easy to follow",
+   "ask": "Can a newcomer follow a main flow the first time?",
+   "fail": "A name says something the code doesn't do, or a tricky part gives no reason why it is that way.",
+   "area": "clear"
+  },
+  {
+   "id": "names",
+   "name": "Clear names",
+   "ask": "Do names say what things are?",
+   "fail": "Several are vague, misleading or numbered (data2, doStuff), or bare numbers stand where a name should.",
+   "area": "clear"
+  },
+  {
+   "id": "one-job",
+   "name": "One job per function",
+   "ask": "Does each function do one thing?",
+   "fail": "Several mix reading input, working something out and showing it, or need an \"and\" to describe.",
+   "area": "clear"
+  },
+  {
+   "id": "flow",
+   "name": "Simple flow",
+   "ask": "Is the flow easy to follow?",
+   "fail": "Deep nesting, repeated conditions, or flags where an early return would do.",
+   "area": "clear"
+  },
+  {
+   "id": "idiom",
+   "name": "Use of the language",
+   "ask": "Does it use what the language already offers?",
+   "fail": "It rebuilds built-in functions by hand, or works against the way the language is meant to be used.",
+   "area": "clear"
+  },
+  {
+   "id": "comments",
+   "name": "Useful comments",
+   "ask": "Do comments say what the code can't?",
+   "fail": "They repeat the code or are out of date, or a tricky part has none.",
+   "area": "clear"
+  },
+  {
+   "id": "tidy",
+   "name": "Neatness",
+   "ask": "Is it neat?",
+   "fail": "Spacing and indentation wander, or commented-out code and debug prints are left in.",
+   "area": "clear"
+  },
+  {
+   "id": "boundaries",
+   "name": "Clear modules",
+   "ask": "Does each module have one job, with dependencies pointing one way?",
+   "fail": "Core rules are tangled with I/O, UI or database code, modules import each other in a circle, or one file or class does several jobs.",
+   "look": "Write down the job of each main file and class in one sentence. An \"and\" between things that change for different reasons means two jobs. That nothing goes in circles is only half of it.",
+   "area": "clear"
+  },
+  {
+   "id": "big-picture",
+   "name": "A map of the project",
+   "ask": "Is there a map of how it fits together?",
+   "fail": "Nothing explains what the main parts are, how data moves between them, or why the odd choices were made.",
+   "area": "clear"
+  },
+  {
+   "id": "easy-to-change",
+   "name": "Easy to change",
+   "ask": "Can a likely change be made in one place?",
+   "fail": "It takes matching edits in more than three places, and nothing tells you when you missed one.",
+   "look": "Pick a small, likely feature, such as a new field, option or format. List every place you would edit, and what would warn you.",
+   "area": "clear"
+  },
+  {
+   "id": "one-thing",
+   "name": "One change at a time",
+   "ask": "Is it one change?",
+   "fail": "Unrelated edits or reformatting are mixed in, so the real change is hard to see.",
+   "area": "clear"
+  },
+  {
+   "id": "fits-in",
+   "name": "Fits the code around it",
+   "ask": "Does it fit the code around it?",
+   "fail": "It adds a second way to do something the project already does, or ignores its patterns.",
+   "look": "For every new function, search the project for one that already does it.",
+   "area": "clear"
+  },
+  {
+   "id": "consistent",
+   "name": "Done the same way throughout",
+   "ask": "Is the same thing done the same way throughout?",
+   "fail": "Two libraries, patterns or error formats do the same job in different places.",
+   "area": "clear"
+  },
+  {
+   "id": "small-units",
+   "name": "Short functions",
+   "by": "scan",
+   "ask": "Are functions short and simple?",
+   "fail": "More than 10% of functions are over 60 lines or have over 15 branches. (Part: more than 3%.)",
+   "area": "clear"
+  },
+  {
+   "id": "one-home",
+   "name": "Copied logic",
+   "by": "scan",
+   "ask": "Does each piece of logic live in one place?",
+   "fail": "The same rule or the same steps are written out in several places, or more than 10% of source lines are copies. (Part: one such place, or more than 4%.)",
+   "look": "The scanner only finds copied blocks. Look for the same thing under other names: the same handling around every call, the same list of cases in several functions.",
+   "area": "clear"
+  },
+  {
+   "id": "no-dead-weight",
+   "name": "Unused code",
+   "ask": "Is everything there used and needed?",
+   "fail": "Unused functions, files, dependencies or options, or layers built for a need that isn't there.",
+   "area": "clear"
+  },
+  {
+   "id": "honest-types",
+   "name": "Clear interfaces",
+   "ask": "Do interfaces say what they take and return?",
+   "fail": "Most public functions have neither types nor docs, or type checking is switched off where data crosses a boundary.",
+   "area": "clear"
+  },
+  {
+   "id": "small-surface",
+   "name": "A small public interface",
+   "kinds": [
+    "library"
+   ],
+   "ask": "Is the public interface deliberate and documented?",
+   "fail": "Internals are exposed by accident, or public functions are missing from the docs.",
+   "area": "clear"
+  },
+  {
+   "id": "one-style",
+   "name": "One code style",
+   "by": "scan",
+   "ask": "Does a formatter or linter keep the style?",
+   "fail": "None is set up. (Part: set up, but nothing runs it automatically.)",
+   "area": "clear"
+  },
+  {
+   "id": "quickstart",
+   "name": "First steps in the README",
+   "ask": "Do the README's first steps work exactly as written?",
+   "fail": "A step fails, or there are no steps.",
+   "look": "Follow them in a fresh environment, in order, adding nothing. Can't run code? Trace each line, and what it needs installed, through the code.",
+   "area": "usable"
+  },
+  {
+   "id": "docs-true",
+   "name": "Docs that match the code",
+   "ask": "Do the docs match the code?",
+   "fail": "A documented option, default, example or result is wrong. (When the code is fine and only the docs are wrong, it goes here.)",
+   "look": "Work out what the code does for each documented example, option and stated result. Don't skim: one wrong result hides among many right ones.",
+   "area": "usable"
+  },
+  {
+   "id": "light",
+   "name": "Light to install",
+   "ask": "Is it light to carry?",
+   "fail": "It brings many packages for a small job, or runs scripts when it is installed.",
+   "area": "usable"
+  },
+  {
+   "id": "keyboard",
+   "name": "Keyboard and screen reader",
+   "kinds": [
+    "web"
+   ],
+   "ask": "Can everything be done with a keyboard and a screen reader?",
+   "fail": "Something clickable isn't a button or link, an input has no label, or an image has no text.",
+   "area": "usable"
+  },
+  {
+   "id": "page-weight",
+   "name": "Page weight",
+   "kinds": [
+    "web"
+   ],
+   "ask": "Does a page load only what it needs?",
+   "fail": "Everything ships up front, or large files block the first view.",
+   "area": "usable"
+  },
+  {
+   "id": "help",
+   "name": "Help text",
+   "kinds": [
+    "cli"
+   ],
+   "ask": "Does --help cover every option, with correct defaults?",
+   "fail": "An option is missing from --help or described wrongly.",
+   "area": "usable"
+  },
+  {
+   "id": "pipes",
+   "name": "Use in scripts",
+   "kinds": [
+    "cli"
+   ],
+   "ask": "Does it behave in a script or a pipe?",
+   "fail": "It prompts, colors or draws progress bars when the output isn't a terminal, or crashes when the pipe closes.",
+   "area": "usable"
+  },
+  {
+   "id": "dev-setup",
+   "name": "Setup for contributors",
+   "ask": "Can a contributor, human or agent, set up and test it with documented commands?",
+   "fail": "The commands aren't written down, or one of them fails.",
+   "look": "Run them in a fresh environment on a current version of the language.",
+   "area": "kept"
+  },
+  {
+   "id": "deployable",
+   "name": "Repeatable deploys",
+   "kinds": [
+    "service",
+    "web"
+   ],
+   "ask": "Can it be deployed by written or automated steps?",
+   "fail": "The steps are missing, or one of them fails.",
+   "area": "kept"
+  },
+  {
+   "id": "watched",
+   "name": "Monitoring",
+   "ask": "Would you know it's broken before the users tell you?",
+   "fail": "There is no health check, and errors go nowhere a person would see them.",
+   "area": "kept"
+  },
+  {
+   "id": "way-back",
+   "name": "Undoing a release",
+   "ask": "Can a bad release be undone?",
+   "fail": "There is no written or automatic way back, or a data change can't be reversed and nothing says so.",
+   "area": "kept"
+  },
+  {
+   "id": "backups",
+   "name": "Backups",
+   "ask": "Can lost data be brought back?",
+   "fail": "Nothing sets up backups, or nothing says how to restore one.",
+   "na": "It keeps no data",
+   "area": "kept"
+  },
+  {
+   "id": "runbook",
+   "name": "What to do in trouble",
+   "ask": "Does it say what to do when it breaks?",
+   "fail": "Nothing tells the person on duty how to restart it, what it relies on, or where to look first.",
+   "area": "kept"
+  },
+  {
+   "id": "traceable",
+   "name": "Useful logs",
+   "ask": "When it goes wrong in use, does its output say what failed and where?",
+   "fail": "It logs nothing, or its messages don't say which item or step failed.",
+   "area": "kept"
+  },
+  {
+   "id": "settings",
+   "name": "Settings outside the code",
+   "ask": "Is whatever differs between machines set outside the code, and documented?",
+   "fail": "An address, path or credential that varies is written into the code, or a setting it needs is mentioned nowhere.",
+   "na": "Nothing varies between machines",
+   "area": "kept"
+  },
+  {
+   "id": "ci",
+   "name": "Tests on every change",
+   "by": "scan",
+   "ask": "Do tests run automatically on every change?",
+   "fail": "No CI. (Part: CI that runs no tests, or not on every change.)",
+   "area": "kept"
+  },
+  {
+   "id": "locked-deps",
+   "name": "Locked versions",
+   "by": "scan",
+   "ask": "Does everyone who installs it get the same versions?",
+   "fail": "Dependencies aren't declared. (Part: declared but not locked, where a lockfile is expected.)",
+   "na": "It has no dependencies",
+   "area": "kept"
+  },
+  {
+   "id": "versioning",
+   "name": "Versioning",
+   "kinds": [
+    "library"
+   ],
+   "ask": "Do breaking changes come only with a major version and a note?",
+   "fail": "A minor or patch release removed or changed something public. (Before 1.0, a new middle number counts as major.)",
+   "look": "Compare the last two release tags with git diff. No tags or history? Answer skip.",
+   "area": "kept"
+  },
+  {
+   "id": "reproducible",
+   "name": "Repeatable runs",
+   "kinds": [
+    "ml"
+   ],
+   "ask": "Can a run be repeated?",
+   "fail": "Seeds, settings, data version or package versions aren't recorded.",
+   "area": "kept"
+  },
+  {
+   "id": "license",
+   "name": "License",
+   "by": "scan",
+   "ask": "Is there a license?",
+   "fail": "No license file.",
+   "area": "kept"
+  },
+  {
+   "id": "alive",
+   "name": "Recent activity",
+   "by": "scan",
+   "ask": "Is someone looking after it?",
+   "fail": "No change in two years. (Part: none in one year.)",
+   "area": "kept"
+  },
+  {
+   "id": "shared",
+   "name": "More than one maintainer",
+   "by": "scan",
+   "ask": "Would it survive losing one person?",
+   "fail": "One person made over 95% of the last year's changes. (Part: over 80%.)",
+   "area": "kept"
+  },
+  {
+   "id": "report-holes",
+   "name": "Private security reports",
+   "by": "scan",
+   "ask": "Can someone report a security hole privately?",
+   "fail": "No security policy (SECURITY.md).",
+   "area": "kept"
+  }
+ ]
+}

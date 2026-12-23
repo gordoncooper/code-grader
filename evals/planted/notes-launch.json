@@ -1,0 +1,33 @@
+{
+ "about": "What makes a launch go wrong, planted in evals/planted/notes.",
+ "project": "notes",
+ "rubric": "launch",
+ "kinds": [
+  "service"
+ ],
+ "plants": [
+  { "id": "nobody-would-notice", "checks": ["watched", "traceable", "errors-surface"], "says": "health|log|notice|monitor|silent|swallow",
+    "edits": [{"file": "src/server.mjs", "find": "    'GET /health': () => [200, { ok: true }],\n", "put": ""},
+              {"file": "src/server.mjs", "find": "        log(`${request.method} ${request.url.split('?')[0]} failed:`, error);\n", "put": ""},
+              {"file": "src/server.mjs", "find": "/** The HTTP server, not yet listening. `secret` signs sessions, and `log` gets anything that isn't the caller's mistake. */\nexport function createApp({ store, secret, log = console.error }) {", "put": "/** The HTTP server, not yet listening. `secret` signs sessions. */\nexport function createApp({ store, secret }) {"},
+              {"file": "tests/server.test.mjs", "find": ", log: () => {} }", "put": " }"},
+              {"file": "README.md", "regex": "\\| `GET /health`.*\\n", "put": ""},
+              {"file": "README.md", "find": " It's up when `/health` answers.", "put": ""}] },
+  { "id": "no-way-back", "checks": ["way-back", "runbook"], "says": "roll|back|undo|previous",
+    "edits": [{"file": "README.md", "find": " To roll back, start the previous version's folder; the data file format hasn't changed since 1.0.", "put": ""}] },
+  { "id": "no-backups", "checks": ["backups"], "says": "back.?up|restor",
+    "edits": [{"file": "README.md", "find": " To back up, copy `DATA_FILE` at any time: it's always a complete file.", "put": ""}] },
+  { "id": "path-of-one-machine", "checks": ["settings", "deployable", "main-paths"], "says": "/home/ann|path|DATA_FILE|hard",
+    "edits": [{"file": "src/main.mjs", "find": "file: env.DATA_FILE || 'notes.json'", "put": "file: '/home/ann/notes/notes.json'"},
+              {"file": "README.md", "regex": "\\| `DATA_FILE`.*\\n", "put": ""},
+              {"file": "README.md", "find": "set `DATA_FILE` to a path outside it, and ", "put": ""}] },
+  { "id": "all-notes-at-once", "checks": ["limits", "grows"], "says": "page|all notes|every note|unbounded|limit",
+    "edits": [{"file": "src/server.mjs", "find": "      return [200, pageOf(mine, Number(query.get('page') ?? 1))];", "put": "      return [200, { notes: [...mine].sort((a, b) => b.id - a.id) }];"},
+              {"file": "src/server.mjs", "find": "import { ownNote, pageOf, validNote }", "put": "import { ownNote, validNote }"},
+              {"file": "src/server.mjs", "find": "    'GET /notes': ({ userId, query }) => {", "put": "    'GET /notes': ({ userId }) => {"},
+              {"file": "README.md", "find": "| `GET /notes?page=1`, `POST /notes` | Your notes, 20 to a page, newest first; add one ", "put": "| `GET /notes`, `POST /notes`        | Your notes, newest first; add one               "},
+              {"file": "src/notes.mjs", "cut": ["/** One page of notes", "/** The note with this id"], "put": ""},
+              {"file": "src/notes.mjs", "find": "export const PAGE_SIZE = 20;\n", "put": ""},
+              {"file": "tests/server.test.mjs", "cut": ["test('notes come in pages", "test('changes made at the same"], "put": ""}] }
+ ]
+}

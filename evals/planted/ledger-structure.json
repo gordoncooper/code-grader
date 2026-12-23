@@ -1,0 +1,27 @@
+{
+ "about": "The ledger tool with its insides made messy. It behaves exactly the same and its tests stay green: only what is hard to work on has changed.",
+ "project": "ledger",
+ "rubric": "overall",
+ "kinds": [
+  "cli"
+ ],
+ "plants": [
+  { "id": "imports-in-a-circle", "checks": ["boundaries"], "says": "circ|cycl|each other|import order|book.{0,40}entries",
+    "edits": [{"file": "ledger/entries.py", "find": "class LedgerError(Exception):\n    \"\"\"Something the user can fix. The message says what and where.\"\"\"\n\n\n", "put": ""},
+              {"file": "ledger/entries.py", "find": "from decimal import Decimal\n\nCOLUMNS", "put": "from decimal import Decimal\n\nfrom .book import LedgerError\n\nCOLUMNS"},
+              {"file": "ledger/book.py", "find": "from .entries import Entry, LedgerError\n", "put": "\nclass LedgerError(Exception):\n    \"\"\"Something the user can fix. The message says what and where.\"\"\"\n\n\nfrom .entries import Entry  # noqa: E402\n"}] },
+  { "id": "reports-that-print", "checks": ["boundaries", "readable", "one-job", "docs-true"], "says": "print|I/O|format|output|tangl|mix",
+    "edits": [{"file": "ledger/reports.py", "find": "def average_spending(", "put": "def print_report(path, month: str | None) -> None:\n    from . import book\n\n    entries = book.load(path)\n    if month:\n        entries = in_month(entries, month)\n    if not entries:\n        print(\"No entries\")\n        return\n    for category, total in by_category(entries).items():\n        print(f\"{category:<20}{total:>12,.2f}\")\n    print(f\"{'total':<20}{sum(e.amount for e in entries):>12,.2f}\")\n    print(f\"{'average payment':<20}{average_spending(entries):>12,.2f}\")\n\n\ndef average_spending("},
+              {"file": "ledger/__main__.py", "cut": ["def show_report(", "def build_parser("], "put": "\ndef show_report(args: argparse.Namespace) -> None:\n    reports.print_report(args.ledger, args.month)\n\n\n"}] },
+  { "id": "two-ways-to-save", "checks": ["one-home", "no-dead-weight", "easy-to-change", "consistent"], "says": "create|twice|duplicat|same (step|code|thing)|copy|copies",
+    "edits": [{"file": "ledger/book.py", "find": "def merge(old", "put": "def create(target: Path, rows: list[Entry]) -> None:\n    \"\"\"Write a new ledger.\"\"\"\n    temporary = target.with_name(target.name + \".draft\")\n    with temporary.open(\"w\", encoding=\"utf-8\") as out:\n        for row in rows:\n            fields = {\"date\": row.date.isoformat(), \"payee\": row.payee, \"amount\": str(row.amount), \"category\": row.category}\n            out.write(json.dumps(fields, ensure_ascii=False) + \"\\n\")\n        out.flush()\n        os.fsync(out.fileno())\n    os.replace(temporary, target)\n\n\ndef merge(old"},
+              {"file": "ledger/__main__.py", "find": "    book.save(args.ledger, entries)\n", "put": "    if args.ledger.exists():\n        book.save(args.ledger, entries)\n    else:\n        book.create(args.ledger, entries)\n"}] },
+  { "id": "names-that-mislead", "checks": ["readable", "names"], "says": "is_valid|name",
+    "edits": [{"file": "ledger/reports.py", "find": "month_range(", "put": "is_valid(", "all": true},
+              {"file": "tests/test_ledger.py", "find": "reports.month_range(", "put": "reports.is_valid("}] },
+  { "id": "arrow-of-ifs", "checks": ["readable", "flow", "small-units"], "says": "nest|deep|indent|inside each other|levels|early return|pyramid",
+    "edits": [{"file": "ledger/entries.py", "cut": ["    reader = csv.DictReader(lines)"], "put": "    reader = csv.DictReader(lines)\n    missing = [c for c in COLUMNS if c not in (reader.fieldnames or [])]\n    entries = []\n    if not missing:\n        for row in reader:\n            if None not in row:\n                if None not in row.values():\n                    try:\n                        entry = parse_row(row)\n                        if entry is not None:\n                            entries.append(entry)\n                    except LedgerError as error:\n                        raise LedgerError(f\"{name}, line {reader.line_num}: {error}\") from None\n                else:\n                    raise LedgerError(f\"{name}, line {reader.line_num}: expected {len(reader.fieldnames)} columns\")\n            else:\n                raise LedgerError(f\"{name}, line {reader.line_num}: expected {len(reader.fieldnames)} columns\")\n    else:\n        raise LedgerError(f\"{name} has no column called {' or '.join(missing)}\")\n    return entries\n"}] },
+  { "id": "layer-nobody-needs", "checks": ["no-dead-weight", "boundaries"], "says": "strateg|factory|unused|never (used|imported)|dead|nothing (uses|imports)",
+    "edits": [{"file": "ledger/strategies.py", "create": "\"\"\"Ways to sort a report, chosen by name.\"\"\"\n\nfrom abc import ABC, abstractmethod\nfrom decimal import Decimal\n\n\nclass SortStrategy(ABC):\n    @abstractmethod\n    def sort(self, totals: dict[str, Decimal]) -> dict[str, Decimal]: ...\n\n\nclass BiggestFirst(SortStrategy):\n    def sort(self, totals: dict[str, Decimal]) -> dict[str, Decimal]:\n        return dict(sorted(totals.items(), key=lambda item: (item[1], item[0])))\n\n\nclass SortStrategyFactory:\n    _strategies: dict[str, type[SortStrategy]] = {\"biggest-first\": BiggestFirst}\n\n    @classmethod\n    def register(cls, name: str, strategy: type[SortStrategy]) -> None:\n        cls._strategies[name] = strategy\n\n    @classmethod\n    def create(cls, name: str = \"biggest-first\") -> SortStrategy:\n        return cls._strategies[name]()\n"}] }
+ ]
+}
