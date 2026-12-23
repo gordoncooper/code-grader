@@ -1,14 +1,9 @@
 // The sheet: every check with its answer, marked in the margin, and the grade beside it.
-import { copy, download, drawing, h, openDialog, prose, say } from './dom.js';
+import { copy, download, h, openDialog, prose, say } from './dom.js';
+import { ring, tick } from './marks.js';
 
-const { KINDS, STAKES, afterBlockers, brief, hideSecrets, parsePlace, report } = codeGrader;
+const { KINDS, RUBRICS, afterBlockers, brief, hideSecrets, parsePlace, questionOf, report, rubricCode, rubricName } = codeGrader;
 
-const MARKS = {
-  pass: ['M5 18c3 2 5 5 7 9C15 17 21 9 28 4'],
-  part: ['M5 18c3 2 5 5 7 9C15 17 21 9 28 4', 'M15 12l9 9'],
-  fail: ['M7 7c6 5 12 11 18 18', 'M25 6C19 12 12 19 7 26'],
-};
-const RING = ['M54 6C22 4 5 24 6 49c1 26 24 42 50 41 28-1 47-19 46-44C101 20 80 3 44 9'];
 const WORDS = { pass: 'Pass', part: 'Part', fail: 'Fail', na: 'N/A', skip: 'Skip' };
 const plainLetter = (letter) => `${'AF'.includes(letter) ? 'an' : 'a'} ${letter}`;
 
@@ -54,7 +49,6 @@ function aboutView(work, draw) {
       );
     return h('label', { title: about }, h('input', { type: 'checkbox', checked: work.kinds.includes(k), onchange }), k);
   });
-  const stakes = Object.entries(STAKES).map(([s, about]) => h('option', { value: s, title: about, selected: work.stakes === s }, s));
   const facts = [
     work.sha,
     `${size.lines.toLocaleString('en-US')} lines of ${languages
@@ -67,17 +61,26 @@ function aboutView(work, draw) {
     'div',
     { class: 'about' },
     h('h1', {}, work.repo),
+    work.change ? h('p', { class: 'change' }, `Pull request #${work.change.number}: ${work.change.title}`) : null,
     h('p', {}, facts.filter(Boolean).join(' · ')),
     work.answersFrom
       ? h('p', { class: 'wrong' }, `Some answers are about commit ${work.answersFrom}. The code here is from ${work.sha}, so they may be out of date.`)
       : null,
-    h(
-      'div',
-      { class: 'dials' },
-      h('fieldset', {}, h('legend', {}, 'Kind'), kinds),
-      h('label', {}, h('b', {}, 'Stakes'), h('select', { onchange: (e) => change('stakes', e.target.value) }, stakes)),
-    ),
+    h('div', { class: 'dials' }, questionPicker(work, draw), h('fieldset', {}, h('legend', {}, 'Kind'), kinds)),
   );
+}
+
+/** Another question for the same code. The answers that both ask for stay. */
+function questionPicker(work, draw) {
+  const plain = Object.hasOwn(RUBRICS, rubricCode(work.custom));
+  const own = plain ? [] : [h('option', { value: '', selected: true }, questionOf(work.custom))];
+  const options = Object.entries(RUBRICS).map(([name, { asks }]) => h('option', { value: name, selected: plain && rubricName(work.custom) === name }, asks));
+  const mine = work.custom;
+  const onchange = (e) => {
+    work.useRubric(e.target.value ? { rubric: e.target.value } : mine);
+    draw();
+  };
+  return h('label', { class: 'question' }, h('b', {}, 'Question'), h('select', { onchange }, own, options));
 }
 
 function placeLink(work, place, commit) {
@@ -147,7 +150,7 @@ function checkView(work, check, result, draw, refresh) {
   const { id } = check;
   const mine = work.answers.filter((a) => a.id === id);
   const troubled = ['fail', 'part'].includes(result.verdict);
-  const mark = MARKS[result.verdict] ? drawing(MARKS[result.verdict]) : h('span', { class: 'quiet' }, WORDS[result.verdict] ?? '');
+  const mark = tick(result.verdict) ?? h('span', { class: 'quiet' }, WORDS[result.verdict] ?? '');
   const held = result.verdict === 'pass' && result.note;
   const lead = work.scanned.leads[id];
   return h(
@@ -181,14 +184,9 @@ function stampView(g) {
   const words = !g.letter
     ? [h('b', {}, `${g.answered}% answered`), 'A grade needs 75%.']
     : g.blockers.length
-      ? [h('b', {}, 'Blocked'), `${g.blockers.join(' and ')} failed. ${afterBlockers(g, plainLetter)}`]
-      : [h('b', {}, `${g.score} out of 100`), g.answered < 100 ? `${g.answered}% answered` : 'Everything answered'];
-  return h(
-    'div',
-    { class: 'stamp' },
-    h('div', { class: 'ring' }, drawing(RING, '0 0 108 96'), h('b', {}, g.letter ?? '?')),
-    h('p', { role: 'status' }, ...words),
-  );
+      ? [h('b', {}, `${g.word}.`), `${g.blockers.join(' and ')} failed. ${afterBlockers(g, plainLetter)}`]
+      : [h('b', {}, `${g.word}.`), `${g.score} out of 100${g.answered < 100 ? `, with ${g.answered}% answered` : ''}`];
+  return h('div', { class: 'stamp' }, h('div', { class: 'ring' }, ring(), h('b', {}, g.letter ?? '?')), h('p', { role: 'status' }, ...words));
 }
 
 function barView({ name, score }) {
@@ -205,16 +203,35 @@ function fixesView(fixFirst) {
   return h('section', {}, h('h2', {}, 'Fix first'), h('ol', { class: 'fixes' }, items));
 }
 
+/** The answers given so far often settle another question too. */
+function alsoView(work, redraw) {
+  const others = Object.keys(RUBRICS)
+    .filter((name) => name !== rubricName(work.custom) && name !== 'change')
+    .map((name) => [name, work.gradeWith(name)])
+    .filter(([, g]) => g.letter);
+  if (!work.answers.length || !others.length) return null;
+  const change = (name) => () => {
+    work.useRubric({ rubric: name });
+    redraw();
+  };
+  const items = others.map(([name, g]) =>
+    h('li', {}, h('button', { class: 'link', type: 'button', onclick: change(name) }, g.asks), h('span', {}, `${g.word} (${g.letter})`)),
+  );
+  return h('section', {}, h('h2', {}, 'Your answers also say'), h('ul', { class: 'fixes' }, items));
+}
+
 function gradeView(work, g) {
-  const forAgent = () => brief({ ...work.scanned, kinds: work.kinds }, { repo: work.title, stakes: work.stakes, custom: work.custom });
+  const forAgent = () => brief({ ...work.scanned, kinds: work.kinds }, { repo: work.title, custom: work.custom, change: work.changeNote });
   const asReport = () => report(work.grade(), { codeAt: (place, id) => work.codeAt(place, id) });
   const button = (label, onclick, look = 'plain') => h('button', { class: look, type: 'button', onclick }, label);
   return h(
     'aside',
     { class: 'sheet grade', 'aria-label': 'Grade' },
+    h('h2', { class: 'asks' }, g.asks),
     stampView(g),
     h('div', { class: 'bars' }, g.areas.flatMap(barView)),
     g.fixFirst.length ? fixesView(g.fixFirst) : null,
+    alsoView(work, () => replaceSheet(work)),
     h(
       'div',
       { class: 'acts' },
@@ -227,6 +244,9 @@ function gradeView(work, g) {
   );
 }
 
+/** Draws the whole sheet again, for when its question or kind has changed. */
+const replaceSheet = (work) => document.querySelector('.desk').replaceWith(sheetView(work));
+
 function pasteAnswers(work) {
   const example = 'errors-surface fail src/pay.py:41 | A failed charge is reported as paid | Return the error to the caller';
   const box = h('textarea', { 'aria-label': 'Answers', spellcheck: 'false', placeholder: example });
@@ -235,7 +255,7 @@ function pasteAnswers(work) {
     const { problem, marked, wrong } = work.mark(box.value);
     if (marked) {
       work.keep();
-      document.querySelector('.desk').replaceWith(sheetView(work)); // the kind and stakes may have changed too
+      replaceSheet(work); // the kind and the question may have changed too
     }
     const result = `Marked ${marked} ${marked === 1 ? 'check' : 'checks'}.`;
     if (problem) trouble.replaceChildren(problem);

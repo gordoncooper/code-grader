@@ -111,35 +111,102 @@ main {
   border-radius: 4px;
 }
 
-/* First view */
+/* First view: a multiple-choice question, and the paper your code will sit */
+.front {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 28px 40px;
+  align-items: start;
+}
 .start {
-  padding: 48px 40px 40px calc(var(--gutter) + 24px);
+  padding: 36px 36px 28px calc(var(--gutter) + 24px);
   background-image: linear-gradient(var(--margin), var(--margin));
   background-size: 2px 100%;
   background-position: var(--gutter) 0;
   background-repeat: no-repeat;
 }
-.start h1 {
-  font: 700 clamp(2rem, 5vw, 3.25rem)/1.1 var(--serif);
+.choices {
+  border: 0;
+  min-width: 0;
+}
+.choices legend {
+  padding: 0;
+  margin-bottom: 16px;
+}
+.choices h1 {
+  font: 700 clamp(1.75rem, 4vw, 2.375rem)/1.12 var(--serif);
   letter-spacing: -0.01em;
-  max-width: 24ch;
+  max-width: 20ch;
   text-wrap: balance;
 }
-.start .lead {
-  margin-top: 16px;
-  max-width: 58ch;
+.choices label {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  min-height: 44px;
+  margin-left: -10px;
+  border-radius: 6px;
+  font: 1.125rem/1.3 var(--serif);
+  cursor: pointer;
+}
+.choices input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.choices label:hover {
+  background: var(--well);
+}
+.choices label:has(:focus-visible) {
+  outline: 3px solid var(--key);
+  outline-offset: -2px;
+}
+.choices label:has(:checked) {
+  font-weight: 700;
+}
+.choices em {
+  margin-left: 10px;
+  color: var(--mark);
+  font:
+    600 0.8125rem system-ui,
+    sans-serif;
+}
+.letter {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 38px;
   color: var(--faint);
-  font-size: 1.0625rem;
+}
+.letter svg {
+  position: absolute;
+  inset: 0;
+  color: var(--mark);
+  stroke-dasharray: 330;
+  stroke-dashoffset: 330;
+}
+.letter path {
+  stroke-width: 6;
+}
+.choices :checked + .letter {
+  color: var(--mark);
+}
+.choices :checked + .letter svg {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.35s ease-out;
 }
 .ask {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 32px;
-  max-width: 640px;
+  margin-top: 24px;
 }
 .ask input {
-  flex: 1 1 260px;
+  flex: 1 1 240px;
   min-width: 0;
   padding: 12px 14px;
   background: var(--paper);
@@ -149,6 +216,50 @@ main {
 .or {
   margin-top: 12px;
   color: var(--faint);
+}
+
+.exam {
+  position: relative;
+  margin-top: 14px;
+  padding: 26px 26px 22px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  transform: rotate(0.9deg);
+}
+.exam::before,
+.exam::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+}
+.exam::before {
+  transform: rotate(-1.8deg) translate(-3px, 4px);
+}
+.exam::after {
+  transform: rotate(1.3deg) translate(4px, 7px);
+}
+.exam h2 {
+  font: 700 1.375rem/1.2 var(--serif);
+}
+.exam p {
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: 0.9375rem;
+}
+.exam ol {
+  margin: 16px 0;
+  padding: 14px 0 14px 24px;
+  border: solid var(--rule);
+  border-width: 1px 0;
+  display: grid;
+  gap: 7px;
+  font: 1rem/1.35 var(--serif);
+}
+.exam li::marker {
+  color: var(--mark);
 }
 .progress {
   margin-top: 16px;
@@ -166,10 +277,8 @@ main {
   font-weight: 400;
 }
 .agent {
-  margin-top: 24px;
-  padding-top: 24px;
-  border-top: 1px solid var(--rule);
-  max-width: 760px;
+  grid-column: 1 / -1;
+  padding: 24px 28px 28px;
 }
 .agent h2 {
   font: 700 1.25rem var(--serif);
@@ -273,6 +382,24 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+.dials .question {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.dials .question select {
+  min-width: 0;
+  max-width: 100%;
+  font: 600 1.0625rem var(--serif);
+}
+.about .change {
+  color: var(--ink);
+}
+.about .strict {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
 }
 .dials select {
   padding: 5px 8px;
@@ -484,6 +611,10 @@ details li {
   max-height: calc(100vh - 32px);
   overflow-y: auto;
 }
+.grade .asks {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
 .stamp {
   display: grid;
   grid-template-columns: 108px 1fr;
@@ -514,8 +645,7 @@ details li {
 .stamp p b {
   display: block;
   color: var(--ink);
-  font-size: 1.125rem;
-  font-variant-numeric: tabular-nums;
+  font: 700 1.375rem/1.2 var(--serif);
 }
 .bars {
   display: grid;
@@ -616,7 +746,155 @@ dialog .acts .key {
   flex: none;
 }
 
-/* The rubric */
+/* The rubric, open for changes */
+.rubric .asks input {
+  width: 100%;
+  padding: 4px 8px;
+  margin-left: -10px;
+  background: none;
+  border: 1.5px dashed var(--rule);
+  border-radius: 6px;
+  font: inherit;
+}
+.rubric .asks input:focus {
+  border-style: solid;
+  border-color: var(--key);
+}
+.share p {
+  color: var(--faint);
+  font-size: 0.9375rem;
+}
+.share a.key {
+  text-align: center;
+  text-decoration: none;
+}
+.share .copy pre {
+  max-height: 260px;
+  overflow: auto;
+  padding: 48px 14px 14px;
+}
+.bank {
+  padding: 0 28px 28px;
+}
+.bank h2 {
+  padding-inline: 0;
+}
+.bank .ask {
+  margin-top: 4px;
+}
+.bank ul {
+  list-style: none;
+}
+.bank li {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.own {
+  display: grid;
+  gap: 12px;
+}
+.own label {
+  display: grid;
+  gap: 4px;
+}
+.own input {
+  padding: 9px 12px;
+  background: var(--well);
+  border: 1.5px solid var(--rule);
+  border-radius: 6px;
+}
+
+/* All rubrics side by side */
+.table .about {
+  padding-left: 28px;
+}
+.table .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  align-items: center;
+}
+.scroll {
+  overflow: auto;
+  max-height: calc(100vh - 120px);
+}
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+.table th,
+.table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+.table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 104px;
+  vertical-align: bottom;
+  font-size: 0.9375rem;
+}
+.table thead th:not(:first-child) a {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.table tr > th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 260px;
+  padding-left: 28px;
+  text-align: left;
+  font: 1rem/1.35 var(--serif);
+}
+.table thead tr > th:first-child {
+  z-index: 3;
+  font-weight: 700;
+}
+.table .area-row > th:first-child {
+  padding-top: 22px;
+  font-weight: 700;
+  font-size: 1.0625rem;
+}
+.table small {
+  color: var(--faint);
+  font:
+    0.8125rem system-ui,
+    sans-serif;
+}
+.table td {
+  width: 52px;
+  text-align: center;
+}
+.dot {
+  display: inline-block;
+  vertical-align: middle;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.dot.w2 {
+  width: 11px;
+  height: 11px;
+}
+.dot.w1 {
+  width: 6px;
+  height: 6px;
+}
+.dot.blocker {
+  outline: 2.5px solid var(--mark);
+  outline-offset: 2px;
+}
+
+/* One rubric */
 .rubric .about {
   padding-left: 28px;
 }
@@ -692,6 +970,12 @@ dialog .acts .key {
 }
 
 @media (max-width: 900px) {
+  .front {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .exam {
+    margin: 0 10px;
+  }
   .desk {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -712,7 +996,14 @@ dialog .acts .key {
     padding-inline: 16px;
   }
   .start {
-    padding: 32px 20px 28px calc(var(--gutter) + 14px);
+    padding: 26px 16px 24px calc(var(--gutter) + 12px);
+  }
+  .choices label {
+    margin-left: -8px;
+  }
+  .table tr > th:first-child {
+    min-width: 170px;
+    padding-left: 14px;
   }
   .about,
   .area h2 {
@@ -720,6 +1011,8 @@ dialog .acts .key {
     padding-right: 16px;
   }
   .rubric .about,
+  .table .about,
+  .bank,
   .rubric .area h2,
   .rule {
     padding-left: 16px;

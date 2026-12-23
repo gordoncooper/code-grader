@@ -277,11 +277,11 @@ function upkeep(history, now) {
   for (const { author } of recent) counts[author.toLowerCase()] = (counts[author.toLowerCase()] ?? 0) + 1;
   const share = pct(Math.max(0, ...Object.values(counts)), recent.length);
   const people = Object.keys(counts).length;
-  const spread = `${count(people, 'person', 'people')} made the ${count(recent.length, 'change')} of the last year; one of them made ${share}%`;
+  const spread = `${count(people, 'person', 'people')} made the latest ${count(recent.length, 'change')}; one of them made ${share}%`;
   return {
     alive: verdict(age > 2 * YEAR ? 'fail' : age > YEAR ? 'part' : 'pass', last),
     ...(recent.length >= 5 && {
-      shared: verdict(share > 95 ? 'fail' : share > 80 ? 'part' : 'pass', people === 1 ? 'One person made every change of the last year' : spread),
+      shared: verdict(share > 95 ? 'fail' : share > 80 ? 'part' : 'pass', people === 1 ? `One person made the latest ${count(recent.length, 'change')}` : spread),
     }),
   };
 }

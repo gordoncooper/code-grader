@@ -2,7 +2,8 @@
 //   npm install --no-save playwright && npx playwright install chromium && node --test tests/browser.mjs
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -49,7 +50,12 @@ async function open(options = {}) {
   await page.route('https://api.github.com/**', (route) => {
     const url = route.request().url();
     if (url.includes('/nobody/')) return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '{}' });
-    if (url.includes('/commits/')) return route.fulfill(reply({ sha: 'a'.repeat(40), commit: { tree: { sha: 'b'.repeat(40) } } }));
+    if (url.includes('/pulls/7/files')) return route.fulfill(reply([{ filename: 'ledger/book.py' }]));
+    if (url.includes('/pulls/7')) return route.fulfill(reply({ title: 'Lock the book', changed_files: 1, head: { sha: 'c'.repeat(40) } }));
+    if (url.includes('/commits?')) {
+      const commit = { author: { name: 'Ana', date: new Date().toISOString() }, tree: { sha: 'b'.repeat(40) } };
+      return route.fulfill(reply([{ sha: (url.includes('cccc') ? 'c' : 'a').repeat(40), parents: [{}], author: null, commit }]));
+    }
     return route.fulfill(reply({ truncated: false, tree: sampleFiles().map((path) => ({ type: 'blob', path, size: 100 })) }));
   });
   await page.route('https://raw.githubusercontent.com/**', (route) => {
@@ -102,7 +108,7 @@ test("an agent's answers are pasted in, shown with the code, and kept by the lin
   await page.getByRole('heading', { name: 'someone/ledger' }).waitFor();
   assert.match(await page.locator('#check-main-paths').innerText(), /The last day of a month is left out/);
   await page.getByRole('button', { name: 'Copy report' }).click();
-  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /# Code grade: someone\/ledger @ a{10}/);
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^# Is this good code\?[\s\S]*someone\/ledger @ a{10}/);
   assert.deepEqual(problems, []);
 });
 
@@ -126,14 +132,131 @@ test('a missing repo, a bad link and a damaged sheet each say what happened', as
   await page.getByText('That link is damaged').waitFor();
 });
 
-test('the rubric page writes settings for a changed rubric', async () => {
+const pick = (page, question) => page.getByRole('radio', { name: question }).check();
+
+test('the question picked at the start decides the paper, the prompt for an agent and the grading', async () => {
   const { page, problems } = await open();
-  await page.getByRole('link', { name: 'Rubric' }).click();
-  await page.getByLabel('Points for main-paths').selectOption('1');
-  await page.getByLabel('Use races').uncheck();
-  await page.keyboard.type('One process, one user');
-  assert.deepEqual(JSON.parse(await page.locator('.copy pre').innerText()), { skip: { races: 'One process, one user' }, weights: { 'main-paths': 1 } });
+  await page.getByRole('heading', { name: 'Is this good code?' }).waitFor();
+  await pick(page, 'Is it ready for real users?');
+  await page.getByRole('heading', { name: 'Is it ready for real users?' }).waitFor();
+  assert.match(await page.locator('.agent pre').innerText(), /scan \. --rubric launch`.*rubrics\/launch\.md/);
+  await scanSample(page);
+  await page.getByRole('complementary', { name: 'Grade' }).getByRole('heading', { name: 'Is it ready for real users?' }).waitFor();
+  await page.locator('#check-watched').waitFor();
   assert.deepEqual(problems, []);
+});
+
+test('one set of answers can settle several questions', async () => {
+  const { page } = await open();
+  await scanSample(page);
+  const passes = 'runs main-paths data-safe secrets injection errors-surface readable quickstart'
+    .split(' ')
+    .map((id) => `${id} pass ledger/book.py | Ran it, and it held up`);
+  await paste(page, [...passes, 'access na'].join('\n'));
+  await page.getByRole('heading', { name: 'Your answers also say' }).waitFor();
+  await page.getByRole('button', { name: 'Is it basically sound?' }).click();
+  await page.locator('.stamp', { hasText: 'Yes.' }).waitFor();
+  assert.equal(await page.locator('.check').count(), 9);
+  await page.getByRole('combobox').selectOption('overall');
+  assert.equal(await page.locator('#check-main-paths .tick.pass').count(), 1, 'the answers are still there');
+});
+
+test('a pull request is graded as a change', async () => {
+  const { page, problems } = await open();
+  await pick(page, 'Is this change safe to merge?');
+  await page.getByLabel('GitHub repo').fill('someone/ledger');
+  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByText('Paste the link of a pull request').waitFor();
+  await page.getByLabel('GitHub repo').fill('https://github.com/someone/ledger/pull/7/files');
+  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByText('Pull request #7: Lock the book').waitFor();
+  await page.locator('#check-breaks-nothing').waitFor();
+  await page.getByRole('button', { name: 'Copy for an agent' }).click();
+  assert.match(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    /Grade only the change\*\* in pull request #7 of someone\/ledger, "Lock the book": ledger\/book\.py/,
+  );
+  assert.deepEqual(problems, []);
+});
+
+test('a rubric is changed with a red pen, travels in its link, and grades', async () => {
+  const { page, problems } = await open();
+  await page.getByRole('link', { name: 'See them all, or change them' }).click();
+  await page.getByLabel('The question this rubric answers').fill('Would we ship this?');
+  await page.getByLabel('Points for races').selectOption('5');
+  await page.getByLabel('Use ci', { exact: true }).uncheck();
+  await page.locator('.rule.off .why input').fill('We run it by hand');
+  await page.getByLabel('Search the question bank').fill('undone release');
+  await page.getByRole('button', { name: 'Add way-back' }).click();
+  await page.getByRole('button', { name: 'Write your own' }).click();
+  await page.getByRole('button', { name: 'Add it' }).click();
+  await page.getByText('needs "ask" to be a question').or(page.getByText("isn't a valid id")).waitFor();
+  await page.getByLabel('The question. "Yes" is a pass.').fill('Is money kept in decimals?');
+  await page.getByLabel('What makes it a fail?').fill('A price is a float.');
+  await page.getByLabel('A short name for it').fill('Money is decimal');
+  await page.getByRole('button', { name: 'Add it' }).click();
+  await page.getByText('Is money kept in decimals?').waitFor();
+  const settings = JSON.parse(await page.locator('.share pre').innerText());
+  assert.deepEqual(settings, {
+    rubric: 'overall',
+    asks: 'Would we ship this?',
+    skip: { ci: 'We run it by hand' },
+    weights: { races: 5 },
+    add: ['way-back'],
+    checks: [{ id: 'money-is-decimal', ask: 'Is money kept in decimals?', fail: 'A price is a float.' }],
+  });
+  await page.reload();
+  assert.equal(await page.getByLabel('The question this rubric answers').inputValue(), 'Would we ship this?');
+  assert.equal(await page.getByLabel('Points for races').inputValue(), '5');
+  assert.equal(await page.getByLabel('Use ci', { exact: true }).isChecked(), false);
+  await page.getByRole('button', { name: 'Remove way-back' }).click();
+  assert.equal(await page.getByRole('button', { name: 'Remove way-back' }).count(), 0);
+  await page.getByRole('link', { name: 'Grade with it' }).click();
+  assert.equal(await page.getByRole('radio', { name: 'Would we ship this?' }).isChecked(), true);
+  await scanSample(page);
+  await page.locator('#check-money-is-decimal').waitFor();
+  assert.equal(await page.locator('#check-ci').count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+test('a shared rubric that is cut short is refused', async () => {
+  const { page } = await open();
+  await page.goto(`${base}#r=eyJydWJyaWMiOiJvdmVyYWxsIiwiYXNrcyI6Ild`);
+  await page.getByText('That rubric is damaged or cut short').waitFor();
+});
+
+test('the table shows every question, and leads to each rubric', async () => {
+  const { page, problems } = await open();
+  await page.getByRole('link', { name: 'Rubrics' }).click();
+  await page
+    .getByRole('row', { name: /Can a bad release be undone/ })
+    .getByRole('img', { name: 'counts most' })
+    .waitFor();
+  await page.getByRole('link', { name: 'takeover' }).click();
+  await page.getByLabel('Use big-picture').waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test('a folder is read without what git ignores', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'folder-'));
+  try {
+    for (const [path, text] of Object.entries({
+      '.gitignore': '.env\nout.py\n',
+      '.env': 'API_KEY="sk-8fJ2kd93jfKqX71aaa"\n',
+      'out.py': 'x = 1\n',
+      'app.py': 'def go():\n    return 1\n',
+      'package-lock.json': '{}',
+    }))
+      writeFileSync(join(dir, path), text);
+    const { page, problems } = await open();
+    await page.locator('input[type=file]').setInputFiles(dir);
+    await page.locator('.desk').waitFor();
+    await page.getByText('2 lines of Python').waitFor();
+    assert.equal(await page.getByText('worth a look').count(), 0, 'no false alarm about a key in .env');
+    assert.deepEqual(problems, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 const answer = (page, id, word) =>
@@ -148,15 +271,18 @@ async function paste(page, text) {
   await page.getByRole('button', { name: 'Mark it' }).click();
 }
 
-test('a pasted sheet brings its own kind and stakes, and says what it could not use', async () => {
+test('a pasted sheet brings its own kind and rubric, and says what it could not use', async () => {
   const { page, problems } = await open();
   await scanSample(page);
-  await paste(page, 'kind: service\nstakes: critical\nlimits fail ledger/book.py:20 | No limit | Add one\npipes pass ledger/book.py | piped it into head\n');
+  await paste(
+    page,
+    'kind: service\nrubric: security+strict\nlimits fail ledger/book.py:20 | No limit | Add one\npipes pass ledger/book.py | piped it into head\n',
+  );
   await page.getByText("Marked 1 check. Left out until they're fixed:").waitFor();
   await page.getByText('pipes: not a check for this project; remove it').waitFor();
   await page.getByRole('button', { name: 'Close' }).click();
   assert.equal(await page.getByRole('checkbox', { name: 'service' }).isChecked(), true);
-  assert.equal(await page.getByRole('combobox').inputValue(), 'critical');
+  await page.getByRole('heading', { name: 'Is it safe from attackers?' }).waitFor();
   await page.locator('#check-limits .found').waitFor();
   await page.getByRole('button', { name: 'Paste answers' }).click();
   await page.getByLabel('Answers', { exact: true }).fill('kind: app\nruns pass a.py | ran it');
@@ -180,11 +306,11 @@ test('a pasted sheet has to hold up here too', async () => {
   ])
     await page.getByText(says).waitFor();
   assert.equal(await page.locator('#check-main-paths .tick.pass').count(), 0);
-  await page.getByLabel('Answers', { exact: true }).fill('kind: service\nstakes: critical\nmain-paths pass nothere.py');
+  await page.getByLabel('Answers', { exact: true }).fill('kind: service\nrubric: security\nmain-paths pass nothere.py');
   await page.getByRole('button', { name: 'Mark it' }).click();
   await page.getByText('Marked 0 checks.').waitFor();
   await page.getByRole('button', { name: 'Close' }).click();
-  assert.equal(await page.getByRole('combobox').inputValue(), 'normal', 'a refused sheet changes nothing');
+  assert.equal(await page.getByRole('combobox').inputValue(), 'overall', 'a refused sheet changes nothing');
   await page.getByRole('button', { name: 'Paste answers' }).click();
   await page.getByLabel('Answers', { exact: true }).fill('main-paths pass ledger/book.py | Added three entries; the total was right');
   await page.getByRole('button', { name: 'Mark it' }).click();
@@ -199,9 +325,9 @@ test('an answer given just before leaving is still there on the way back, with t
   await page.waitForFunction(() => location.hash.length > 100);
   await page.evaluate(() => {
     document.querySelector('#check-readable input[value=pass]').click();
-    location.hash = '#rubric';
+    location.hash = '#compare';
   });
-  await page.getByRole('heading', { name: 'The rubric' }).waitFor();
+  await page.getByRole('heading', { name: 'Every question, in every rubric' }).waitFor();
   await page.goBack();
   await page.locator('#check-readable .tick.pass').waitFor();
   await page.locator('#check-main-paths .found pre').waitFor();
@@ -227,8 +353,8 @@ test("a repo's own saved answers are used, or it says why not", async () => {
   };
   const good = await withSaved(ANSWERS);
   await good.locator('#check-main-paths .found').waitFor();
-  const bad = await withSaved(`stakes: Critical\n${ANSWERS}`);
-  await bad.getByText('Its saved answers weren\'t used: "Critical" isn\'t one of the stakes').waitFor();
+  const bad = await withSaved(`rubric: safety\n${ANSWERS}`);
+  await bad.getByText('Its saved answers weren\'t used: there is no rubric called "safety"').waitFor();
   const old = await withSaved(ANSWERS.replace('reports.py:22', 'reports.py:900'));
   await old.getByText('1 of its saved answers no longer fit the code').waitFor();
   const earlier = await withSaved(`repo: someone/ledger @ ${'1'.repeat(10)}\n${ANSWERS}`);
@@ -292,12 +418,12 @@ test('leaving while a repo loads cancels it', async () => {
   await page.getByLabel('GitHub repo').fill('someone/ledger');
   await page.getByRole('button', { name: 'Grade it' }).click();
   await page.getByText(/^Read \d+ of/).waitFor();
-  await page.getByRole('link', { name: 'Rubric' }).click();
-  await page.getByRole('heading', { name: 'The rubric' }).waitFor();
+  await page.getByRole('link', { name: 'Rubrics' }).click();
+  await page.getByRole('heading', { name: 'Every question, in every rubric' }).waitFor();
   release();
   await page.waitForTimeout(500);
-  assert.ok(await page.getByRole('heading', { name: 'The rubric' }).isVisible());
-  assert.match(page.url(), /#rubric$/);
+  assert.ok(await page.getByRole('heading', { name: 'Every question, in every rubric' }).isVisible());
+  assert.match(page.url(), /#compare$/);
   assert.deepEqual(problems, []);
 });
 
@@ -332,7 +458,10 @@ test('nothing runs off the side of a phone, by day or night', async () => {
     assert.ok(await fits(), 'start');
     await scanSample(page);
     assert.ok(await fits(), 'sheet');
-    await page.goto(`${base}#rubric`);
-    assert.ok(await fits(), 'rubric');
+    for (const hash of ['#r=security', '#compare']) {
+      await page.goto(base + hash);
+      await page.locator('.sheet.rubric, .sheet.table').waitFor();
+      assert.ok(await fits(), hash);
+    }
   }
 });

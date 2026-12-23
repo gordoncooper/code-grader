@@ -1,8 +1,22 @@
 // The sheet being marked: what was scanned, the answers so far, and the link that holds both.
 import { LoadProblem } from './load.js';
 
-const { STAKES, answerProblems, checksFor, commitIn, customProblems, excerpt, grade, lineCounter, parseAnswers, parsePlace, placesIn, scan, settingsIn } =
-  codeGrader;
+const {
+  answerProblems,
+  checksFor,
+  commitIn,
+  customProblems,
+  excerpt,
+  grade,
+  lineCounter,
+  parseAnswers,
+  parsePlace,
+  placesIn,
+  rubricName,
+  scan,
+  settingsIn,
+  withRubric,
+} = codeGrader;
 
 const SAVE_AFTER = 250; // milliseconds
 
@@ -16,16 +30,19 @@ export class Work {
     this.#texts = texts;
   }
 
-  static fromFiles({ files, repo, sha }) {
+  /** `rubric` is the one the reader chose. Without a choice, the project's own counts. */
+  static fromFiles({ files, repo, sha, change = null, history }, rubric) {
     const textOf = (path) => files.find((f) => f.path === path)?.text;
-    const custom = customFrom(textOf('code-grade.json'));
-    const scanned = scan(files, { kinds: custom.kinds, ignore: custom.ignore });
+    const own = customFrom(textOf('code-grade.json'));
+    const asked = rubric ?? (change ? { rubric: 'change' } : null);
+    const custom = asked ? withRubric(own, asked) : own;
+    const scanned = scan(files, { kinds: own.kinds, ignore: own.ignore, changed: change?.files, history });
     if (!scanned.size.lines) throw new LoadProblem('There is no source code in there that this can read.');
     scanned.read = scanned.read.slice(0, 25);
     const texts = new Map(files.map((f) => [f.path, f.text]));
-    const work = new Work({ repo, sha, kinds: scanned.kinds, stakes: custom.stakes ?? 'normal', custom, scanned, answers: [] }, texts);
+    const work = new Work({ repo, sha, change, kinds: scanned.kinds, custom, scanned, answers: [] }, texts);
     const saved = textOf('code-grade.txt');
-    if (!saved) return { work, note: '' };
+    if (!saved || change) return { work, note: '' };
     const { problem, wrong } = work.mark(saved);
     if (problem) return { work, note: `Its saved answers weren't used: ${problem}` };
     const from = commitIn(parseAnswers(saved).head);
@@ -51,8 +68,8 @@ export class Work {
   }
 
   async toLink() {
-    const { repo, sha, kinds, stakes, custom, scanned, answers } = this;
-    const text = JSON.stringify({ repo, sha, kinds, stakes, custom, scanned, answers });
+    const { repo, sha, change, kinds, custom, scanned, answers } = this;
+    const text = JSON.stringify({ repo, sha, change, kinds, custom, scanned, answers });
     const bytes = await through(new CompressionStream('deflate-raw'), new TextEncoder().encode(text));
     const binary = Array.from(bytes, (b) => String.fromCharCode(b)).join('');
     return `#g=${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
@@ -79,13 +96,31 @@ export class Work {
     return checksFor(this);
   }
 
+  /** Another rubric for the same answers. What the project says about itself stays. */
+  useRubric(rubric) {
+    this.custom = withRubric(this.custom, rubric);
+    this.keep();
+  }
+
+  /** What the same answers say about a built-in rubric. */
+  gradeWith(rubric) {
+    return grade({ facts: this.scanned.facts, answers: this.answers, kinds: this.kinds, custom: { rubric } });
+  }
+
+  /** What an agent has to know when it's only a change that is graded. */
+  get changeNote() {
+    if (!this.change || rubricName(this.custom) !== 'change') return '';
+    const { number, title, files } = this.change;
+    return `**Grade only the change** in pull request #${number} of ${this.repo}, "${title}": ${files.join(', ')}.\nAnswer \`na\` for a check the change doesn't touch, and leave out problems that were there before.`;
+  }
+
   get title() {
     return this.sha ? `${this.repo} @ ${this.sha}` : this.repo;
   }
 
   grade() {
     const repo = this.answersFrom ? `${this.title}, with answers from ${this.answersFrom}` : this.title;
-    return grade({ facts: this.scanned.facts, answers: this.answers, kinds: this.kinds, stakes: this.stakes, custom: this.custom, repo });
+    return grade({ facts: this.scanned.facts, answers: this.answers, kinds: this.kinds, custom: this.custom, repo });
   }
 
   /** An answer given by hand. It replaces whatever was there, and a change of mind drops words that no longer fit. */
@@ -106,14 +141,15 @@ export class Work {
   #isFile = (name) => this.#texts.has(name);
 
   /**
-   * Takes in an answer sheet, with the kind and stakes it names. An answer that doesn't hold up (no proof for a pass, a file
+   * Takes in an answer sheet, with the kind and the rubric it names. An answer that doesn't hold up (no proof for a pass, a file
    * that isn't there) is left out, the way the command line refuses it. Says how many checks it marked, and what was wrong.
    */
   mark(text) {
     const { head, answers } = parseAnswers(text, this.#isFile);
-    const { problem, kinds = this.kinds, stakes = this.stakes } = settingsIn(head);
+    const { problem, kinds = this.kinds, rubric } = settingsIn(head);
     if (problem) return { problem, marked: 0, wrong: [] };
-    const checks = checksFor({ kinds, stakes, custom: this.custom });
+    const custom = rubric ? withRubric(this.custom, rubric) : this.custom;
+    const checks = checksFor({ kinds, custom });
     const lineCount = this.#texts.size ? lineCounter(this.#texts) : undefined; // a sheet from a link comes without the code
     const checked = answers.map((a) => ({ answer: a, problems: answerProblems(a, checks, lineCount) }));
     const sound = checked.filter((c) => !c.problems.length).map((c) => c.answer);
@@ -122,7 +158,7 @@ export class Work {
     const ids = new Set(sound.map((a) => a.id));
     const from = commitIn(head)?.slice(0, 10) ?? '';
     const other = this.sha && !this.sha.startsWith(from) ? from : '';
-    Object.assign(this, { kinds, stakes });
+    Object.assign(this, { kinds, custom });
     this.answers = [...this.answers.filter((a) => !ids.has(a.id)), ...sound.map((a) => ({ ...a, from: other }))];
     return { marked: ids.size, wrong };
   }
@@ -177,8 +213,8 @@ function isSheet(s) {
   return (
     texts([s?.repo, s?.sha]) &&
     texts(s.kinds) &&
-    Object.hasOwn(STAKES, s.stakes) &&
     customProblems(s.custom).length === 0 &&
+    (!s.change || (texts([s.change.title, s.change.number]) && texts(s.change.files))) &&
     each(s.answers, (a) => texts([a.id, a.verdict, a.problem, a.fix, a.from ?? '']) && texts(a.where)) &&
     each(s.scanned?.languages, (l) => typeof l.name === 'string') &&
     each(s.scanned.read, (f) => typeof f.path === 'string') &&
