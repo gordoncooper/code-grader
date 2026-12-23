@@ -81,7 +81,7 @@ test('a GitHub repo is scanned, answered by hand and graded, all in the page', a
   const { page, problems } = await open();
   await scanSample(page);
   assert.equal(await page.getByRole('checkbox', { name: 'cli' }).isChecked(), true);
-  await page.getByRole('group', { name: 'Answer for main-paths' }).getByText('Fail').click();
+  await answer(page, 'main-paths', 'Fail');
   await page.locator('#check-main-paths').getByLabel("What's wrong").fill('The last day is left out');
   await page.locator('#check-main-paths').getByLabel('Where').fill('ledger/reports.py:22');
   await page.locator('#check-main-paths pre').waitFor();
@@ -93,9 +93,7 @@ test('a GitHub repo is scanned, answered by hand and graded, all in the page', a
 test("an agent's answers are pasted in, shown with the code, and kept by the link", async () => {
   const { page, problems } = await open();
   await scanSample(page);
-  await page.getByRole('button', { name: 'Paste answers' }).click();
-  await page.getByLabel('Answers', { exact: true }).fill(ANSWERS);
-  await page.getByRole('button', { name: 'Mark it' }).click();
+  await paste(page, ANSWERS);
   await page.locator('#check-main-paths .found pre').waitFor();
   assert.equal(await page.locator('#check-errors-surface img').count(), 0, 'text from answers is never HTML');
   assert.match(await page.locator('#check-errors-surface').innerText(), /<img src=x onerror=alert\(1\)>/);
@@ -135,6 +133,100 @@ test('the rubric page writes settings for a changed rubric', async () => {
   await page.getByLabel('Use races').uncheck();
   await page.keyboard.type('One process, one user');
   assert.deepEqual(JSON.parse(await page.locator('.copy pre').innerText()), { skip: { races: 'One process, one user' }, weights: { 'main-paths': 1 } });
+  assert.deepEqual(problems, []);
+});
+
+const answer = (page, id, word) =>
+  page
+    .getByRole('group', { name: `Answer for ${id}` })
+    .getByText(word, { exact: true })
+    .click();
+
+async function paste(page, text) {
+  await page.getByRole('button', { name: 'Paste answers' }).click();
+  await page.getByLabel('Answers', { exact: true }).fill(text);
+  await page.getByRole('button', { name: 'Mark it' }).click();
+}
+
+test('a pasted sheet brings its own kind and stakes, and says what it could not use', async () => {
+  const { page, problems } = await open();
+  await scanSample(page);
+  await paste(page, 'kind: service\nstakes: critical\nlimits fail ledger/book.py:20 | No limit | Add one\npipes pass ledger/book.py | ran it\n');
+  await page.getByText('Marked 1 checks. Not checks for this kind: pipes').waitFor();
+  assert.equal(await page.getByRole('checkbox', { name: 'service' }).isChecked(), true);
+  assert.equal(await page.getByRole('combobox').inputValue(), 'critical');
+  await page.locator('#check-limits .found').waitFor();
+  await page.getByRole('button', { name: 'Paste answers' }).click();
+  await page.getByLabel('Answers', { exact: true }).fill('kind: app\nruns pass a.py | ran it');
+  await page.getByRole('button', { name: 'Mark it' }).click();
+  await page.getByText('"app" isn\'t one of the kinds').waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test('a change of mind drops the old words, and replaces every earlier answer', async () => {
+  const { page } = await open();
+  await scanSample(page);
+  await paste(page, 'bad-input fail ledger/book.py:20 | First trouble | Fix\nbad-input part ledger/book.py:21 | Second trouble | Fix\n');
+  await page.locator('#check-bad-input .found').first().waitFor();
+  await answer(page, 'bad-input', 'Pass');
+  assert.equal(await page.locator('#check-bad-input .tick.pass').count(), 1);
+  assert.ok(!(await page.locator('#check-bad-input').innerText()).includes('trouble'));
+});
+
+test('one file that fails stops the rest and says so; one that hangs is given up on', async () => {
+  const { page } = await open();
+  await page.route('https://raw.githubusercontent.com/**/README.md', (route) =>
+    route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' }),
+  );
+  await page.getByLabel('GitHub repo').fill('someone/ledger');
+  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByText("GitHub didn't send README.md (404)").waitFor();
+  await page.waitForTimeout(300);
+  assert.ok(await page.getByText("GitHub didn't send README.md (404)").isVisible(), 'late replies do not write over it');
+  assert.ok(await page.getByRole('button', { name: 'Grade it' }).isEnabled());
+});
+
+test('leaving while a repo loads cancels it', async () => {
+  const { page, problems } = await open();
+  let release;
+  const held = new Promise((r) => (release = r));
+  await page.route('https://raw.githubusercontent.com/**/README.md', async (route) => {
+    await held;
+    await route.abort().catch(() => {});
+  });
+  await page.getByLabel('GitHub repo').fill('someone/ledger');
+  await page.getByRole('button', { name: 'Grade it' }).click();
+  await page.getByText(/^Read \d+ of/).waitFor();
+  await page.getByRole('link', { name: 'Rubric' }).click();
+  await page.getByRole('heading', { name: 'The rubric' }).waitFor();
+  release();
+  await page.waitForTimeout(500);
+  assert.ok(await page.getByRole('heading', { name: 'The rubric' }).isVisible());
+  assert.match(page.url(), /#rubric$/);
+  assert.deepEqual(problems, []);
+});
+
+test('a fix-first button takes the keyboard to its check', async () => {
+  const { page } = await open();
+  await scanSample(page);
+  await paste(page, ANSWERS);
+  await page.getByRole('button', { name: 'main-paths' }).press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'main-paths');
+});
+
+test('a link that opens but is missing a part is refused like any damaged one', async () => {
+  const { page, problems } = await open();
+  await page.evaluate(async () => {
+    const bytes = await new Response(
+      new Blob([JSON.stringify({ repo: 'x', answers: [], scanned: { facts: {} } })]).stream().pipeThrough(new CompressionStream('deflate-raw')),
+    ).arrayBuffer();
+    location.hash = `#g=${btoa(String.fromCharCode(...new Uint8Array(bytes)))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')}`;
+  });
+  await page.getByText('That link is damaged').waitFor();
+  await page.getByLabel('GitHub repo').waitFor();
   assert.deepEqual(problems, []);
 });
 

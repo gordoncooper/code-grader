@@ -18,9 +18,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p "require('./package.json').version")
-          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then echo "v$version is already released"; exit 0; fi
-          awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
-          test -s notes.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
-          gh release create "v$version" --target "$GITHUB_SHA" --title "Code Grader $version" --notes-file notes.md site/grader.js
-          git tag -f "v${version%%.*}" "$GITHUB_SHA"
-          git push -f origin "v${version%%.*}"
+          major="v${version%%.*}"
+          if ! git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+            test -s notes.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
+            gh release create "v$version" --target "$GITHUB_SHA" --title "Code Grader $version" --notes-file notes.md site/grader.js
+            git fetch -q --tags origin
+          fi
+          # Also when the release is already there, so running this again repairs a major tag that didn't move.
+          git push -f origin "refs/tags/v$version^{commit}:refs/tags/$major"

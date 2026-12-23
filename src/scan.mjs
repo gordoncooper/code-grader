@@ -414,10 +414,14 @@ export function guessKinds(files, code) {
     .map((f) => f.text ?? '')
     .join('\n');
   const named = manifests.replace(OWN_NAME, '');
+  const shipped = named.replace(/"devDependencies"\s*:\s*\{[^}]*\}/g, ''); // a server used only in tests doesn't make a service
   const source = code.filter((f) => f.role === 'source');
   const own = files.filter((f) => worthReading(f.path) && !TEST_PATH.test(f.path) && !ASIDE.test(f.path));
   const kinds = Object.entries(KIND_SIGNS)
-    .filter(([, s]) => s.manifest?.test(named) || source.some((f) => s.code?.test(f.code)) || (s.file && own.some((f) => s.file.test(f.path))))
+    .filter(
+      ([k, s]) =>
+        s.manifest?.test(k === 'service' ? shipped : named) || source.some((f) => s.code?.test(f.code)) || (s.file && own.some((f) => s.file.test(f.path))),
+    )
     .map(([k]) => k);
   const meantForImport = files.some((f) => /(^|\/)src\/lib\.rs$/.test(f.path)) || /"exports"\s*:/.test(manifests);
   const importable =

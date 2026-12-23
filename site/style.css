@@ -351,7 +351,7 @@ input[type='checkbox'] {
     700 0.75rem system-ui,
     sans-serif;
 }
-.fail-rule {
+.rule-text {
   margin-top: 4px;
   color: var(--faint);
   font-size: 0.9375rem;
@@ -645,7 +645,7 @@ dialog .acts .key {
   border: 1.5px solid var(--rule);
   border-radius: 6px;
 }
-.rule .fail-rule {
+.rule .rule-text {
   grid-column: 1;
 }
 .rule .why {

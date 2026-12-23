@@ -25,6 +25,8 @@ const API = [
   'brief',
   'report',
   'afterBlockers',
+  'settingsIn',
+  'hideSecrets',
   'handbook',
   'SITE',
 ];

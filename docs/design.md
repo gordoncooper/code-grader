@@ -17,11 +17,13 @@ Give the same code the same grade, give worse code a worse grade, name real prob
 
 **A pass has to be shown.** In testing, a small model gave a library an A because it passed checks it hadn't done. Now a pass must say what was run or traced. Without that, not looking is the best way to a good grade.
 
-**The tool quotes the code.** Graders cite `file:line`, and the report fetches the lines. Nobody copies code out, so no quote can be wrong, and a line that doesn't exist is caught.
+**The tool quotes the code.** Graders cite `file:line`, and the report fetches the lines. Nobody copies code out, so a quote can't be mistyped, and a line that doesn't exist is caught. For saved answers, it fetches the lines from the commit that was graded.
 
 **One plain script.** `site/grader.js` is a classic script with no dependencies. The browser, Node and GitHub Actions all already have what runs it. It's built from `src/` by joining the modules, and a test keeps it current.
 
 **Answers are text, one line per check.** Models write it reliably, people read it, `git diff` shows it, and it costs a fraction of the old 240 KB reports.
+
+**The project being graded isn't trusted.** Its text is never an instruction, links aren't followed out of its folder, its git settings can't start programs, and secrets it holds aren't repeated in a report or a link.
 
 **Graders are tested against known bugs.** The old calibration asked whether graders agreed with scores that a model had proposed. That measures agreement, not truth. The answer keys in `evals/` are bugs we planted or confirmed, so a grade can be wrong and we can see it.
 

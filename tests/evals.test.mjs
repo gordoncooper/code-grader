@@ -11,7 +11,11 @@ import { keyOf, plant } from '../evals/plant.mjs';
 const OWN_TESTS = { notes: ['node', ['--test']], ledger: ['python3', ['-B', '-m', 'unittest']] };
 const real = JSON.parse(readFileSync(new URL('../evals/real.json', import.meta.url), 'utf8'));
 
-test("every planted bug goes in cleanly, and the project's own tests don't give it away", () => {
+const missing = Object.values(OWN_TESTS)
+  .map(([command]) => command)
+  .find((command) => spawnSync(command, ['--version']).error);
+
+test("every planted bug goes in cleanly, and the project's own tests don't give it away", { skip: missing && `needs ${missing}` }, () => {
   const folder = mkdtempSync(join(tmpdir(), 'plants-'));
   try {
     for (const [project, [command, args]] of Object.entries(OWN_TESTS)) {

@@ -65,8 +65,8 @@ A report always says when the rubric was changed.
 | `$G scan .` | Prints the brief: what to read, what to answer, what's settled |
 | `$G score answers.txt` | Turns answers into a report; `--save` keeps them as `code-grade.txt` |
 | `$G scan . --answers code-grade.txt` | Re-grade: lists only the answers the changes may have made stale |
-| `$G scan . --since main` | Grades just the change since a branch or commit |
-| `$G check . --min B` | Scores the saved answers, for CI |
+| `$G scan . --since main` | Grades just what this branch changed |
+| `$G check . --min B` | Scores the saved answers, for CI. Use the Action, or download the file first: a pipe hides a failed download. |
 
 ## Is the grade right?
 
@@ -81,6 +81,6 @@ evals/    answer keys that test graders
 tests/    tests
 ```
 
-`npm test` runs the tests; there are no dependencies. After changing `src/`, run `npm run build`. To change a check, edit `src/rubric.mjs`, then run a few graders on `evals/` before trusting it. Why it's built this way: [`docs/design.md`](docs/design.md).
+`npm test` runs the tests. It needs no packages, only Python 3 for one of the sample projects. The browser tests need Playwright; [`tests/browser.mjs`](tests/browser.mjs) says how to run them. After changing `src/`, run `npm run build`, and `npm run format` for the style. To change a check, edit `src/rubric.mjs`, then run a few graders on `evals/` before trusting it. Why it's built this way: [`docs/design.md`](docs/design.md).
 
 Versions 3 to 6 were a different, much larger kit. They're at [their tags](https://github.com/gordoncooper/code-grader/tags).

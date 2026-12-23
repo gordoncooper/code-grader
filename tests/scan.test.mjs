@@ -88,6 +88,7 @@ test('the kind of project is guessed from what it is, not from what it is called
   assert.deepEqual(kinds({ 'pyproject.toml': '[project]\n[project.scripts]\na = "a:main"', 'a.py': 'x = 1' }), ['cli']);
   assert.deepEqual(kinds({ 'Cargo.toml': '[package]', 'src/lib.rs': 'fn a() {}', 'src/main.rs': 'fn main() {}' }), ['cli', 'library']);
   assert.deepEqual(kinds({ 'train.py': 'import torch\n' }), ['ml']);
+  assert.deepEqual(kinds({ 'package.json': '{"exports": "./i.js", "devDependencies": {"hono": "4"}}', 'i.js': 'go();' }), ['library']);
   assert.deepEqual(kinds({ 'notes.py': 'print(1)\n' }), []);
 });
 
