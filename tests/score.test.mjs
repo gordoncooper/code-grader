@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checksFor } from '../src/rubrics.mjs';
-import { excerpt, grade, letterFor, lineCounter, parseAnswers, placesIn, settingsIn, sheetProblems } from '../src/score.mjs';
+import { answerProblems, holdsPlace, excerpt, grade, letterFor, lineCounter, parseAnswers, placesIn, settingsIn, sheetProblems } from '../src/score.mjs';
 import { report } from '../src/render.mjs';
 
 const all = (verdict, changes = {}, custom = {}) =>
@@ -43,12 +43,41 @@ test('an answer survives Windows line endings, bars in code, and a sheet names i
   assert.deepEqual(settingsIn({ kind: 'none' }).kinds, []);
 });
 
+test('prose is no answer, and a slip in an answer is pointed out', () => {
+  const read = (text) => parseAnswers(text).answers.map((a) => a.id);
+  assert.deepEqual(read('The part about money was hard.\nAll pass now, I think.\nSome fail'), []);
+  assert.deepEqual(read('races na\nmy-own pass a.py | Ran it twice\nown fail a.py:1 | x | y\nown na'), ['races', 'my-own', 'own', 'own']);
+  const problems = (line) => answerProblems(parseAnswers(line).answers[0], checksFor(), lineCounter(new Map([['a.py', 'x']])));
+  assert.deepEqual(problems('readable fail lose a.py:1 | x | y'), ['readable: "lose" isn\'t one of loss, users, upkeep']);
+  assert.deepEqual(problems('readable fail Makefil:3 | x | y'), ['readable: no file called Makefil']);
+  assert.deepEqual(problems('readable fail in a.py:1 | x | y'), []);
+});
+
+test('while a sheet has no grade yet, neither have its fixes', () => {
+  const text = report(grade({ answers: [{ id: 'readable', verdict: 'fail', where: ['a.py:1'], problem: 'x', fix: '' }] }));
+  assert.match(text, /→ \d+\/100 so far/);
+  assert.doesNotMatch(text, /null/);
+});
+
 test('any file can be cited, whatever its name', () => {
   const texts = new Map(Object.entries({ 'my file.py': 'a\nb', deploy: 'x', 'src/big.bin': null }));
   const places = (text) => placesIn(text, (name) => texts.has(name));
   assert.deepEqual(places('my file.py:1, deploy:2, `./src/a.py:3-4`'), ['my file.py:1', 'deploy:2', 'src/a.py:3-4']);
   assert.deepEqual(places('src/a.py:1 and b.py'), ['src/a.py:1', 'b.py'], 'words around the names are dropped');
   assert.deepEqual(places('Ran it all'), []);
+  assert.deepEqual(
+    placesIn(
+      'tests, docs',
+      holdsPlace(
+        new Map([
+          ['tests/a.py', 'x'],
+          ['tests_old.py', 'x'],
+        ]),
+      ),
+    ),
+    ['tests'],
+    'a folder is a place too',
+  );
   assert.deepEqual(['deploy', 'src', 'src/big.bin', '.', 'gone.py'].map(lineCounter(texts)), [1, Infinity, Infinity, Infinity, null]);
 });
 
@@ -57,7 +86,7 @@ test('the score is points earned out of points that apply', () => {
   const custom = { rubric: 'change' };
   const total = checksFor({ custom }).reduce((n, c) => n + c.weight, 0);
   const score = (changes) => graded(changes, { custom, answers: all('pass', changes, custom) }).score;
-  assert.equal(score({ 'as-described': 'part', readable: 'fail' }), Math.round((100 * (total - 2.5 - 2)) / total));
+  assert.equal(score({ 'as-described': 'part', readable: 'fail' }), Math.round((100 * (total - 1.25 - 2)) / total));
   assert.equal(score({ readable: 'fail', races: 'na' }), Math.round((100 * (total - 2 - 2)) / (total - 2)));
   assert.deepEqual([90, 89, 80, 70, 60, 59].map(letterFor), ['A', 'B', 'B', 'C', 'D', 'F']);
 });
@@ -162,7 +191,14 @@ test('among fixes of a kind, the lower half comes first', () => {
 test('a failed blocker is an F that says what fixing it gives; a partial one is not', () => {
   const g = graded({ secrets: 'fail' });
   assert.deepEqual([g.letter, g.blockers, g.withoutBlockers], ['F', ['secrets'], { score: 100, letter: 'A' }]);
-  assert.equal(graded({ secrets: 'part' }).letter, 'A');
+  const partly = graded({ secrets: 'part' });
+  assert.deepEqual([partly.letter, partly.score, partly.held], ['B', 89, ['secrets']], 'nor is it an A while a secret can leak');
+  assert.match(report(partly), /Held at a B by \*\*secrets\*\*\. While a blocker can still cost somebody data, money or a secret/);
+  const small = [
+    ...all('pass').filter((a) => a.id !== 'data-safe'),
+    { id: 'data-safe', verdict: 'part', harm: 'upkeep', where: ['a.py'], problem: 'x', fix: '' },
+  ];
+  assert.equal(grade({ answers: small }).letter, 'A', 'a leftover file costs nobody anything');
   assert.match(report(g), /\*\*F\*\* · blocked by \*\*secrets\*\*\. Fix it and this is an \*\*A\*\* \(100\/100\)/);
   const worse = Object.fromEntries(
     checksFor()
@@ -287,8 +323,11 @@ test('the report leads with the grade, shows the cited code, and admits a change
 });
 
 test('a report never prints the secret it is about', () => {
-  const text = report(graded({ secrets: 'fail' }), { codeAt: () => 'KEY = "sk-8fJ2kd93jfKq"' });
-  assert.ok(text.includes('KEY = …') && !text.includes('8fJ2'));
+  const shown = (id, code) => report(graded({ [id]: 'fail' }), { codeAt: () => code });
+  const masked = shown('safe-defaults', 'KEY = "sk-8fJ2kd93jfKq"');
+  assert.ok(masked.includes('KEY = "sk-…"') && !masked.includes('8fJ2'));
+  const none = shown('secrets', '<setting name="x">correct horse battery</setting>');
+  assert.ok(none.includes('**secrets**') && !none.includes('horse'), 'no mask knows every way to write one down, so there the place has to do');
 });
 
 test('an excerpt is at most five lines, without the indent they share', () => {

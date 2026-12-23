@@ -4,7 +4,7 @@
 // fails, the grade is a C at most. A `!` makes it a blocker: a confirmed fail there makes the whole grade an F. Checks for another kind of project are left out by themselves.
 import { AREAS, CHECKS, KINDS } from './checks.mjs';
 
-export const VERSION = '8.2.0';
+export const VERSION = '8.3.0';
 export const WEIGHTS = [1, 2, 5];
 export const WORDS = { A: 'Yes', B: 'Mostly', C: 'Partly', D: 'Barely', F: 'No' };
 
@@ -180,16 +180,21 @@ export const unknownRubric = (name) => `there is no rubric called "${name}" (use
 
 function nameProblems({ kinds = [], rubric = 'overall', add = [], skip = {}, weights = {}, checks = [] }) {
   const own = new Set(checks.map((c) => c.id));
+  const picks = Object.hasOwn(RUBRICS, rubric) ? picksOf(rubric) : BANK; // without a rubric, nobody can say what it asks
+  const known = (id) => BANK.has(id) || own.has(id);
   return [
     ...kinds.filter((k) => !Object.hasOwn(KINDS, k)).map((k) => `unknown kind "${k}" (use ${Object.keys(KINDS).join(', ')})`),
     ...(Object.hasOwn(RUBRICS, rubric) ? [] : [unknownRubric(rubric)]),
-    ...[...add, ...Object.keys({ ...skip, ...weights })].filter((id) => !BANK.has(id) && !own.has(id)).map((id) => `no check called "${id}"`),
+    ...[...add, ...Object.keys({ ...skip, ...weights })].filter((id) => !known(id)).map((id) => `no check called "${id}"`),
     ...Object.entries(skip)
       .filter(([, why]) => !isText(why))
       .map(([id]) => `skip: say why "${id}" is skipped`),
     ...Object.entries(weights)
       .filter(([, w]) => !WEIGHTS.includes(w))
       .map(([id]) => `weights: "${id}" must be 1, 2 or 5`),
+    ...Object.keys(weights)
+      .filter((id) => known(id) && !picks.has(id) && !own.has(id) && !add.includes(id))
+      .map((id) => `weights: the ${rubric} rubric doesn't ask "${id}", so its weight does nothing (put it in "add" too)`),
   ];
 }
 
@@ -218,17 +223,21 @@ function ownCheckProblems({ id, ...check }) {
 
 // ---- sharing one ---------------------------------------------------------------------------------------------------
 
+/** Bytes as text that fits in a link and in a command, and back. */
+export const textOfBytes = (bytes) =>
+  btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+export const bytesOfText = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
 /** A rubric as one short piece of text that fits in a link and in a command. A plain rubric is just its name. */
 export function rubricCode(custom) {
   const rubric = only(custom, RUBRIC_SETTINGS);
   const changed = Object.keys(rubric).filter((key) => key !== 'rubric');
   if (!changed.length) return rubricName(rubric);
   if (changed.length === 1 && rubric.strict) return `${rubricName(rubric)}+strict`;
-  const bytes = new TextEncoder().encode(JSON.stringify(rubric));
-  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
+  return textOfBytes(new TextEncoder().encode(JSON.stringify(rubric)));
 }
 
 /** Reads a rubric back from its name, its code or a link that ends in one: { custom } or { problem }. */
@@ -238,8 +247,7 @@ export function readRubric(text) {
   if (Object.hasOwn(RUBRICS, name) && (strict === undefined || strict === 'strict')) return { custom: { rubric: name, ...(strict && { strict: true }) } };
   let custom;
   try {
-    const bytes = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-    custom = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    custom = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytesOfText(code)));
   } catch {
     return { problem: code.length > 30 ? 'That rubric is damaged or cut short. Copy the whole link or code again.' : `${unknownRubric(code)}.` };
   }

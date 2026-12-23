@@ -39,6 +39,21 @@ Version 8, December 2026. Each number is one fresh Sonnet agent. "Plain review" 
 - **A third of the bugs still get past any one grader.** Nobody found an option that breaks when it's `undefined`, a callback called twice, or a text treated as a list. For code that matters, run it twice.
 - **What this doesn't show:** the brief was changed after seeing the first round on these same projects, so new ones may go a little worse. The agents were told not to look anything up, but a model may remember some later fixes; that would help all three columns alike.
 
+## Version 8.3: how much a `part` costs
+
+December 2026. A grade fell with the time somebody spent on it: two graders gave one project of 10,000 lines 83 and 76, and the one who looked for longer gave the 76. So `part` and `note` now go by how often people meet a problem, and `part` earns three quarters instead of half. The same answers, with both ways of counting:
+
+| Project | Grader | 8.2 | 8.3 |
+|---|---|---|---|
+| a tool of 10,000 lines | the first | B (83) | B (89) |
+| the same | the second, more thorough | C (76) | B (85) |
+| Code Grader 8.2 | thorough | C (74) | B (87) |
+| `ledger` and `notes`, bugs planted | three graders | F | F |
+
+One pair is thin evidence. What it can't show is whether two graders agree more often now; for that, somebody has to grade many projects twice. The last row matters as much: every failed check costs what it did.
+
+Three fresh agents used the new wording. Haiku found 8 of 8 in `ledger`, and Sonnet 8 of 8 in `notes`, but called a wrong second page a `part`, although every page after the first was wrong. The check now says that a `part` takes unusual input. With that, another Sonnet agent found 8 of 8 in `notes` and failed the page.
+
 ## Version 8.2: a new question, shorter wording, and what a problem can do
 
 December 2026. `keeps-secrets` is new, and the brief says several things in fewer words. One fresh Sonnet agent each: 8 of 8 in `ledger`, and 8 of 8 with the `security` rubric, where the leaked password was found under the new question. For the ledger, which handles no secrets, the agent set the question aside in one line. Two runs can show that nothing broke, not that it got better.

@@ -4,7 +4,7 @@ import { isAside, isTest } from './files.mjs';
 const TASK =
   /(^|\/)(assignment|homework|exercise|coursework|problem[-_ ]?set|pset|kata|instructions?|take[-_ ]?home)[^/]*\.(md|txt|pdf|rst|docx?)$|(^|\/)\.exercism\//i;
 const TASK_WORDS =
-  /\b(homework|coursework|assignment \d|(this|our|the) assignment|problem set|code kata|take-home (test|assignment|exercise|challenge)|coding challenge|for (my|a|the) (course|class)|cs50|exercism|advent of code)\b/i;
+  /\b((my|our|this|the) (homework|coursework)|(homework|assignment) #?\d|(this|our|the) assignment|problem set|code kata|take-home (test|assignment|exercise|challenge)|coding challenge|for (my|a|the) (course|class)|cs50|exercism|advent of code)\b/i;
 const AI_NOTES =
   /(^|\/)(AGENTS|CLAUDE|GEMINI)\.md$|(^|\/)\.(cursorrules|windsurfrules|clinerules)$|(^|\/)\.(cursor|claude|windsurf|kiro)\/|(^|\/)copilot-instructions\.md$/;
 const AI_WROTE =
@@ -13,6 +13,15 @@ const AI_AUTHOR = /\b(claude|copilot|cursor|codex|devin|lovable|gemini)\b.*(\[bo
 const GOES_LIVE =
   /(^|\/)(Dockerfile|Containerfile|Procfile|fly\.toml|vercel\.json|netlify\.toml|render\.ya?ml|railway\.(json|toml)|app\.ya?ml|serverless\.ya?ml|wrangler\.(toml|jsonc?)|Chart\.yaml)$|(^|\/)(k8s|kubernetes|helm|terraform|deploy(ment)?)\//i;
 const YEARS = 365 * 24 * 3600 * 1000;
+
+/** What a README says about the project itself: its opening, without the tables, lists, quotes and code that may be about anything. */
+const openingOf = (readme) =>
+  readme
+    .replace(/```[^]*?(```|$)/g, '')
+    .split('\n')
+    .filter((line) => !/^\s*([|>*+-]|\d+[.)]\s)/.test(line))
+    .join('\n')
+    .slice(0, 1500);
 
 /** The share of the latest changes, up to 100, that an AI wrote or helped to write. */
 function aiShare(commits) {
@@ -39,7 +48,7 @@ export function suggest({ files, kinds = [], facts = {}, commits = [], branch = 
       why: `the branch ${branch.name} has ${branch.ahead} ${branch.ahead === 1 ? 'commit' : 'commits'} that ${branch.base} doesn't`,
     },
     task && { rubric: 'learning', why: `there is a task to compare it with (${task})` },
-    !task && TASK_WORDS.test(readme.slice(0, 3000)) && { rubric: 'learning', why: 'the README talks about a course or a challenge' },
+    !task && TASK_WORDS.test(openingOf(readme)) && { rubric: 'learning', why: 'the README talks about a course or a challenge' },
     share >= 0.3 && { rubric: 'ai-built', why: `an AI had a hand in ${Math.round(100 * share)}% of the latest changes` },
     isRun && live && { rubric: 'launch', why: `it is set up to go live (${live})` },
     kinds.includes('service') && { rubric: 'security', why: 'others can reach it over a network' },

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { KINDS } from '../src/checks.mjs';
 import { factFor } from '../src/facts.mjs';
 import { worthReading } from '../src/files.mjs';
+import { alsoRead, brief } from '../src/render.mjs';
 import { scan } from '../src/scan.mjs';
 
 const project = (files) => scan(Object.entries(files).map(([path, text]) => ({ path, text })));
@@ -103,6 +105,18 @@ test('style, size, copies and license are settled from the files', () => {
   assert.equal(fact({ LICENSE: 'MIT' }, 'license'), 'pass');
 });
 
+test('what there is nothing of is not judged', () => {
+  assert.equal(fact({}, 'small-units'), 'na', 'no functions');
+  assert.notEqual(fact({ 'src/app.py': 'import torch\n', 'requirements.txt': '# later\n' }, 'locked-deps'), 'pass', 'an empty list locks nothing');
+});
+
+test('code that a tool has pressed together is not graded', () => {
+  const pressed = `var a=1;${'b(a);'.repeat(1200)}`;
+  const { generated, size } = project({ 'src/app.js': 'go();\n', 'src/packed.js': pressed, 'src/long.js': pressed.replaceAll(';', ';\n') });
+  assert.deepEqual([generated, size.files], [['src/packed.js'], 2], "the same with line breaks is somebody's work");
+  assert.deepEqual(project({ 'src/app.js': 'go();\n', 'data/big.txt': pressed }).generated, [], 'and a text is no code');
+});
+
 test('upkeep is read from the history, bots left out', () => {
   const now = Date.parse('2026-12-01');
   const facts = (...commits) => {
@@ -179,10 +193,12 @@ test('a lead is cleared by what is further on: the rest of the call, the block o
 });
 
 test('a made-up key in a test is no leak, and a pattern or a schema is no address', () => {
-  const pem = (body) => `KEY = "-----BEGIN PRIVATE KEY-----\\n${body}\\n-----END PRIVATE KEY-----"\n`;
+  const BEGIN = ['-----BEGIN', 'PRIVATE KEY-----'].join(' '); // in pieces, so that this file is no lead itself
+  const KEY = 'MIIEvQIBADAN'.repeat(5);
+  const pem = (body) => `KEY = "${BEGIN}\\n${body}\\n"\n`;
   assert.equal(leadsIn('tests/test_a.py', pem('YQ==')).secrets, undefined);
-  assert.deepEqual(leadsIn('tests/test_a.py', pem('MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7')).secrets, [1]);
-  assert.deepEqual(leadsIn('certs/a.key', '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n').secrets, [1]);
+  assert.deepEqual(leadsIn('tests/test_a.py', pem(KEY)).secrets, [1]);
+  assert.deepEqual(leadsIn('certs/a.key', `${BEGIN}\n${KEY}\n`).secrets, [1]);
   assert.equal(leadsIn('src/a.py', 'HOST = re.compile(r"https://git\\.shop\\.io/(.*)")\n').settings, undefined);
   assert.equal(leadsIn('src/a.js', 'const c = {"$schema": "https://docs.shop.io/schema.json"};\n').settings, undefined);
   assert.deepEqual(leadsIn('src/a.js', 'const api = "https://api.shop.io/v1";\n').settings, [1]);
@@ -243,6 +259,60 @@ test('the kind of project is guessed from what it is, not from what it is called
   assert.deepEqual(kinds({ 'package.json': '{"exports": "./i.js", "devDependencies": {"hono": "4"}}', 'i.js': 'go();' }), ['library']);
   assert.deepEqual(kinds({ 'notes.py': 'print(1)\n' }), []);
   assert.deepEqual(scan([{ path: 'train.py', text: 'import torch\n' }], { kinds: [] }).kinds, [], 'none means none');
+});
+
+test('every kind there is can be told from its files', () => {
+  const signs = {
+    service: { 'go.mod': 'module a\n\nrequire github.com/gin-gonic/gin v1\n' },
+    web: { 'index.html': '<p>' },
+    library: { 'package.json': '{"main": "a.js"}' },
+    cli: { 'src/__main__.py': 'run()\n' },
+    ml: { 'src/a.py': 'import torch\n' },
+  };
+  assert.deepEqual(Object.keys(signs), Object.keys(KINDS), 'a new kind needs its signs in scan.mjs');
+  for (const [kind, files] of Object.entries(signs)) assert.deepEqual(project({ 'src/b.js': 'go();\n', ...files }).kinds, [kind]);
+});
+
+test('what tests, examples and other files name does not make the kind of a project', () => {
+  const kinds = (files) => project({ 'src/a.py': 'x = 1\n', ...files }).kinds;
+  assert.deepEqual(kinds({ 'tests/app/package.json': '{"dependencies": {"express": "5"}}' }), []);
+  assert.deepEqual(kinds({ 'notes.json': '{"dependencies": {"express": "5"}}' }), [], 'only a manifest says what is used');
+  assert.deepEqual([kinds({ 'examples/index.html': '<p>' }), kinds({ 'index.html': '<p>' })], [[], ['web']]);
+});
+
+test('other commands are read from the manifest, the documents and CI, and from nowhere else', () => {
+  const found = (files) => project({ 'src/a.js': 'go();\n', ...files }).commands;
+  assert.deepEqual(found({ 'package.json': '{"scripts": {"build": "tsc", "lint": "x", "release": "y", "build\\n## 9": "z"}}' }), [
+    'npm run build',
+    'npm run lint',
+  ]);
+  assert.deepEqual(found({ 'README.md': 'First:\n\n    $ make setup\n    cargo build --release\n' }), ['make setup', 'cargo build --release']);
+  assert.deepEqual(found({ 'src/b.js': 'make setup\n', 'docs/a.md': 'make setup\n' }), []);
+  const began = Date.now();
+  found({ 'README.md': `# a\n${' \n'.repeat(20_000)}b\n` });
+  assert.ok(Date.now() - began < 2000, 'however many blank lines there are');
+});
+
+test('small files that write, delete or start something are named beside the big ones', () => {
+  const file = (n) => lines(n, (i) => `const c${i} = ${i};`);
+  const quiet = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`src/big${i}.js`, file(900)]));
+  const swap = 'fs.writeFileSync(a, b);\nfs.unlinkSync(a);\n';
+  const { read, ...rest } = project({ ...quiet, 'src/swap.js': swap, 'src/find.js': 'const m = /x/.exec(text);\n' });
+  assert.deepEqual(
+    alsoRead(read).map((f) => f.path),
+    ['src/swap.js'],
+  );
+  assert.match(brief({ read, ...rest }), /\. Also these, because they write, delete or start something: src\/swap\.js \(3\)\n/);
+});
+
+test('code that looks for something risky does nothing risky', () => {
+  const found = (path, text) => Object.keys(leadsIn(path, text));
+  assert.deepEqual(found('src/a.js', 'const RISKY = /\\beval\\(|jwt\\.decode\\(|x/;\nif (/exec\\(/.test(line)) warn();\n'), []);
+  assert.deepEqual(found('src/a.js', 'const n = a / eval(b) / c;\n'), ['injection'], 'a division is no pattern');
+  assert.deepEqual(found('src/a.py', "RISKY = re.compile(r'\\beval\\(')\n"), []);
+  assert.deepEqual(found('src/a.py', 'eval(x)\n'), ['injection']);
+  assert.deepEqual(found('src/a.js', "import { execFile, spawn } from 'node:child_process';\nspawn('git', [name]);\n"), [], 'no shell, no injection');
+  assert.deepEqual(found('src/a.js', 'spawn(line, { shell: true });\nexecSync(line);\n'), ['injection']);
 });
 
 test('the first files to read come from all parts of a project', () => {

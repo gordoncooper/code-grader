@@ -1,5 +1,34 @@
 # Changelog
 
+## 8.3.0
+Code Grader graded itself and got a C. This fixes what it found, in the tool and in its own instructions.
+
+**Grades go up a little.** `part` earns three quarters of a check's points instead of half. A more thorough grader finds more small things, and that alone could cost a project a letter. Two grades of one project by different graders were 7 points apart (83 and 76) and are 4 apart now (89 and 85). Failed checks cost as much as before. New: while a blocker is only partly right and can still cost somebody data, money or a secret, the grade is a B at most.
+
+**The `tests` command is safer**
+- It no longer damages files that aren't in UTF-8. Before, letters like é came out broken.
+- A file that was cut short by a crash is restored on the next run.
+- Your keys stay out, whatever they're called. The project's code sees `PATH`, `HOME` and the like; `--env NAME` passes on more.
+- A server that the tests leave running no longer uses up all the time, and is stopped.
+- It warns when a command seems to fail on any change at all, such as a check that a build is up to date.
+- `--after N` tries other mistakes than last time, and `--in` says when there is no such file.
+
+**The project being graded has less say**
+- Checks from a project's `code-grade.json` are quoted in the brief as its own words, with a warning to follow nothing else in them. The brief also names the checks that the project leaves out.
+- When git won't open a folder, it stops and says why, instead of grading files that git ignores.
+- Under `secrets`, the report shows only the place, never the line. Elsewhere it also hides passwords in XML, in folded YAML and on command lines.
+
+**On the website**
+- Changing an answer from Fail to Partly keeps every finding, and a detour over Pass brings them back.
+- In the rubric editor, a check of your own can be set to any weight.
+- The keyboard stays where it was when the page redraws.
+
+**Clearer instructions**
+- `part` or `note`, and `part` or `fail`, go by how often people meet a problem.
+- Small files that write, delete or start something are named in the reading list.
+- Fewer false hints: patterns that only look for risky code, and programs started without a shell. `learning` is only suggested when the README's opening is about a course.
+- `--rubric change` asks since when. A weight for a check that the rubric doesn't ask is an error now, and an `ignore` that matches nothing is pointed out.
+
 ## 8.2.0
 The worst problems come first, and one new question.
 

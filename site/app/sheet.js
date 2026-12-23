@@ -4,7 +4,7 @@ import { checksView } from './checks.js';
 import { button, copy, download, h } from './dom.js';
 import { fixesView, othersView, partsView } from './results.js';
 import { scaleView } from './scale.js';
-import { KIND, count, listed, nameOf } from './words.js';
+import { count, listed, nameOf } from './words.js';
 
 const { KINDS, RUBRICS, questionOf, report, rubricCode, rubricName } = codeGrader;
 
@@ -27,11 +27,16 @@ export function sheetView(work) {
     (g.letter ? slots.fixes : slots.parts).after(answers.el);
   }
 
+  /** Draws it all again. An open menu stays open, and whoever works with the keyboard stays on the field they were on. */
   function draw() {
+    const at = document.activeElement?.dataset.field;
+    const isOpen = Boolean(page.querySelector('.kinds')?.open);
     const g = work.grade();
     fill('project', projectView(work, g, act));
+    page.querySelector('.kinds').open = isOpen;
     checks.draw(g);
     refresh(g);
+    if (at) page.querySelector(`[data-field="${at}"]`)?.focus({ preventScroll: true });
   }
 
   const act = {
@@ -127,25 +132,24 @@ function questionPicker(work, act) {
   const options = Object.entries(RUBRICS).map(([name, { asks }]) => h('option', { value: name, selected: plain && rubricName(work.custom) === name }, asks));
   const mine = work.custom;
   const onchange = (e) => act.ask(e.target.value ? { rubric: e.target.value } : mine);
-  return h('label', { class: 'question' }, h('span', {}, 'The question'), h('select', { onchange }, own, options));
+  return h('label', { class: 'question' }, h('span', {}, 'The question'), h('select', { onchange, 'data-field': 'question' }, own, options));
 }
 
 /** What kind of project it is. The page has guessed; a wrong guess asks the wrong checks. */
 function kindPicker(work, act) {
-  const option = ([k, about]) => {
+  const option = ([k, { name, about }]) => {
     const onchange = (e) => {
       work.kinds = Object.keys(KINDS).filter((x) => (x === k ? e.target.checked : work.kinds.includes(x)));
       act.changed();
-      document.querySelector('.kinds').open = true;
     };
     return h(
       'label',
       {},
-      h('input', { type: 'checkbox', checked: work.kinds.includes(k), onchange }),
-      h('span', {}, h('b', {}, KIND[k]), h('small', {}, about)),
+      h('input', { type: 'checkbox', checked: work.kinds.includes(k), onchange, 'data-field': `kind-${k}` }),
+      h('span', {}, h('b', {}, name), h('small', {}, about)),
     );
   };
-  const kinds = work.kinds.map((k) => KIND[k]);
+  const kinds = work.kinds.map((k) => KINDS[k].name);
   return h(
     'details',
     { class: 'kinds' },

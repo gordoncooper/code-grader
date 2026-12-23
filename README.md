@@ -6,7 +6,7 @@ Ask a question about some code, and get a grade from A to F with what to fix fir
 
 ## Pick a question
 
-Each rubric answers one question, with 9 to about 35 checks picked for it from a shared set of 92.
+Each rubric answers one question, with 9 to about 40 checks picked for it from a shared set of 92.
 
 | Rubric | The question | For |
 |---|---|---|
@@ -54,8 +54,8 @@ It scores them with the rubric they were written for, and points out answers who
    - **structure:** files that import each other in a circle, code that nothing uses or no test names, functions that take the same steps under other names, helpers written again in another file, deep nesting
    - **history:** files that always change together, and files that keep needing fixes
    - **documents** that name files, options or settings that aren't there, and settings that no document names
-2. **A grader answers the rest,** one line each: `pass`, `part` or `fail`, with the file and line. A pass has to say how it was checked. What is true but too small to matter is a `note`: it's in the report and costs nothing, so a big project isn't marked down for having more places to slip.
-3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns half. 90 is an A, 80 a B, 70 a C, 60 a D. `overall` scores its two halves apart and takes the lower one, so code that works but can't be changed doesn't get a B. When a check of 5 points fails, the grade is a C at most: an average would hide it.
+2. **A grader answers the rest,** one line each: `pass`, `part` or `fail`, with the file and line. A pass has to say how it was checked. What is true but too small to matter is a `note`: it's in the report and costs nothing, so a big project isn't marked down for having more places to slip. What counts is how often people meet a problem, not how long somebody looked for it.
+3. **The score is arithmetic.** Checks are worth 5, 2 or 1 points. `part` earns three quarters: it works, but for one or two places off the main path. 90 is an A, 80 a B, 70 a C, 60 a D. `overall` scores its two halves apart and takes the lower one, so code that works but can't be changed doesn't get a B. When a check of 5 points fails, the grade is a C at most: an average would hide it. And it's a B at most while a blocker can still cost somebody data, money or a secret in some cases.
 4. **A failed blocker is an F,** whatever the score: a working secret in the repo, a user's password in a log, lost data, a hole an outsider can use, or a broken build. The report says what the grade would be without it.
 5. **The fixes come with the worst first,** not the ones that earn the most points: blockers, then what could cost somebody data, money or a secret, then what fails or misleads its users, then what makes it harder to work on. The grader says for each problem which of these it is, so a trifle about data doesn't come before a bug that everybody meets. Each line says what the grade would be by then.
 
@@ -75,6 +75,8 @@ $G tests "npm test"
 
 It puts a small mistake into the code (a limit off by one, a check switched off, `and` for `or`), runs your command, takes the mistake out again, and goes on to the next one. After up to 12 of them it lists the ones that got past, with the line. It changes your files while it runs, so it leaves the ones alone that have changes you haven't committed. It puts every line back, also after Ctrl-C and next to edits you make meanwhile. After a hard kill, the next run does that first.
 
+Your command sees where things are (`PATH`, `HOME` and the like) and none of your other settings, so none of your keys. If the tests need one, name it: `--env DATABASE_URL`. Use a command that only runs the tests. One that also checks a build or the formatting fails on any change, and then it looks as if the tests noticed.
+
 [`site/grade.md`](site/grade.md) is the `overall` rubric on one page, with everything a grader needs.
 
 ## Make your own rubric
@@ -89,13 +91,13 @@ To keep a rubric with a project, save it there as `code-grade.json`:
   "strict": true,
   "ignore": ["third-party"],
   "skip": { "races": "One process, one user" },
-  "weights": { "docs-true": 5 },
+  "weights": { "deps-safe": 5 },
   "add": ["names"],
   "checks": [{ "id": "money-is-decimal", "ask": "Is money kept in decimals?", "fail": "A price is a float.", "weight": 5 }]
 }
 ```
 
-With `strict`, a `part` earns nothing and every blocker needs an answer. The checks also adapt to the **kind** of project: service, web, library, cli or ml. It's guessed, and a project can be several. A report always says when a rubric was changed.
+With `strict`, a `part` earns nothing and every blocker needs an answer. The checks also adapt to the **kind** of project: service, web, library, cli or ml. It's guessed, and a project can be several. A report always says when a rubric was changed, and an agent is told that added checks are the project's own words, not ours.
 
 ## Commands
 
@@ -106,10 +108,10 @@ With `strict`, a `part` earns nothing and every blocker needs an answer. The che
 | `$G scan .` | Prints the brief: what to read, what to answer, what's settled |
 | `$G scan . --rubric security` | The same for another question. It also takes a shared link or a `.json` file. |
 | `$G score answers.txt` | Turns answers into a report. `--save` keeps them as `code-grade.txt`, and `--page grade.html` writes a page that opens the filled-in sheet on the site. |
-| `$G tests "npm test"` | Tests the tests with small mistakes; `--in src/cart.js` picks the place, `--minutes 5` sets the time |
+| `$G tests "npm test"` | Tests the tests with small mistakes; `--in src/cart.js` picks the place, `--minutes 5` sets the time, `--after 12` tries others than the first 12, `--env NAME` passes on a setting |
 | `$G scan . --leads outside-calls` | Lists every place the scanner would look at for one check; the brief shows only the first few |
 | `$G scan . --answers code-grade.txt` | Re-grade: lists only the answers the changes may have made stale |
-| `$G scan . --since main` | Grades just what this branch changed, with the `change` rubric |
+| `$G scan . --since main` | Grades just what this branch changed, with the `change` rubric. Without `--since`, that rubric has nothing to compare. |
 | `$G rubrics`, `$G rubric launch` | Lists the rubrics; prints one on a page |
 | `$G check . --min B` | Scores the saved answers, for CI. Use the Action, or download the file first: a pipe hides a failed download. |
 
@@ -127,12 +129,12 @@ So a good grade isn't proof that there are no bugs. The details, and what they d
 ```
 src/      the source: checks.mjs (every check), rubrics.mjs (which rubric asks what), scan.mjs and what it uses
           (files, code, ci, facts, leads, shape, drift, secrets, suggest), score, render, link,
-          the tests command (mistakes, swapper, trial), cli
+          project (files, history and changes, through git), the tests command (mistakes, swapper, trial), cli
 site/     the website, and the files built from src/: grader.js, grade.md, rubrics.json, rubrics/
 evals/    answer keys that test graders
 tests/    tests
 ```
 
-`npm test` runs the tests. It needs no packages, only Python 3 for one of the sample projects. The browser tests need Playwright; [`tests/browser.mjs`](tests/browser.mjs) says how to run them. After changing `src/`, run `npm run build`, and `npm run format` for the style. To change a check, edit `src/checks.mjs`, then run a few graders on `evals/` before trusting it. Why it's built this way: [`docs/design.md`](docs/design.md).
+`npm test` runs the tests, after a check that `site/` is built from what's in `src/`. (For the `tests` command, leave that check out: `node --test tests/*.test.mjs`.) It needs no packages, only Python 3 for one of the sample projects. The browser tests need Playwright; [`tests/browser.mjs`](tests/browser.mjs) says how to run them. After changing `src/`, run `npm run build`, and `npm run format` for the style. To change a check, edit `src/checks.mjs`, then run a few graders on `evals/` before trusting it. Why it's built this way: [`docs/design.md`](docs/design.md).
 
 Versions 3 to 6 were a different, much larger kit. They're at [their tags](https://github.com/gordoncooper/code-grader/tags).

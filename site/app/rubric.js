@@ -3,10 +3,9 @@ import { button, copy, copyBox, h, openDialog } from './dom.js';
 import { icon } from './icons.js';
 import { meanings } from './scale.js';
 import { agentPrompt } from './start.js';
-import { AREA_ASKS, KIND, asButtons, count } from './words.js';
+import { AREA_ASKS, asButtons, count } from './words.js';
 
-const { AREAS, CHECKS, RUBRICS, WEIGHTS, checksFor, customProblems, isGentle, picksOf, questionOf, rubricCode, rubricName } = codeGrader;
-const ALL_KINDS = ['service', 'web', 'library', 'cli', 'ml'];
+const { AREAS, CHECKS, KINDS, PART, RUBRICS, WEIGHTS, checksFor, customProblems, isGentle, picksOf, questionOf, rubricCode, rubricName } = codeGrader;
 const COUNTS = { 5: 'A lot (5 points)', 2: 'Normal (2)', 1: 'A little (1)' };
 const NO_REASON = 'Not needed here';
 
@@ -76,7 +75,7 @@ function headView(custom, changed) {
 }
 
 function areas(custom, on) {
-  const all = checksFor({ kinds: ALL_KINDS, custom: { ...custom, skip: {} } });
+  const all = checksFor({ kinds: Object.keys(KINDS), custom: { ...custom, skip: {} } });
   return Object.entries(AREAS)
     .map(([id, name]) => ({ id, name, checks: all.filter((c) => c.area === id) }))
     .filter(({ checks }) => checks.length)
@@ -95,7 +94,8 @@ function areas(custom, on) {
 }
 
 function ruleView(c, custom, { changed, redraw }) {
-  const standard = picksOf(custom.rubric).get(c.id)?.weight ?? 2; // what an added check counts
+  const mine = custom.checks.find((own) => own.id === c.id);
+  const standard = (mine ?? picksOf(custom.rubric).get(c.id))?.weight ?? 2; // what an added check counts
   const setWeight = (e) => {
     const points = Number(e.target.value);
     if (points === standard) delete custom.weights[c.id];
@@ -137,7 +137,7 @@ function ruleView(c, custom, { changed, redraw }) {
       {},
       h('p', { class: 'q' }, c.ask, c.blocker ? h('em', { title: 'A fail here makes the whole grade an F' }, 'Must pass') : null),
       h('p', {}, `Fails if: ${asButtons(c.fail)}`),
-      c.kinds ? h('p', {}, `Only asked about a ${c.kinds.map((k) => KIND[k]).join(', or a ')}.`) : null,
+      c.kinds ? h('p', {}, `Only asked about a ${c.kinds.map((k) => KINDS[k].name).join(', or a ')}.`) : null,
       why,
     ),
     h('label', { class: 'counts' }, 'Counts', h('select', { 'aria-label': `How much ${c.id} counts`, onchange: setWeight }, points)),
@@ -155,7 +155,7 @@ function ruleView(c, custom, { changed, redraw }) {
 
 /** The checks that only other rubrics have, to add one, and a way to write your own. */
 function bankView(custom, { redraw }) {
-  const used = new Set(checksFor({ kinds: ALL_KINDS, custom: { ...custom, skip: {} } }).map((c) => c.id));
+  const used = new Set(checksFor({ kinds: Object.keys(KINDS), custom: { ...custom, skip: {} } }).map((c) => c.id));
   const rest = CHECKS.filter((c) => !used.has(c.id));
   const list = h('ul');
   const add = (id) => () => {
@@ -225,7 +225,7 @@ function writeOwn(custom, redraw) {
 
 function shareView(custom, use) {
   const code = rubricCode(custom);
-  const checks = checksFor({ kinds: ALL_KINDS, custom });
+  const checks = checksFor({ kinds: Object.keys(KINDS), custom });
   const isChanged = !Object.hasOwn(RUBRICS, code);
   const link = `${location.origin}${location.pathname}#r=${code}`;
   return h(
@@ -250,9 +250,15 @@ function shareView(custom, use) {
       {},
       custom.strict
         ? 'A pass earns all the points of a check. Anything else earns none.'
-        : 'A pass earns all the points of a check, and "partly" earns half. The grade is the share you earn:',
+        : `A pass earns all the points of a check, and "partly" earns ${100 * PART}% of them. The grade is the share you earn:`,
     ),
     meanings(custom),
-    isGentle(custom) ? null : h('p', {}, 'When a check that counts a lot fails, the grade is a C at most. When a must-pass check fails, it is an F.'),
+    isGentle(custom)
+      ? null
+      : h(
+          'p',
+          {},
+          'When a check that counts a lot fails, the grade is a C at most. When a must-pass check fails, it is an F, and while one is only partly right and can cost somebody data, money or a secret, it is a B at most.',
+        ),
   );
 }

@@ -405,14 +405,87 @@ test('a repo that never answers is given up on', async () => {
   assert.ok(await page.getByRole('button', { name: 'Start grading' }).isEnabled());
 });
 
-test('a change of mind drops the old words, and replaces every earlier answer', async () => {
+test('a change of mind keeps every problem told, and brings them back after a detour', async () => {
+  const { page, problems } = await open();
+  await scanSample(page);
+  await paste(
+    page,
+    `main-paths fail users ledger/reports.py:22 | The last day is left out | Use < following
+main-paths part ledger/book.py:20 | A total is rounded twice | Round once
+main-paths note ledger/book.py:3 | A name is spelled in two ways | Use one`,
+  );
+  const check = page.locator('#check-main-paths');
+  const told = async () => [
+    await check.getByText('The last day is left out').count(),
+    await check.getByText('A total is rounded twice').count(),
+    await check.getByText('A name is spelled in two ways').count(),
+  ];
+  await answer(page, 'main-paths', 'Partly');
+  assert.ok((await told()).every((n) => n > 0));
+  await answer(page, 'main-paths', 'Pass');
+  assert.deepEqual(await told(), [0, 0, 0]);
+  await answer(page, 'main-paths', 'Fail');
+  assert.ok((await told()).every((n) => n > 0));
+  await page.waitForFunction(() => location.hash.startsWith('#g='));
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page.locator('#check-main-paths .found').first().waitFor({ state: 'attached' });
+  assert.equal(await page.locator('#check-main-paths .found').count(), 3, 'and so does the link');
+  assert.deepEqual(problems, []);
+});
+
+test('whoever works with the keyboard stays where they were', async () => {
   const { page } = await open();
   await scanSample(page);
-  await paste(page, 'bad-input fail ledger/book.py:20 | First trouble | Fix\nbad-input part ledger/book.py:21 | Second trouble | Fix\n');
-  await (await unfold(page, 'bad-input')).locator('.found').first().waitFor();
-  await answer(page, 'bad-input', 'Pass');
-  assert.equal(await page.locator('#check-bad-input.pass').count(), 1);
-  assert.ok(!(await page.locator('#check-bad-input').innerText()).includes('trouble'));
+  const at = () => page.evaluate(() => document.activeElement.dataset.field);
+  await page.locator('.kinds summary').click();
+  await page.getByLabel(/^server or API/).focus();
+  await page.keyboard.press('Space');
+  assert.equal(await at(), 'kind-service');
+  assert.ok(await page.getByLabel(/^server or API/).isChecked());
+  await page.keyboard.press('Escape');
+  await page.getByLabel('The question').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(() => document.querySelector('.question select').value !== 'overall');
+  assert.equal(await at(), 'question');
+});
+
+test('only what a page can take in is read, and GitHub saying no is told in words', async () => {
+  const cors = { 'access-control-allow-origin': '*' };
+  const { page } = await open();
+  const blob = (path, size = 100) => ({ type: 'blob', path, size });
+  const many = Array.from({ length: 950 }, (_, i) => blob(`src/deep/f${i}.py`));
+  const tree = [...many, blob('main.py'), blob('huge.py', 1_000_001), blob('just.py', 1_000_000)];
+  await page.route('https://api.github.com/**/trees/**', (route) =>
+    route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ tree }) }),
+  );
+  const asked = [];
+  await page.route('https://raw.githubusercontent.com/**', (route) => {
+    asked.push(new URL(route.request().url()).pathname.split('/').slice(4).join('/'));
+    return route.fulfill({ status: 200, headers: cors, body: 'x = 1\n' });
+  });
+  await scanSample(page);
+  await page.getByText('This is a big repo: read 900 files of 953.').waitFor();
+  assert.deepEqual([asked.length, asked.includes('main.py'), asked.includes('just.py'), asked.includes('huge.py')], [900, true, true, false]);
+
+  const full = await open();
+  await full.page.route('https://api.github.com/**', (route) => route.fulfill({ status: 403, headers: cors, body: '{}' }));
+  await full.page.getByLabel('GitHub repo').fill('someone/ledger');
+  await full.page.getByRole('button', { name: 'Start grading' }).click();
+  await full.page.getByText('GitHub allows 60 lookups an hour without signing in, and they are used up.').waitFor();
+});
+
+test('the weight of a check somebody wrote can be changed to any other', async () => {
+  const { page } = await open();
+  const custom = { checks: [{ id: 'house-rule', ask: 'Does it follow the house rule?', fail: 'It does not', weight: 5 }] };
+  await page.goto(`${base}#r=${Buffer.from(JSON.stringify(custom)).toString('base64url')}`);
+  const pick = page.locator('.rule', { hasText: 'Does it follow the house rule?' }).locator('select');
+  assert.equal(await pick.inputValue(), '5');
+  const saved = () => page.evaluate(() => codeGrader.readRubric(location.hash).custom.weights);
+  await pick.selectOption('2');
+  assert.deepEqual(await saved(), { 'house-rule': 2 });
+  await pick.selectOption('5');
+  assert.equal(await saved(), undefined);
 });
 
 test('one file that fails stops the rest and says so', async () => {

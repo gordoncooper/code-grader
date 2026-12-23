@@ -45,7 +45,8 @@ const LEADS = [
   },
   {
     check: 'injection',
-    pattern: /shell\s*=\s*True|os\.(system|popen)\(|child_process|\bexecSync\(|Runtime\.getRuntime\(\)\.exec/,
+    // spawn and execFile start a program without a shell, so nothing in their arguments can become a command
+    pattern: /\bshell\s*[=:]\s*[Tt]rue|os\.(system|popen)\(|\bexecSync\(|\b(child_?process|cp)\.exec\(|Runtime\.getRuntime\(\)\.exec/i,
     means: 'runs a shell command',
   },
   {
@@ -294,18 +295,36 @@ const LIKE_A_METHOD = /^\s*(?:(?:async|static|readonly)\s+|[*#])*([\w$]+)\s*(?:<
 function withoutDeclared(lines, i) {
   const line = lines[i];
   const declared = DECLARED.exec(line);
-  if (declared) return line.replace(`${declared[1]}`, '_').replace(`${declared[1]}(`, '_(');
+  if (declared) {
+    const at = declared.index + declared[0].lastIndexOf(declared[1]); // the name itself, not the same letters in a type before it
+    return `${line.slice(0, at)}_${line.slice(at + declared[1].length)}`;
+  }
   const method = LIKE_A_METHOD.exec(line);
   const isMethod = method && !/^(if|for|while|switch|catch|return|function|await)$/.test(method[1]) && /^\s*(\{|:\s*[\w[{(])/.test(callAt(lines, i).after);
   return isMethod ? line.replace(method[1], '_') : line;
 }
 
+const PATTERN_CALL = /\b(re\.\w+|regexp\.\w+|Regex(::new|\.\w+)?|RegExp|Pattern\.\w+|preg_\w+)\(\s*[rR]?(["'`])(?:(?!\3).)*\3/g;
+
+/** The line without the insides of its patterns. Code that looks for `eval(` runs nothing. */
+function withoutPatterns(line, bare) {
+  let out = line.replace(PATTERN_CALL, (call) => call.replace(/["'`].*/s, '""'));
+  if (out !== line || !bare || !/\/.+\//.test(line)) return out;
+  // In the bare line a pattern is blank, and so is a string. A pattern is the one that starts with a slash.
+  for (const { index, 0: gap } of bare.matchAll(/ {2,}/g)) {
+    const hidden = line.slice(index, index + gap.length).trim();
+    if (/^\/[^/]/.test(hidden)) out = out.replace(hidden, () => '//');
+  }
+  return out;
+}
+
 const EXAMPLE = /^\s*(>>>|\.\.\. )/; // Python shows examples in its documents this way
 
 /** Whether line `i` is a lead by this rule. */
-function isLead({ pattern, unless, needs, whole }, lines, i, text) {
+function isLead({ pattern, unless, needs, whole }, lines, i, text, bare) {
   const line = lines[i];
   if (line.length > 500 || !pattern.test(line) || EXAMPLE.test(line) || !pattern.test(withoutDeclared(lines, i))) return false;
+  if (!pattern.test(withoutPatterns(line, bare?.[i]))) return false;
   if (!unless && !needs) return true;
   const parts = { call: () => callAt(lines, i).call, block: () => blockAt(lines, i), file: () => text, near: () => lines.slice(i, i + 4).join('\n') };
   const around = whole ? parts[whole]() : line;
@@ -338,8 +357,9 @@ export function findLeads(files, code, changed, others) {
       if (!new RegExp(rule.pattern, `${rule.pattern.flags}m`).test(text)) continue; // most files have none
       const lines = text.split('\n');
       const show = rule.within === 'bare' ? f.code.split('\n') : lines;
+      const bare = f.lang?.regex ? f.bare?.split('\n') : null;
       lines.forEach((_, i) => {
-        if (isLead(rule, lines, i, text)) (found[rule.check] ??= []).push({ path: f.path, n: i + 1, means: rule.means, line: show[i] });
+        if (isLead(rule, lines, i, text, bare)) (found[rule.check] ??= []).push({ path: f.path, n: i + 1, means: rule.means, line: show[i] });
       });
     }
   }

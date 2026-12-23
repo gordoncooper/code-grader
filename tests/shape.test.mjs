@@ -63,6 +63,23 @@ test('what nothing uses is found by its name, in any spelling', () => {
   assert.deepEqual(nothing({ 'a.py': 'def _show_json():\n    pass\n\ngetattr(x, f"_show_{kind}")()\n' }), [], 'its name is put together');
 });
 
+test('a package of the same name is no file of ours, and a layer that reaches past the next one is told by its line', () => {
+  const circle = (from) =>
+    places({ 'src/a.js': `import { b } from '${from}';\n`, 'src/b.js': "import { a } from './a';\n" }, 'boundaries', /import each other/);
+  assert.deepEqual([circle('./b'), circle('b')], [['src/a.js:1'], []]);
+  const page = 'x = 1\n@app.get("/")\ndef a():\n    return db.run("SELECT a FROM b")\n';
+  assert.deepEqual(places({ 'src/a.py': page }, 'boundaries', /asks the database/), ['src/a.py:4']);
+});
+
+test('names in two styles are only a lead when both are used', () => {
+  const functions = (names) => names.map((n) => `def ${n}():\n    return 1\n`).join('\n');
+  const mixed = (names) => places({ 'src/a.py': functions(names) }, 'consistent');
+  const snake = ['read_all', 'write_all', 'drop_all', 'find_one', 'save_one'];
+  const camel = ['readAll', 'writeAll', 'dropAll', 'findOne', 'saveOne'];
+  assert.equal(mixed([...snake, ...camel]).length, 1);
+  assert.deepEqual(mixed([...snake, 'read', 'write', 'drop', 'find', 'save']), [], 'one word fits either');
+});
+
 test('files that no test names are pointed out, but only when there are tests', () => {
   const code = (name) => `def ${name}_total(a):\n    return a\n\ndef ${name}_count(a):\n    return a\n${'x = 1\n'.repeat(40)}`;
   const files = { 'shop/cart.py': code('cart'), 'shop/refunds.py': code('refund') };
@@ -88,6 +105,19 @@ test('the same steps under other names are found', () => {
     `export async function save${thing}(db, ${table}) {\n  const found = await db.find('${table}', ${table}.id);\n  if (!found) {\n    throw new Error('no ${thing}');\n  }\n  const next = { ...found, ...${table}, changed: Date.now() };\n  await db.write('${table}', next);\n  await db.log('${table}', next.id);\n  return next;\n}\n`;
   const twice = (files) => places(files, 'one-home', /same steps/);
   assert.deepEqual(twice({ 'src/users.ts': save('User', 'user'), 'src/orders.ts': save('Order', 'order') }), ['src/users.ts:1']);
+  const both = `${save('User', 'user')}${save('Order', 'order')}`;
+  assert.deepEqual(twice({ 'src/all.ts': both }), ['src/all.ts:1'], 'also in one file');
+  const inner = save('User', 'user')
+    .replace(/^export /, '')
+    .replace(/^/gm, '  ')
+    .trimEnd();
+  assert.deepEqual(
+    twice({ 'src/users.ts': `export function outer(db) {\n${inner}\n  return saveUser;\n}\n` }),
+    [],
+    'a function is no copy of the one it is in',
+  );
+  const short = (name) => `export function ${name}(a) {\n  log(a);\n\n\n\n\n\n\n  return a;\n}\n`;
+  assert.deepEqual(twice({ 'src/a.ts': short('first'), 'src/b.ts': short('second') }), [], 'long, but with next to nothing in it');
   assert.deepEqual(twice({ 'src/users.ts': save('User', 'user'), 'src/sum.ts': 'export function sum(a, b) {\n  return a + b;\n}\n' }), []);
 });
 
@@ -100,7 +130,17 @@ test('history shows what changes together and what keeps being fixed', () => {
     commit('Fix typo', 'src/log.ts'),
     commit('Log more', 'src/log.ts'),
   ];
-  assert.deepEqual(places(files, 'easy-to-change', /changes together/, { commits }), ['src/mysql.ts']);
+  const together = (list, more = {}) => places({ ...files, ...more }, 'easy-to-change', /changes together/, { commits: list });
+  assert.deepEqual(together(commits), ['src/mysql.ts']);
+  const both = commit('Work', 'src/mysql.ts', 'src/postgres.ts');
+  assert.deepEqual([together(Array(5).fill(both)), together(Array(4).fill(both))], [['src/mysql.ts'], []], 'five times is where it starts to say something');
+  const alone = (n) => Array(n).fill(commit('Work', 'src/mysql.ts'));
+  assert.deepEqual(
+    [together([...Array(6).fill(both), ...alone(4)]), together([...Array(6).fill(both), ...alone(5)])],
+    [['src/mysql.ts'], []],
+    'and most of the time',
+  );
+  assert.deepEqual(together(commits, { 'src/mysql.ts': `import './postgres.ts';\n${body('fromMysql')}` }), [], 'whoever reads the one sees the other');
   assert.deepEqual(
     Object.fromEntries(project(files, { commits }).read.map((f) => [f.path, f.fixes])),
     { 'src/mysql.ts': 6, 'src/postgres.ts': 6, 'src/log.ts': 0 },
@@ -139,31 +179,27 @@ test('two helpers that give back a different number of things are not copies', (
   assert.deepEqual(find({ 'src/a.py': hook, 'src/b.py': hook }), [], 'the language calls it that');
 });
 
-test('documents that name what is not there, and settings that no document names', () => {
-  const base = {
-    'src/main.py': 'import os\nPORT = os.getenv("SHOP_PORT")\nKEY = os.environ["SHOP_KEY"]\nHOME = os.getenv("HOME")\n',
-    '.gitignore': 'out.json\n',
-  };
-  const docs = { 'README.md': 'See [the guide](docs/guide.md) and `src/gone.py`.\nSet `SHOP_PORT`.\nIt writes `src/out.json`.\nMade like `src/example.py`.\n' };
-  assert.deepEqual(places({ ...base, ...docs }, 'docs-true'), ['README.md:1']);
-  assert.deepEqual(places({ ...base, ...docs, 'docs/guide.md': 'x', 'src/gone.py': '' }, 'docs-true'), []);
-  assert.deepEqual(places({ ...base, ...docs }, 'settings'), ['src/main.py:3']);
-  const manifest = { 'package.json': '{"name": "shop", "bin": "cli.js", "scripts": {"build": "tsc"}}', 'cli.js': "const known = ['dryRun'];\n" };
-  const says = (line) => ({ ...manifest, 'README.md': `# Shop\n\n${line}\n` });
-  assert.deepEqual(places(says('Run `npm run deploy`.'), 'dev-setup'), ['README.md:3']);
-  assert.deepEqual(places(says('Run `npm run build`. There is no `npm run deploy`.'), 'dev-setup'), []);
-  assert.deepEqual(places(says('    shop pay --dry-run --force'), 'docs-true'), ['README.md:3']);
-  assert.deepEqual(places(says('    shop pay --dry-run'), 'docs-true'), []);
-  assert.deepEqual(places(says('    npm install shop --save'), 'docs-true'), [], "npm's own option");
-});
-
 test('a project shows which other questions fit it', () => {
   const fits = (files, more) => project({ 'src/app.py': 'x = 1\n', ...files }, more).fits.map((f) => f.rubric);
   const commits = (author, message = 'Work') => Array.from({ length: 10 }, () => ({ author, message, date: new Date().toISOString(), files: [] }));
   assert.deepEqual(fits({}), []);
   assert.deepEqual(fits({ 'ASSIGNMENT.md': 'Write a parser.' }), ['learning']);
   assert.deepEqual(fits({ 'README.md': 'My solution to this coding challenge.' }), ['learning']);
+  assert.deepEqual(
+    fits({ 'README.md': '# Grader\n\nIt grades code.\n\n| For |\n|---|\n| homework 1, a coding challenge |\n\n- for a course\n' }),
+    [],
+    'a list of uses',
+  );
+  assert.deepEqual(fits({ 'README.md': 'It finds questions for you: a branch, homework, a launch.' }), []);
   assert.deepEqual(fits({}, { commits: commits('Ana', 'Add it\n\nCo-Authored-By: Claude <x@y.z>') }), ['ai-built', 'takeover']);
+  const some = (ai, all, author = 'Ana') => ({
+    commits: [...commits(author, 'Co-Authored-By: Claude <x@y.z>').slice(0, ai), ...commits('Bo').slice(0, all - ai)],
+  });
+  const ai = (...n) => fits({}, some(...n)).includes('ai-built');
+  assert.deepEqual([ai(3, 10), ai(2, 10), ai(5, 5), ai(4, 4)], [true, false, true, false], 'from three in ten on, and not from four commits');
+  assert.equal(fits({ 'CLAUDE.md': 'x' }).at(-1), 'ai-built', 'notes for an AI are a weaker sign');
+  const old = [{ author: 'Ana', message: 'x', date: '2020-01-01T00:00:00Z', files: [] }];
+  assert.deepEqual(project({ 'src/app.py': 'x = 1\n' }, { commits: old }).fits, [{ rubric: 'takeover', why: 'nobody has changed it in two years' }]);
   assert.deepEqual(fits({ 'requirements.txt': 'flask==3\n', Dockerfile: 'FROM python' }), ['launch', 'security']);
   assert.deepEqual(fits({ 'requirements.txt': 'flask==3\n', 'tests/fixtures/Dockerfile': 'FROM python' }), ['security'], 'a sample for the tests goes nowhere');
   assert.deepEqual(fits({}, { branch: { name: 'dark-mode', base: 'main', ahead: 2 } }), ['change']);

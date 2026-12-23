@@ -31,6 +31,17 @@ test('a value with a telling name is hidden, in code and in settings', () => {
   for (const [path, all] of Object.entries(lines)) for (const line of all) assert.ok(!hideSecrets(line, { path }).includes(SECRET), line);
 });
 
+test('a value is hidden however a format writes it down', () => {
+  const hidden = (text, path) => hideSecrets(text, { path });
+  assert.equal(hidden('<password>correct horse</password>', 'settings.xml'), '<password>…</password>');
+  assert.equal(hidden('<name>correct horse</name>', 'settings.xml'), '<name>correct horse</name>');
+  assert.ok(!hidden('password: >-\n  correct\n  horse\nport: 1\n', 'a.yml').match(/correct|horse/));
+  assert.match(hidden('password: >-\n  correct\n  horse\nport: 1\n', 'a.yml'), /\nport: 1\n$/);
+  assert.equal(hidden('mysql -u root -pcorrect shop', 'run.md'), 'mysql -u root -p… shop');
+  assert.equal(hidden('docker login --password correct -u me', 'run.md').includes('correct'), false);
+  assert.equal(hidden('mkdir -p correct/horse', 'run.sh'), 'mkdir -p correct/horse');
+});
+
 test('ordinary code is quoted as it is', () => {
   for (const line of [
     'const total = items.reduce((n, i) => n + i.price, 0);',

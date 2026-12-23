@@ -14,6 +14,12 @@ const ASIDE_FILE =
 /** Whether a file is the project's own: not installed, built or generated. */
 export const isOwn = (path) => !IGNORED.test(path) && !GENERATED.test(path);
 
+/** A path as the project lists it: `old` for `./old/`, `/old` and `old/**`. */
+export const tidyPath = (path) => path.replace(/^(\.?\/)+|^\.$/, '').replace(/(\/\**)+$/, '');
+
+/** A line break or another hidden character. Nobody can cite a file with one in its name, and in a list it could look like a line of ours. */
+export const HIDDEN = /[\x00-\x1f\x7f\u2028\u2029]/;
+
 export const worthReading = (path) => isOwn(path) && !LOCKFILE.test(path);
 
 /** The path without Java's package folders: `org/springframework/samples/petclinic` holds no samples. */

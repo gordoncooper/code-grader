@@ -4,7 +4,10 @@ import { AREAS, CHECKS, KINDS } from '../src/checks.mjs';
 import { RUBRICS, WEIGHTS, checksFor, customProblems, picksOf, readRubric, rubricCode, withRubric } from '../src/rubrics.mjs';
 import { brief, handbook } from '../src/render.mjs';
 import { scan } from '../src/scan.mjs';
-import { AREA_ASKS, KIND, RUBRIC } from '../site/app/words.js';
+
+globalThis.codeGraderNoMain = true; // as a page has it: the packed script first, then the page's own modules
+await import('../site/grader.js');
+const { AREA_ASKS, RUBRIC } = await import('../site/app/words.js');
 
 const ids = (checks) => checks.map((c) => c.id);
 const NAMES = Object.keys(RUBRICS);
@@ -25,7 +28,7 @@ test('every check is a short question with a rule for failing it', () => {
 test('the website has words for everything in the bank', () => {
   assert.equal(new Set(CHECKS.map((c) => c.name)).size, CHECKS.length, 'names are unique');
   assert.deepEqual(Object.keys(RUBRIC), NAMES);
-  assert.deepEqual(Object.keys(KIND), Object.keys(KINDS));
+  for (const [kind, k] of Object.entries(KINDS)) assert.ok(k.name && k.about && k.tries, kind);
   assert.deepEqual(Object.keys(AREA_ASKS), Object.keys(AREAS));
 });
 

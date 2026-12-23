@@ -5,7 +5,7 @@ import { gist } from './results.js';
 import { letterTile } from './scale.js';
 import { AREA_ASKS, VERDICT, asButtons, count } from './words.js';
 
-const { HARM, harmOf, hideSecrets, isGentle, letterFor, parsePlace } = codeGrader;
+const { HARM, PART, harmOf, hideSecrets, isGentle, letterFor, parsePlace } = codeGrader;
 
 const isTrouble = (r) => r.verdict === 'fail' || r.verdict === 'part';
 const isOpen = (r) => r.verdict === 'open';
@@ -170,7 +170,9 @@ function effect(check, verdict, { strict, gentle }) {
   const all = count(check.weight, 'point');
   return {
     pass: `Earns ${check.weight === 1 ? 'its point' : `all ${all}`}.`,
-    part: strict ? 'Earns nothing, because this rubric is strict.' : `Earns half of its ${all}.`,
+    part: strict
+      ? 'Earns nothing, because this rubric is strict.'
+      : `Earns ${PART * check.weight} of its ${all}${check.blocker && !gentle ? ', and the grade is a B at most while it can cost somebody data, money or a secret' : ''}.`,
     fail: `Earns none of its ${all}${check.blocker ? ', and makes the whole grade an F' : check.weight > 2 && !gentle ? ', and the grade is a C at most' : ''}.`,
     na: 'Left out of the score.',
     skip: 'Left out of the score. With more than a quarter left out, there is no grade.',

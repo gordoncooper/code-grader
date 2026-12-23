@@ -1,11 +1,12 @@
 // The link to a filled-in sheet. The whole sheet is in it, behind the #, so it never reaches a server and needs none.
-import { SITE, toRead } from './render.mjs';
+import { SITE, alsoRead, toRead } from './render.mjs';
+import { textOfBytes } from './rubrics.mjs';
 
 /** What the link holds: the answers and the facts, with only the leads and the reading list that are still of use. */
 export function sheetState({ repo, sha, change = null, kinds, custom, scanned, answers }) {
   const answered = new Set(answers.map((a) => a.id));
   const leads = Object.fromEntries(Object.entries(scanned.leads).filter(([id]) => !answered.has(id)));
-  const read = toRead(scanned.read).map(({ path, lines, fixes }) => ({ path, lines, fixes }));
+  const read = [...toRead(scanned.read), ...alsoRead(scanned.read)].map(({ path, lines, fixes, reaches }) => ({ path, lines, fixes, reaches }));
   const isCut = scanned.isCut || Object.keys(leads).length < Object.keys(scanned.leads).length;
   return { repo, sha, change, kinds, custom, scanned: { ...scanned, leads, read, isCut }, answers };
 }
@@ -17,8 +18,7 @@ export async function linkTo(sheet) {
   const text = JSON.stringify(sheetState(sheet));
   const wrapped = await through(new CompressionStream('deflate'), new TextEncoder().encode(text));
   const bytes = wrapped.slice(2, -4); // without its header and checksum it's "deflate-raw", which Node 18 can't make
-  const binary = Array.from(bytes, (b) => String.fromCharCode(b)).join('');
-  return `#g=${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  return `#g=${textOfBytes(bytes)}`;
 }
 
 const asHtml = (text) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

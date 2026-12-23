@@ -9,6 +9,9 @@ const NAME =
 const QUOTED = new RegExp(`(${NAME}["'\`)\\]]*(?:\\s*:\\s*[\\w&<>' ]{1,40})?\\s*(?:=>|:=|[=:,(]|\\|\\||\\?\\?|\\bor\\b)\\s*)(["'\`])(?:(?!\\2).)+\\2`, 'gi');
 const IN_TEXT = new RegExp(`([?&;"'\`]\\s*${NAME}\\s*=\\s*)[^\\s&;"'\`]+`, 'gi'); // ?api_key=… in an address, Password=… in a connection string
 const SETTING = new RegExp(`(${NAME}["']?\\s*[:=]\\s*)\\S.*$`, 'gim');
+const FOLDED = new RegExp(`(${NAME}["']?\\s*:\\s*[|>][-+\\d]*[ \\t]*\\n)((?:[ \\t]+\\S.*(?:\\n|$))+)`, 'gi'); // YAML puts a long value on the lines below
+const ELEMENT = new RegExp(`(<(${NAME})\\b[^>]*>)[^<\\n]+(?=<|$)`, 'gim'); // <password>…</password>
+const ON_COMMAND_LINE = new RegExp(`(--?${NAME}[ =]|\\b(?:mysql\\w*|mariadb\\w*|sshpass)\\b[^\\n|;&]*?\\s-p)(?![\\s-])\\S+`, 'gi');
 const DOCKER_SETTING = new RegExp(`(${NAME}\\s+)[^\\s=].*$`, 'gim');
 
 /** `text` without the secrets in it. In a file of settings, values need no quotes; `strict` hides every value there is. */
@@ -18,7 +21,10 @@ export function hideSecrets(text, { path = '', strict = false } = {}) {
     .replace(LONG_KEY, (run) => (/[A-Z]/.test(run) && /[a-z]/.test(run) && /\d/.test(run) ? '…' : run))
     .replace(IN_ADDRESS, '$1…@')
     .replace(QUOTED, '$1$2…$2')
-    .replace(IN_TEXT, '$1…');
+    .replace(IN_TEXT, '$1…')
+    .replace(FOLDED, '$1  …\n')
+    .replace(ELEMENT, '$1…')
+    .replace(ON_COMMAND_LINE, '$1…');
   const lang = languageOf(path);
   if (!lang || lang.name === 'Shell') out = out.replace(SETTING, '$1…');
   if (/(^|\/)Dockerfile[^/]*$/.test(path)) out = out.replace(DOCKER_SETTING, '$1…');

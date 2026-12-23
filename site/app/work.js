@@ -5,11 +5,15 @@ const {
   HARM,
   RUBRICS,
   answerProblems,
+  bytesOfText,
+  changeNote,
   checksFor,
   commitIn,
   customProblems,
   excerpt,
   grade,
+  hasProblem,
+  holdsPlace,
   lineCounter,
   linkTo,
   parseAnswers,
@@ -26,6 +30,7 @@ const SAVE_AFTER = 250; // milliseconds
 
 export class Work {
   #texts;
+  #told = new Map(); // the problems last told about a check, for whoever picks another answer and comes back
   #saving;
   #saved = ''; // what the repo itself keeps in code-grade.txt, while this sheet shows just that
   #address = ''; // what this sheet last put in the address
@@ -59,7 +64,7 @@ export class Work {
   }
 
   static async fromLink(hash) {
-    const bytes = Uint8Array.from(atob(hash.slice(3).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const bytes = bytesOfText(hash.slice(3));
     const state = JSON.parse(new TextDecoder().decode(await through(new DecompressionStream('deflate-raw'), bytes)));
     if (!isSheet(state)) throw new Error('not a sheet');
     const work = new Work(state);
@@ -117,7 +122,7 @@ export class Work {
   get changeNote() {
     if (!this.change || rubricName(this.custom) !== 'change') return '';
     const { number, title, files } = this.change;
-    return `**Grade only the change** in pull request #${number} of ${this.repo}, "${title}": ${files.join(', ')}.\nAnswer \`na\` for a check the change doesn't touch, and leave out problems that were there before.`;
+    return changeNote(`in pull request #${number} of ${this.repo}, "${title}"`, files);
   }
 
   get title() {
@@ -129,12 +134,16 @@ export class Work {
     return grade({ facts: this.scanned.facts, answers: this.answers, kinds: this.kinds, custom: this.custom, repo });
   }
 
-  /** An answer given by hand. It replaces whatever was there, and a change of mind drops words that no longer fit. */
+  /** An answer given by hand. Every problem told so far stays with a fail or a partly, and comes back after a detour over another answer. */
   answer(id, verdict) {
-    const before = this.answers.filter((a) => a.id === id);
-    const troubled = (v) => ['fail', 'part', 'note'].includes(v);
-    const kept = before.length === 1 && troubled(before[0].verdict) === troubled(verdict) ? before[0] : { where: [], problem: '', fix: '' };
-    this.answers = [...this.answers.filter((a) => a.id !== id), { ...kept, id, verdict, byHand: true }];
+    const now = this.answers.filter((a) => a.id === id && hasProblem(a.verdict));
+    if (now.length) this.#told.set(id, now);
+    const told = hasProblem(verdict) ? (this.#told.get(id) ?? []) : [];
+    const isSmall = (a) => a.verdict === 'note' && told.some((other) => other.verdict !== 'note');
+    const given = told.length
+      ? told.map((a) => (isSmall(a) ? a : { ...a, verdict, byHand: true }))
+      : [{ where: [], problem: '', fix: '', id, verdict, byHand: true }];
+    this.answers = [...this.answers.filter((a) => a.id !== id), ...given];
     this.keep();
   }
 
@@ -144,7 +153,7 @@ export class Work {
     this.keep();
   }
 
-  #isFile = (name) => this.#texts.has(name);
+  #isFile = (name) => holdsPlace(this.#texts)(name);
 
   /**
    * Takes in an answer sheet, with the kind and the rubric it names. An answer that doesn't hold up (no proof for a pass, a file
@@ -162,6 +171,7 @@ export class Work {
     const wrong = checked.flatMap((c) => c.problems);
     if (!sound.length) return { marked: 0, wrong };
     const ids = new Set(sound.map((a) => a.id));
+    ids.forEach((id) => this.#told.delete(id));
     const from = commitIn(head)?.slice(0, 10) ?? '';
     const other = this.sha && !this.sha.startsWith(from) ? from : '';
     Object.assign(this, { kinds, custom });
@@ -228,6 +238,8 @@ function isSheet(s) {
     each(s.scanned.read, (f) => typeof f.path === 'string') &&
     texts(s.scanned.commands) &&
     texts(s.scanned.testCommands ?? []) &&
+    texts(s.scanned.idle ?? []) &&
+    texts(s.scanned.odd ?? []) &&
     Number.isFinite(s.scanned.size?.lines) &&
     Number.isFinite(s.scanned.size.testLines) &&
     fits(s.scanned.fits) &&

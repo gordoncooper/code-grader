@@ -1,18 +1,29 @@
 // One small change at a time in somebody's code, and a way back that holds: when a second run starts, when this one is killed, and when
 // the file is edited meanwhile. A note outside the project says who is at work and what is changed right now.
+//
+// Files are read and written as bytes, one character for each ('latin1'), so whatever they are written in, only the one line changes.
 
 const FRESH = 10_000; // milliseconds in which a file that looks forgotten may still be in use
 
-const linesLike = (lines, line) => lines.filter((l) => l.trim() === line.trim()).length;
+/** Text as the bytes that stand for it in a file. */
+const asBytes = (text) => Buffer.from(text, 'utf8').toString('latin1');
+
+/** Without the space around it. trim() would also take the last byte of an à. */
+const bare = (line) => line.replace(/^[ \t\r]+|[ \t\r]+$/g, '');
+
+const linesLike = (lines, line) => lines.filter((l) => bare(l) === bare(line)).length;
+
+/** Whether this is what's left when a program is killed while it writes one of these texts. */
+const isCutShort = (text, ...texts) => texts.some((whole) => text.length < whole.length && whole.startsWith(text));
 
 /** The text with the mistake taken out. Whatever else was edited stays. Null when nobody can tell which line it was. */
 export function withoutMistake(text, { before, after, was, now }) {
-  if (text === after) return before;
+  if (text === after || isCutShort(text, after, before)) return before;
   const [lines, old] = [text.split('\n'), before.split('\n')];
   const [there, usual] = [linesLike(lines, now), linesLike(old, now)];
   if (there <= usual) return linesLike(lines, was) >= linesLike(old, was) ? text : null; // gone already, if the right line is there
   if (there > 1) return null;
-  return lines.map((l) => (l.trim() === now.trim() ? l.replace(now.trim(), () => was.trim()) : l)).join('\n');
+  return lines.map((l) => (bare(l) === bare(now) ? l.replace(bare(now), () => bare(was)) : l)).join('\n');
 }
 
 export class Swapper {
@@ -21,7 +32,7 @@ export class Swapper {
   #isRunning;
   #uid;
   #claim = null; // { pid, ends }, while this run has the project
-  #change = null; // { file, n, was, now, before, after }
+  #change = null; // { file, n, says, was, now, before, after }, where `says` is the line in words and the rest is bytes
   #clock = 0;
 
   constructor({ fs, isRunning, uid }, note) {
@@ -81,19 +92,20 @@ export class Swapper {
   #repair(change) {
     if (!change) return {};
     this.#change = change;
-    const text = this.#fs.existsSync(change.file) ? this.#fs.readFileSync(change.file, 'utf8') : null;
+    const text = this.#fs.existsSync(change.file) ? this.#read(change.file) : null;
     const isChanged = text !== null && withoutMistake(text, change) !== text;
     const stuck = this.#putBack();
     return stuck ? { stuck } : { repaired: isChanged ? `${change.file}:${change.n}` : '' };
   }
 
   /** Changes one line. False when that line isn't there any more. */
-  put(file, { n, was, now }) {
-    const before = this.#fs.readFileSync(file, 'utf8');
+  put(file, { n, was: says, now: instead }) {
+    const [was, now] = [says, instead].map((line) => asBytes(line.trimEnd()));
+    const before = this.#read(file);
     const lines = before.split('\n');
-    if (lines[n - 1]?.trimEnd() !== was.trimEnd()) return false;
-    lines[n - 1] = now.trimEnd() + (lines[n - 1].endsWith('\r') ? '\r' : '');
-    this.#change = { file, n, was, now, before, after: lines.join('\n') };
+    if (lines[n - 1] === undefined || bare(lines[n - 1]) !== bare(was)) return false;
+    lines[n - 1] = now + (lines[n - 1].endsWith('\r') ? '\r' : '');
+    this.#change = { file, n, says: says.trim(), was, now, before, after: lines.join('\n') };
     this.#remember(); // before the code is touched, so there is no moment without a way back
     this.#write(file, this.#change.after);
     return true;
@@ -114,13 +126,13 @@ export class Swapper {
   }
 
   #putBack() {
-    const { file, n, was, ...change } = this.#change;
+    const { file, n, says } = this.#change;
+    const change = this.#change;
     this.#change = null;
     if (!this.#fs.existsSync(file)) return '';
-    const text = this.#fs.readFileSync(file, 'utf8');
-    const right = withoutMistake(text, { was, ...change });
-    if (right === null)
-      return `${file} was edited while line ${n} was changed for a test, and now it's not clear which line that is. It should say: ${was.trim()}`;
+    const text = this.#read(file);
+    const right = withoutMistake(text, change);
+    if (right === null) return `${file} was edited while line ${n} was changed for a test, and now it's not clear which line that is. It should say: ${says}`;
     if (right !== text) this.#write(file, right);
     return '';
   }
@@ -133,9 +145,13 @@ export class Swapper {
     this.#fs.renameSync(draft, this.#note); // all of it at once, and never through a link
   }
 
+  #read(file) {
+    return this.#fs.readFileSync(file, 'latin1');
+  }
+
   /** Every write gets a later time than the one before, in whole seconds: some tools tell by the time whether to build a file again. */
   #write(file, text) {
-    this.#fs.writeFileSync(file, text);
+    this.#fs.writeFileSync(file, text, 'latin1');
     this.#clock = Math.max(Math.ceil(Date.now() / 1000), this.#clock + 1);
     this.#fs.utimesSync(file, this.#clock, this.#clock);
   }
