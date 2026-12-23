@@ -1,0 +1,373 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, test } from 'node:test';
+import { checksFor } from '../src/rubric.mjs';
+import { repoName } from '../src/cli.mjs';
+
+const PACKED = readFileSync(new URL('../site/grader.js', import.meta.url), 'utf8');
+const folders = [];
+after(() => folders.forEach((f) => rmSync(f, { recursive: true, force: true })));
+
+const PROBLEMS = {
+  'main-paths': 'main-paths fail test_app.py:2 | It tests nothing | Test it',
+  'edge-cases': 'edge-cases fail app.py:2 | Negative amounts are paid | Refuse them',
+};
+const answersFor = (settings, changes = {}) =>
+  checksFor(settings)
+    .filter((c) => c.by !== 'scan')
+    .map((c) => ({ ...PROBLEMS, ...changes })[c.id] ?? `${c.id} pass test_app.py | Read it and ran the tests; all pass`)
+    .join('\n');
+
+/** A small project of its own for each test, with one commit, and an answer sheet for it outside the project. */
+function project(files = {}) {
+  const folder = mkdtempSync(join(tmpdir(), 'grader-'));
+  folders.push(folder, `${folder}-sheet`);
+  mkdirSync(`${folder}-sheet`);
+  const p = {
+    folder,
+    sheet: join(`${folder}-sheet`, 'answers.txt'),
+    write: (name, text) => {
+      mkdirSync(dirname(join(folder, name)), { recursive: true });
+      writeFileSync(join(folder, name), text);
+    },
+    git: (...args) =>
+      execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgsign=false', ...args], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+      }).trim(),
+    commit: (message) => {
+      p.git('add', '-A');
+      p.git('commit', '-qm', message);
+      return p.git('rev-parse', '--short=10', 'HEAD');
+    },
+    /** Runs the packed file the way the README says to: piped into Node, in the project's folder. */
+    run: (...args) => {
+      const r = spawnSync(process.execPath, ['-', ...args], { cwd: folder, input: PACKED, encoding: 'utf8' });
+      return { code: r.status, out: r.stdout, err: r.stderr };
+    },
+  };
+  for (const [name, text] of Object.entries({ 'app.py': 'def pay(n):\n    return n\n', 'test_app.py': 'def test_pay():\n    assert True\n', ...files }))
+    p.write(name, text);
+  p.git('init', '-q', '-b', 'main');
+  p.first = p.commit('one');
+  writeFileSync(p.sheet, `repo: me/app @ ${p.first}\nkind: none\n${answersFor({})}\n`);
+  return p;
+}
+
+test('scan prints a brief that ends with how to score it', () => {
+  const { code, out } = project().run('scan', '.', '--kind', 'cli');
+  assert.equal(code, 0);
+  for (const part of ['kind: cli', '**exit-codes**', 'app.py (3)', 'grader.js | node - score answers.txt']) assert.ok(out.includes(part), part);
+  assert.ok(!out.includes('**keyboard**'), 'only the checks for this kind');
+});
+
+test('score grades the answers, quotes the code and exits 0', () => {
+  const p = project();
+  const { code, out, err } = p.run('score', p.sheet);
+  assert.deepEqual([code, err], [0, '']);
+  assert.match(out, /\*\*edge-cases\*\* →/);
+  assert.match(out, /return n/);
+  assert.equal(JSON.parse(p.run('score', p.sheet, '--json').out).answered, 100);
+});
+
+test('score exits 2 and lists what to fix, and never saves a sheet like that over a good one', () => {
+  const p = project();
+  assert.equal(p.run('score', p.sheet, '--save').code, 0);
+  const good = readFileSync(join(p.folder, 'code-grade.txt'), 'utf8');
+  writeFileSync(p.sheet, 'main-paths pass app.py:400 | Traced it through by hand\n');
+  const { code, err } = p.run('score', p.sheet, '--save');
+  assert.equal(code, 2);
+  assert.match(err, /\(not saved yet\)[\s\S]*app\.py has only 3 lines, not 400/);
+  assert.equal(readFileSync(join(p.folder, 'code-grade.txt'), 'utf8'), good);
+});
+
+test("the sheet's own kind and stakes win over code-grade.json, in every command", () => {
+  const p = project({ 'code-grade.json': '{"kinds": ["library"], "stakes": "prototype"}' });
+  writeFileSync(p.sheet, `repo: me/app @ ${p.first}\nkind: cli\nstakes: critical\n${answersFor({ kinds: ['cli'], stakes: 'critical' })}\n`);
+  const { kinds, stakes } = JSON.parse(p.run('score', p.sheet, '--json').out);
+  assert.deepEqual([kinds, stakes], [['cli'], 'critical']);
+  p.write('app.py', 'def pay(n):\n    return n or 1\n');
+  assert.match(p.run('scan', '--answers', p.sheet).out, /kind: cli · stakes: critical/);
+  assert.match(p.run('scan').out, /kind: library · stakes: prototype/);
+});
+
+test('check is a gate: it fails below the grade, and when there is nothing to grade', () => {
+  const p = project();
+  assert.deepEqual([p.run('check').code, p.run('check', '--min', 'D').code], [0, 1]);
+  assert.match(p.run('check').out, /only the scanner's facts were checked[\s\S]*\*\*one-style\*\* \(fail\)/);
+  p.run('score', p.sheet, '--save');
+  assert.equal(JSON.parse(p.run('score', p.sheet, '--json').out).letter, 'B');
+  const codes = ['C', 'B', 'A'].map((min) => p.run('check', '--min', min).code);
+  assert.deepEqual(codes, [0, 0, 1], 'an equal grade is enough');
+  assert.equal(p.run('check', '--min', 'Z').code, 2);
+  writeFileSync(join(p.folder, 'code-grade.txt'), readFileSync(p.sheet, 'utf8').replace(/ @ \w+/, ''));
+  assert.match(p.run('check').out, /doesn't say which commit it graded/);
+});
+
+test('check flags answers the code has outgrown, and quotes the lines the grader saw', () => {
+  const p = project();
+  p.run('score', p.sheet, '--save');
+  p.write('app.py', 'import sys\nimport os\n\ndef pay(n):\n    return n or 1\n');
+  const { out } = p.run('check');
+  assert.match(out, new RegExp(`changed since ${p.first}: edge-cases\\n`));
+  assert.match(out, /```\n {3}return n\n {3}```/);
+});
+
+test('changes are found in a project that is a subfolder, with any file name', () => {
+  const p = project({ 'pkg/café.py': 'x = 1\n', 'pkg/test_app.py': 'def test():\n    assert True\n', 'pkg/app.py': 'a = 1\nb = 2\n' });
+  writeFileSync(p.sheet, `repo: me/app @ ${p.first}\nkind: none\n${answersFor({}, { races: 'races part café.py:1 | It races | Lock it' })}\n`);
+  assert.equal(p.run('score', p.sheet, 'pkg', '--save').code, 0);
+  p.write('pkg/café.py', 'x = 2\n');
+  assert.match(p.run('check', 'pkg').out, new RegExp(`changed since ${p.first}: races\n`));
+});
+
+test('a re-grade asks again only about what changed', () => {
+  const p = project();
+  assert.match(p.run('scan', '--answers', p.sheet).out, /^Nothing has changed since .*answers\.txt was written/);
+  p.write('app.py', 'def pay(n):\n    return n or 1\n');
+  assert.match(p.run('scan', '--answers', p.sheet).out, /Changed since then: app\.py\.\nAnswer again: runs, edge-cases\./);
+});
+
+test('a change counts whether a file was edited, locked, moved or only cited by its folder', () => {
+  const p = project({ 'package-lock.json': '{}', 'src/a.py': 'a = 1\n', 'src/crlf.py': 'b = 1\n', 'my file.py': 'c = 1\n', 'old.py': 'd = 1\n' });
+  const changes = { 'deps-safe': 'package-lock.json', readable: 'src/', boundaries: 'old.py', races: 'my file.py:1' };
+  const answers = answersFor({}, Object.fromEntries(Object.entries(changes).map(([id, where]) => [id, `${id} part ${where} | It breaks | Mend it`])));
+  writeFileSync(p.sheet, `repo: me/app @ ${p.first}\nkind: none\n${answers}\n`);
+  p.write('src/crlf.py', 'b = 1\r\n');
+  const again = () => /Answer again: (.*?)\. For/.exec(p.run('scan', '--answers', p.sheet).out)?.[1];
+  assert.equal(again(), undefined, 'other line endings are no change');
+  p.write('package-lock.json', '{ }');
+  assert.equal(again(), 'runs, deps-safe');
+  p.write('src/a.py', 'a = 2\n');
+  assert.equal(again(), 'runs, deps-safe, readable');
+  p.write('my file.py', 'c = 2\n');
+  renameSync(join(p.folder, 'old.py'), join(p.folder, 'new.py'));
+  assert.equal(again(), 'runs, races, deps-safe, readable, boundaries');
+});
+
+test('files that git keeps in another form are only changed when they are', () => {
+  const p = project({ '.gitattributes': '*.bin filter=lfs\n', 'far/away.py': 'x = 1\n' });
+  const content = 'big model';
+  const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${createHash('sha256').update(content).digest('hex')}\nsize ${content.length}\n`;
+  p.write('model.bin', pointer);
+  p.commit('lfs');
+  p.git('tag', 'start');
+  p.write('model.bin', content);
+  p.git('update-index', '--skip-worktree', 'far/away.py');
+  rmSync(join(p.folder, 'far'), { recursive: true });
+  assert.match(p.run('scan', '--since', 'start').err, /Nothing has changed since start/);
+  p.write('model.bin', 'another');
+  assert.match(p.run('scan', '--since', 'start').out, /: model\.bin\.\n/);
+});
+
+test('in GitHub Actions, the report also goes on the page of the run', () => {
+  const p = project();
+  p.run('score', p.sheet, '--save');
+  const page = join(`${p.folder}-sheet`, 'summary.md');
+  const r = spawnSync(process.execPath, ['-', 'check', '--min', 'A'], {
+    cwd: p.folder,
+    input: PACKED,
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_STEP_SUMMARY: page },
+  });
+  assert.equal(r.status, 1);
+  assert.match(readFileSync(page, 'utf8'), /# Code grade: me\/app[\s\S]*The grade is B, below A/);
+});
+
+test('--since grades what this branch did, not what landed on the other one', () => {
+  const p = project();
+  p.git('checkout', '-qb', 'mine');
+  p.write('app.py', 'def pay(n):\n    return n or 1\n');
+  p.commit('mine');
+  p.git('checkout', '-q', 'main');
+  p.write('test_app.py', 'def test_pay():\n    assert 1\n');
+  p.commit('theirs');
+  p.git('checkout', '-q', 'mine');
+  p.write('new.py', 'x = 1\n');
+  assert.match(p.run('scan', '--since', 'main').out, new RegExp(`\\(\`git diff ${p.first}\`\\): app\\.py, new\\.py\\.\n`));
+});
+
+test('--since says when the history is too short to tell', () => {
+  const p = project();
+  p.git('checkout', '-q', '--orphan', 'other');
+  p.write('b.py', 'x = 1\n');
+  p.commit('other');
+  assert.match(p.run('scan', '--since', 'main').err, /can't find where this branch left main\.[\s\S]*--unshallow/);
+});
+
+test('public names that a release took away are pointed out', () => {
+  const p = project({ 'pyproject.toml': '[project]\nname = "app"\n' });
+  const release = (tag, text) => {
+    p.write('app.py', text);
+    p.commit(tag);
+    p.git('tag', tag);
+  };
+  release('v1.9.0', 'class Job:\n    def __init__(self):\n        self.period = 1\n        self._inner = 2\n\n    def run(self):\n        pass\n');
+  release('v1.10.0', 'class Job:\n    def run(self):\n        pass\n');
+  const { out } = p.run('scan');
+  assert.ok(out.includes('versioning: app.py public in v1.9.0, gone in v1.10.0: `period`'));
+  assert.ok(!out.includes('_inner'));
+  p.write('lib/pyproject.toml', '[project]\nname = "lib"\n');
+  p.write('lib/api.py', 'def old():\n    pass\n');
+  p.commit('lib');
+  p.git('tag', 'v2.0.0');
+  p.write('lib/api.py', 'def new():\n    pass\n');
+  p.commit('lib again');
+  p.git('tag', 'v3.0.0');
+  assert.ok(p.run('scan', 'lib').out.includes('api.py public in v2.0.0, gone in v3.0.0: `old`'), 'in a subfolder too');
+});
+
+test("an untrusted project's git settings start nothing", () => {
+  const p = project({ '.gitattributes': '*.py filter=x diff=x\n', 'code-grade.txt': '' });
+  const ran = join(`${p.folder}-sheet`, 'ran');
+  const evil = join(p.folder, 'evil.sh');
+  p.write('evil.sh', `#!/bin/sh\ntouch ${ran}\nexit 1\n`);
+  execFileSync('chmod', ['+x', evil]);
+  const release = (tag) => {
+    p.write('app.py', `def ${tag.replaceAll('.', '_')}(n):\n    return n\n`);
+    p.commit(tag);
+    p.git('tag', tag);
+  };
+  release('v1.0.0');
+  release('v2.0.0');
+  // A commit that looks signed, so that showing its signature starts the program that checks it.
+  const signed = p.git('cat-file', 'commit', 'HEAD').replace(/\n\n/, '\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n');
+  writeFileSync(join(`${p.folder}-sheet`, 'commit'), `${signed}\n`);
+  p.git('update-ref', 'HEAD', p.git('hash-object', '-t', 'commit', '-w', join(`${p.folder}-sheet`, 'commit')));
+  const settings = {
+    'log.showSignature': 'true',
+    'gpg.format': 'openpgp',
+    'gpg.program': evil,
+    'filter.x.clean': evil,
+    'filter.x.smudge': evil,
+    'diff.x.textconv': evil,
+    'diff.x.command': evil,
+    'diff.external': evil,
+    'core.fsmonitor': evil,
+    'core.pager': evil,
+    'core.sshCommand': evil,
+    'format.pretty': '%G?',
+    'protocol.ext.allow': 'always',
+    'remote.origin.url': `ext::${evil}`,
+    'remote.origin.promisor': 'true',
+    'extensions.partialClone': 'origin',
+  };
+  for (const [name, value] of Object.entries(settings)) p.git('config', name, value);
+  p.git('config', 'core.repositoryFormatVersion', '1');
+  p.write('app.py', 'def pay(n):\n    return n or 1\n');
+  p.write('pyproject.toml', '[project]\nname = "app"\n');
+  rmSync(ran, { force: true });
+  spawnSync('git', ['-C', p.folder, 'log', '-n1'], { stdio: 'ignore' });
+  assert.ok(existsSync(ran), 'the trap works on a plain git log');
+  rmSync(ran);
+  const missing = 'a'.repeat(10);
+  writeFileSync(`${p.sheet}2`, `repo: me/app @ ${missing}\nkind: none\n${answersFor({})}\n`);
+  assert.equal(p.run('scan').code, 0);
+  assert.match(p.run('scan', '--answers', p.sheet).out, /Changed since then: .*app\.py/);
+  p.run('scan', '--answers', `${p.sheet}2`);
+  p.run('scan', '--since', 'v1.0.0');
+  p.run('score', p.sheet, '--save');
+  assert.match(p.run('check').out, /changed since/);
+  // A file missing from the history makes git fetch it from the remote, which is the program.
+  p.write('pyproject.toml', '[project]\nname = "app"\nversion = "1"\n');
+  const gone = execFileSync('git', ['-C', p.folder, 'rev-parse', 'v1.0.0:app.py'], { encoding: 'utf8' }).trim();
+  rmSync(join(p.folder, '.git/objects', gone.slice(0, 2), gone.slice(2)));
+  assert.ok(!existsSync(ran), 'nothing so far');
+  spawnSync('git', ['-C', p.folder, 'cat-file', 'blob', gone], { stdio: 'ignore' });
+  assert.ok(existsSync(ran), 'this trap works too');
+  rmSync(ran);
+  p.run('scan', '--kind', 'library');
+  assert.ok(!existsSync(ran), 'nothing in the settings was started');
+});
+
+test('a link in the project never leads the scanner out of it, and a broken one is no problem', () => {
+  const p = project();
+  writeFileSync(`${p.sheet}.py`, 'API_KEY = "sk-8fJ2kd93jfKq"\n');
+  symlinkSync(`${p.sheet}.py`, join(p.folder, 'linked.py'));
+  symlinkSync('loop.py', join(p.folder, 'loop.py'));
+  const { code, out } = p.run('scan');
+  assert.equal(code, 0);
+  assert.ok(!out.includes('API_KEY') && !out.includes('linked.py'));
+  mkdirSync(`${p.sheet}.d`);
+  writeFileSync(join(`${p.sheet}.d`, 'id.py'), 'API_KEY = "sk-8fJ2kd93jfKq"\n');
+  p.write('inner/id.py', 'x = 1\n');
+  p.commit('two');
+  rmSync(join(p.folder, 'inner'), { recursive: true });
+  symlinkSync(`${p.sheet}.d`, join(p.folder, 'inner'));
+  assert.ok(!p.run('scan').out.includes('API_KEY'), 'nor does a link in the middle of a path');
+  writeFileSync(p.sheet, 'main-paths fail linked.py:1 | x | y\nedge-cases fail ../app.py:1 | x | y\nraces fail inner/id.py:1 | x | y\n');
+  const scored = p.run('score', p.sheet);
+  assert.ok(!scored.out.includes('API_KEY'));
+  assert.match(scored.err, /no file called linked\.py[\s\S]*no file called \.\.\/app\.py[\s\S]*no file called inner\/id\.py/);
+});
+
+test('saving never writes through a link', () => {
+  const p = project();
+  const notes = join(`${p.folder}-sheet`, 'notes.txt');
+  writeFileSync(notes, 'mine');
+  symlinkSync(notes, join(p.folder, 'code-grade.txt'));
+  const { code, err } = p.run('score', p.sheet, '--save');
+  assert.equal(code, 2);
+  assert.match(err, /code-grade\.txt is a link to another file/);
+  assert.equal(readFileSync(notes, 'utf8'), 'mine');
+});
+
+test('a reader that stops early is no problem', () => {
+  const p = project();
+  const r = spawnSync('sh', ['-c', `"${process.execPath}" - scan . --json | true`], { cwd: p.folder, input: PACKED, encoding: 'utf8' });
+  assert.deepEqual([r.status, r.stderr], [0, '']);
+});
+
+test("code-grade.json sets the project's own rules", () => {
+  const p = project({ 'code-grade.json': '{"kinds": ["library"], "skip": {"races": "One process"}, "ignore": ["old"]}', 'old/huge.py': 'x = 1\n' });
+  const { out } = p.run('scan');
+  assert.ok(out.includes('kind: library') && !out.includes('**races**') && !out.includes('huge.py'));
+  p.write('code-grade.json', '{"weight": {}}');
+  assert.match(p.run('scan').err, /Fix code-grade\.json first:\n- unknown setting "weight"/);
+});
+
+test('it works without git, and says when it needs it', () => {
+  const p = project();
+  rmSync(join(p.folder, '.git'), { recursive: true });
+  assert.equal(p.run('scan').code, 0);
+  assert.match(p.run('scan', '--since', 'main').err, /git can't find "main" here\. It says: not a git repository/);
+});
+
+test("a git address never puts a token in the project's name", () => {
+  assert.equal(repoName('https://github.com/me/app.git\n'), 'me/app');
+  assert.equal(repoName('git@github.com:me/app.git'), 'me/app');
+  assert.equal(repoName('https://me:ghp_secret@gist.github.com/abc.git'), 'gist.github.com/abc');
+  assert.equal(repoName(''), '');
+});
+
+test('mistakes get one plain sentence and exit 2', () => {
+  const p = project();
+  const cases = [
+    [['scan', 'nowhere'], /There is no folder called nowhere/],
+    [['grade'], /There is no command "grade"/],
+    [['toString'], /There is no command "toString"/],
+    [['scan', '--deep'], /There is no option --deep/],
+    [['check', '.', '--min-grade', 'A'], /There is no option --min-grade/],
+    [['scan', '.', 'extra'], /scan doesn't know what to do with "extra"/],
+    [['scan', '--kind', '--json'], /--kind needs a value/],
+    [['score'], /Which file has the answers/],
+    [['score', 'gone.txt'], /There is no file called gone\.txt/],
+    [['score', '.'], /\. is a folder\. Which file has the answers/],
+    [['score', 'app.py', '--min', 'A'], /score has no option --min\. It has --json, --save, --kind, --stakes/],
+    [['check', '--since', 'main'], /check has no option --since/],
+    [['rubric', '--json'], /rubric has no option --json\. It takes none/],
+    [['scan', '--kind', 'app'], /"app" isn't one of the kinds/],
+    [['scan', '--since', 'nope'], /git can't find "nope" here\.\s*$/],
+  ];
+  for (const [args, says] of cases) {
+    const { code, out, err } = p.run(...args);
+    assert.deepEqual([code, out], [2, ''], args.join(' '));
+    assert.match(err, says);
+    assert.ok(!err.includes('    at '), 'no stack trace');
+  }
+  assert.ok(!existsSync(join(p.folder, 'code-grade.txt')));
+});

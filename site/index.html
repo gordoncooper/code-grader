@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Code Grader</title>
+    <meta name="description" content="Grade any code with plain yes/no questions. Nothing to install, nothing uploaded." />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'"
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 18l7 7L27 7' fill='none' stroke='%23c8202f' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="alternate" type="text/markdown" href="grade.md" title="The whole method on one page, for agents" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="name" href="#">Code Grader</a>
+      <nav aria-label="Pages">
+        <a href="#rubric">Rubric</a>
+        <a href="https://github.com/gordoncooper/code-grader/blob/main/site/grade.md">One-page version</a>
+        <a href="https://github.com/gordoncooper/code-grader">GitHub</a>
+      </nav>
+    </header>
+
+    <main id="page">
+      <noscript
+        ><p class="sheet">
+          This page scans code in your browser, so it needs JavaScript. Without it, use the <a href="grade.md">one-page version</a>.
+        </p></noscript
+      >
+    </main>
+
+    <div id="said" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="grader.js"></script>
+    <script type="module" src="app/main.js"></script>
+  </body>
+</html>

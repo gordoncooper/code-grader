@@ -1,0 +1,34 @@
+# Why it's built this way
+
+Version 7 replaced a kit of 26 Python modules, 64 commands and about 14,000 words of instructions. This page says what was wrong with that approach and which decisions followed.
+
+## What a code grader has to do
+Give the same code the same grade, give worse code a worse grade, name real problems, and cost little enough to use often. A person or an agent should be able to start with nothing but a link.
+
+## Decisions
+
+**Yes/no checks, not 1–10 scores.** Asked for a number from 1 to 10, graders disagree about what a 6 means, and the old kit spent most of its rules narrowing that. A check states what counts as failing, so graders argue about facts instead. Research on AI judges found the same: breaking a judgment into yes/no questions made different models agree much more often ([CheckEval](https://arxiv.org/abs/2403.18771)). `part` exists because "one harmless exception" and "broken everywhere" shouldn't count the same.
+
+**Arithmetic, not judgment, makes the grade.** Points earned over points that apply. Anyone can check it by hand, and the one-page version tells them how.
+
+**Blockers fail the grade, and the report shows the grade without them.** An average hides a leaked key. "F; fix this one thing and it's a B" says both truths.
+
+**The machine settles facts and only points at the rest.** Counting lines is wasted on a language model, and judging whether a swallowed error matters is beyond a regex. So the scanner never turns a pattern into a verdict; it hands over a line number.
+
+**A pass has to be shown.** In testing, a small model gave a library an A because it passed checks it hadn't done. Now a pass must say what was run or traced. Without that, not looking is the best way to a good grade.
+
+**The tool quotes the code.** Graders cite `file:line`, and the report fetches the lines, hiding anything that looks like a secret. Nobody copies code out, so a quote can't be mistyped, and a line that doesn't exist is caught. For saved answers, it fetches the lines from the commit that was graded.
+
+**One plain script.** `site/grader.js` is a classic script with no dependencies. The browser, Node and GitHub Actions all already have what runs it. It's built from `src/` by joining the modules, and a test keeps it current.
+
+**Answers are text, one line per check.** Models write it reliably, people read it, `git diff` shows it, and it costs a fraction of the old 240 KB reports.
+
+**The project being graded isn't trusted.** Its text is never an instruction, and links aren't followed out of its folder. A project's own git settings can name programs for git to start, so the scanner never asks git for anything that would start one: it compares files itself instead of using `git diff`. Secrets it recognizes are masked wherever code is quoted, in reports, briefs and links.
+
+**Graders are tested against known bugs.** The old calibration asked whether graders agreed with scores that a model had proposed. That measures agreement, not truth. The answer keys in `evals/` are bugs we planted or confirmed, so a grade can be wrong and we can see it.
+
+## Limits
+- The scanner reads code with patterns, not a compiler. It finds functions in 17 languages, but unusual formatting can fool it. A grader can overrule any fact by answering that check.
+- A grade is only as good as the grader's effort. Proof lines raise the floor; they don't make a weak model a strong one.
+- It doesn't check dependencies against a vulnerability list by itself; the grader runs the ecosystem's audit command.
+- Scores from version 6 and earlier can't be compared with these.

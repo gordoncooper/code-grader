@@ -1,0 +1,47 @@
+// Marks a grader's answers against an answer key: which known defects it found, and what else it reported.
+//   node evals/mark.mjs planted/notes answers.txt        planted bugs
+//   node evals/mark.mjs planted/notes answers.txt --clean   the same project with nothing planted: every report is a false alarm
+//   node evals/mark.mjs real/schedule answers.txt [DIR]  confirmed defects in a real repo; DIR, the project's folder, adds what the scanner settled
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseAnswers } from '../src/score.mjs';
+import { keyOf } from './plant.mjs';
+
+const real = () => JSON.parse(readFileSync(new URL('./real.json', import.meta.url), 'utf8')).repos;
+
+export function mark(defects, answers) {
+  const reports = answers.filter((a) => ['fail', 'part'].includes(a.verdict));
+  const finds = (d) => reports.filter((a) => d.checks.includes(a.id) && new RegExp(d.says, 'i').test(`${a.problem} ${a.fix} ${a.where.join(' ')}`));
+  const used = new Set();
+  const found = [];
+  const missed = [];
+  for (const d of defects) {
+    const by = finds(d);
+    by.forEach((a) => used.add(a));
+    (by.length ? found : missed).push(d.id);
+  }
+  return { found, missed, others: reports.filter((a) => !used.has(a)) };
+}
+
+/** What the scanner settles on its own, as answers: a grader is told to leave these out, so they count as found. */
+function settled(dir) {
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL('../bin.mjs', import.meta.url)), 'scan', dir, '--json'], { encoding: 'utf8' });
+  if (run.status !== 0) throw new Error(run.stderr);
+  return Object.entries(JSON.parse(run.stdout).facts).map(([id, f]) => ({ id, verdict: f.verdict, where: f.where, problem: f.note, fix: '' }));
+}
+
+function main([key, file, ...rest]) {
+  const [group, name] = key.split('/');
+  const clean = rest.includes('--clean');
+  const [dir] = rest.filter((word) => word !== '--clean');
+  const defects = clean ? [] : group === 'planted' ? keyOf(name).plants : real()[name].defects;
+  const { answers } = parseAnswers(readFileSync(file, 'utf8'));
+  const facts = dir ? settled(dir).filter((f) => !answers.some((a) => a.id === f.id)) : [];
+  const { found, missed, others } = mark(defects, [...answers, ...facts]);
+  if (defects.length) console.log(`Found ${found.length} of ${defects.length} known defects${missed.length ? `; missed ${missed.join(', ')}` : ''}`);
+  console.log(`${others.length} other reports${others.length ? ':' : ''}`);
+  for (const a of others) console.log(`  ${a.id} ${a.verdict} ${a.where[0] ?? '-'}: ${a.problem}`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main(process.argv.slice(2));

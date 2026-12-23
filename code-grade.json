@@ -1,0 +1,4 @@
+{
+  "kinds": ["web", "cli"],
+  "ignore": ["evals/planted"]
+}

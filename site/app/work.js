@@ -1,0 +1,191 @@
+// The sheet being marked: what was scanned, the answers so far, and the link that holds both.
+import { LoadProblem } from './load.js';
+
+const { STAKES, answerProblems, checksFor, commitIn, customProblems, excerpt, grade, lineCounter, parseAnswers, parsePlace, placesIn, scan, settingsIn } =
+  codeGrader;
+
+const SAVE_AFTER = 250; // milliseconds
+
+export class Work {
+  #texts;
+  #saving;
+  #address = ''; // what this sheet last put in the address
+
+  constructor(state, texts = new Map()) {
+    Object.assign(this, state);
+    this.#texts = texts;
+  }
+
+  static fromFiles({ files, repo, sha }) {
+    const textOf = (path) => files.find((f) => f.path === path)?.text;
+    const custom = customFrom(textOf('code-grade.json'));
+    const scanned = scan(files, { kinds: custom.kinds, ignore: custom.ignore });
+    if (!scanned.size.lines) throw new LoadProblem('There is no source code in there that this can read.');
+    scanned.read = scanned.read.slice(0, 25);
+    const texts = new Map(files.map((f) => [f.path, f.text]));
+    const work = new Work({ repo, sha, kinds: scanned.kinds, stakes: custom.stakes ?? 'normal', custom, scanned, answers: [] }, texts);
+    const saved = textOf('code-grade.txt');
+    if (!saved) return { work, note: '' };
+    const { problem, wrong } = work.mark(saved);
+    if (problem) return { work, note: `Its saved answers weren't used: ${problem}` };
+    const from = commitIn(parseAnswers(saved).head);
+    const notes = [
+      wrong.length && `${wrong.length} of its saved answers no longer fit the code and were left out.`,
+      !(from && sha) && `Its saved answers were made ${from ? `at ${from}` : "at a commit they don't name"}. This page can't tell what has changed since.`,
+    ];
+    return { work, note: notes.filter(Boolean).join(' ') };
+  }
+
+  static async fromLink(hash) {
+    const bytes = Uint8Array.from(atob(hash.slice(3).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const state = JSON.parse(new TextDecoder().decode(await through(new DecompressionStream('deflate-raw'), bytes)));
+    if (!isSheet(state)) throw new Error('not a sheet');
+    const work = new Work(state);
+    work.#address = hash;
+    return work;
+  }
+
+  /** Whether an address is this sheet's own. Then the one in memory is better: it has the code, and the very last answer. */
+  isAt(hash) {
+    return hash === '#g=' || hash === this.#address;
+  }
+
+  async toLink() {
+    const { repo, sha, kinds, stakes, custom, scanned, answers } = this;
+    const text = JSON.stringify({ repo, sha, kinds, stakes, custom, scanned, answers });
+    const bytes = await through(new CompressionStream('deflate-raw'), new TextEncoder().encode(text));
+    const binary = Array.from(bytes, (b) => String.fromCharCode(b)).join('');
+    return `#g=${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  }
+
+  /** Puts the sheet in the address shortly, so a refresh keeps it and a link shares it. */
+  keep() {
+    this.forgetSave();
+    this.#saving = setTimeout(async () => {
+      const saving = this.#saving;
+      const link = await this.toLink();
+      if (saving !== this.#saving) return;
+      this.#address = link;
+      history.replaceState(null, '', link);
+    }, SAVE_AFTER);
+  }
+
+  forgetSave() {
+    clearTimeout(this.#saving);
+    this.#saving = null;
+  }
+
+  get checks() {
+    return checksFor(this);
+  }
+
+  get title() {
+    return this.sha ? `${this.repo} @ ${this.sha}` : this.repo;
+  }
+
+  grade() {
+    const repo = this.answersFrom ? `${this.title}, with answers from ${this.answersFrom}` : this.title;
+    return grade({ facts: this.scanned.facts, answers: this.answers, kinds: this.kinds, stakes: this.stakes, custom: this.custom, repo });
+  }
+
+  /** An answer given by hand. It replaces whatever was there, and a change of mind drops words that no longer fit. */
+  answer(id, verdict) {
+    const before = this.answers.filter((a) => a.id === id);
+    const troubled = (v) => v === 'fail' || v === 'part';
+    const kept = before.length === 1 && troubled(before[0].verdict) === troubled(verdict) ? before[0] : { where: [], problem: '', fix: '' };
+    this.answers = [...this.answers.filter((a) => a.id !== id), { ...kept, id, verdict, byHand: true }];
+    this.keep();
+  }
+
+  write(id, field, value) {
+    const answer = this.answers.find((a) => a.id === id);
+    answer[field] = field === 'where' ? placesIn(value, this.#isFile) : value;
+    this.keep();
+  }
+
+  #isFile = (name) => this.#texts.has(name);
+
+  /**
+   * Takes in an answer sheet, with the kind and stakes it names. An answer that doesn't hold up (no proof for a pass, a file
+   * that isn't there) is left out, the way the command line refuses it. Says how many checks it marked, and what was wrong.
+   */
+  mark(text) {
+    const { head, answers } = parseAnswers(text, this.#isFile);
+    const { problem, kinds = this.kinds, stakes = this.stakes } = settingsIn(head);
+    if (problem) return { problem, marked: 0, wrong: [] };
+    const checks = checksFor({ kinds, stakes, custom: this.custom });
+    const lineCount = this.#texts.size ? lineCounter(this.#texts) : undefined; // a sheet from a link comes without the code
+    const checked = answers.map((a) => ({ answer: a, problems: answerProblems(a, checks, lineCount) }));
+    const sound = checked.filter((c) => !c.problems.length).map((c) => c.answer);
+    const wrong = checked.flatMap((c) => c.problems);
+    if (!sound.length) return { marked: 0, wrong };
+    const ids = new Set(sound.map((a) => a.id));
+    const from = commitIn(head)?.slice(0, 10) ?? '';
+    const other = this.sha && !this.sha.startsWith(from) ? from : '';
+    Object.assign(this, { kinds, stakes });
+    this.answers = [...this.answers.filter((a) => !ids.has(a.id)), ...sound.map((a) => ({ ...a, from: other }))];
+    return { marked: ids.size, wrong };
+  }
+
+  /** The commit that the answers to a check are about, when it isn't the one that was read. */
+  commitOf(id) {
+    return this.answers.find((a) => a.id === id)?.from ?? '';
+  }
+
+  /** The other commits that answers are about. */
+  get answersFrom() {
+    return [...new Set(this.answers.map((a) => a.from).filter(Boolean))].join(' and ');
+  }
+
+  /** The cited code, unless the answers are about another commit: then the lines here may not be the ones that were meant. */
+  codeAt(place, id) {
+    const p = parsePlace(place);
+    const text = p && !this.commitOf(id) && this.#texts.get(p.path);
+    return text && p.start ? excerpt(text.split('\n'), p) : '';
+  }
+
+  /** Where a cited place can be read on GitHub, if the code came from there. */
+  addressOf(place, commit = this.sha) {
+    const p = parsePlace(place);
+    if (!p || !this.sha || !/^[\w.-]+\/[\w.-]+$/.test(this.repo)) return null;
+    const lines = p.start ? `#L${p.start}${p.end > p.start ? `-L${p.end}` : ''}` : '';
+    return `https://github.com/${this.repo}/blob/${commit}/${p.path.split('/').map(encodeURIComponent).join('/')}${lines}`;
+  }
+}
+
+const through = async (stream, bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+
+function customFrom(text) {
+  if (!text) return {};
+  let custom;
+  try {
+    custom = JSON.parse(text);
+  } catch {
+    throw new LoadProblem("Its code-grade.json isn't valid JSON.");
+  }
+  const [problem] = customProblems(custom);
+  if (problem) throw new LoadProblem(`Its code-grade.json has a problem: ${problem}.`);
+  return custom;
+}
+
+/** Whether something out of a link has every part the page uses. Links get cut short, and anyone can write one. */
+function isSheet(s) {
+  const texts = (list) => Array.isArray(list) && list.every((x) => typeof x === 'string');
+  const each = (list, fits) => Array.isArray(list) && list.every((x) => x && fits(x));
+  const places = (leads) => Object.values(leads ?? {}).every((l) => each(l?.shown, (x) => texts([x.where, x.means, x.line])));
+  const facts = (all) => all && Object.values(all).every((f) => f && texts([f.verdict, f.note]) && texts(f.where));
+  return (
+    texts([s?.repo, s?.sha]) &&
+    texts(s.kinds) &&
+    Object.hasOwn(STAKES, s.stakes) &&
+    customProblems(s.custom).length === 0 &&
+    each(s.answers, (a) => texts([a.id, a.verdict, a.problem, a.fix, a.from ?? '']) && texts(a.where)) &&
+    each(s.scanned?.languages, (l) => typeof l.name === 'string') &&
+    each(s.scanned.read, (f) => typeof f.path === 'string') &&
+    texts(s.scanned.commands) &&
+    Number.isFinite(s.scanned.size?.lines) &&
+    Number.isFinite(s.scanned.size.testLines) &&
+    facts(s.scanned.facts) &&
+    places(s.scanned.leads)
+  );
+}

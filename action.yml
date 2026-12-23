@@ -1,0 +1,13 @@
+name: Code Grader
+description: Grade the code with plain yes/no checks. Scores the answers saved in code-grade.txt, or just the scanner's facts when there are none.
+branding: { icon: check-circle, color: red }
+inputs:
+  folder:
+    description: The project's folder
+    default: .
+  min:
+    description: Fail the job below this grade (A, B, C, D). Leave it out to only report.
+    default: ''
+runs:
+  using: node24
+  main: action.js

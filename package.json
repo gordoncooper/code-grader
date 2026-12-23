@@ -1,0 +1,20 @@
+{
+  "name": "code-grader",
+  "version": "7.0.0",
+  "description": "Grades code with plain yes/no checks. One file, nothing to install.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "code-grader": "bin.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs --check && node --test tests/*.test.mjs",
+    "lint": "npx --yes prettier@3.7.4 --check .",
+    "format": "npx --yes prettier@3.7.4 --write ."
+  }
+}
