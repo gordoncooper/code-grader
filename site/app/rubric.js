@@ -183,10 +183,10 @@ function writeOwn(custom, redraw) {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
     const check = { id: name, ask: ask.input.value.trim(), fail: fail.input.value.trim() };
-    const [problem] = customProblems({ checks: [check] });
-    const taken = custom.checks.some((c) => c.id === name);
-    if (problem || taken)
-      trouble.textContent = taken ? 'You already have a question with that name.' : problem.replace(/^checks: /, '').replace(/^""/, 'Your question');
+    const empty = Object.values(check).includes('') && 'Fill in all three.';
+    const taken = custom.checks.some((c) => c.id === name) && 'You already have a question with that name.';
+    const problem = empty || taken || customProblems({ checks: [check] })[0]?.replace(/^checks: /, '');
+    if (problem) trouble.textContent = problem;
     else {
       custom.checks.push(check);
       dialog.close();

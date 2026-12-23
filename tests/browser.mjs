@@ -190,12 +190,12 @@ test('a rubric is changed with a red pen, travels in its link, and grades', asyn
   await page.getByRole('button', { name: 'Add way-back' }).click();
   await page.getByRole('button', { name: 'Write your own' }).click();
   await page.getByRole('button', { name: 'Add it' }).click();
-  await page.getByText('needs "ask" to be a question').or(page.getByText("isn't a valid id")).waitFor();
+  await page.getByText('Fill in all three.').waitFor();
   await page.getByLabel('The question. "Yes" is a pass.').fill('Is money kept in decimals?');
   await page.getByLabel('What makes it a fail?').fill('A price is a float.');
   await page.getByLabel('A short name for it').fill('Money is decimal');
   await page.getByRole('button', { name: 'Add it' }).click();
-  await page.getByText('Is money kept in decimals?').waitFor();
+  await page.getByText('Is money kept in decimals?', { exact: true }).waitFor();
   const settings = JSON.parse(await page.locator('.share pre').innerText());
   assert.deepEqual(settings, {
     rubric: 'overall',
