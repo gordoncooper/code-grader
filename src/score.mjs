@@ -156,7 +156,7 @@ function resolve(check, answers, facts, kinds) {
 
 const isBroken = (r) => r.blocker && r.verdict === 'fail';
 const DECIDES = 5; // the points of a check that decides the answer
-const HELD_AT = 79; // the most there is when one of those fails: a C. An average would hide it.
+export const HELD_AT = 79; // the most there is when one of those fails: a C. An average would hide it.
 const holds = (r) => r.weight >= DECIDES && r.verdict === 'fail';
 
 /**

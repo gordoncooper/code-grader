@@ -2,7 +2,7 @@
 import { AREAS, CHECKS, KINDS } from './checks.mjs';
 import { RUBRICS, VERSION, WORDS, checksFor, picksOf, questionOf, rubricCode, rubricName } from './rubrics.mjs';
 import { factFor } from './facts.mjs';
-import { askedOf, parsePlace } from './score.mjs';
+import { HELD_AT, askedOf, parsePlace } from './score.mjs';
 import { hideSecrets } from './secrets.mjs';
 
 export const SITE = 'https://gordoncooper.github.io/code-grader/';
@@ -201,11 +201,7 @@ export function afterBlockers({ blockers, withoutBlockers: { letter, score } }, 
 function headline(g) {
   if (!g.letter)
     return `**Not graded yet:** ${g.answered}% of the points are answered, and a grade needs 75%${g.parts.length > 1 ? ' of each half' : ''}${g.strict ? ' and every blocker' : ''}.`;
-  const held =
-    g.held.length && g.score === 79
-      ? `, held at a C by ${g.held.map((id) => `**${id}**`).join(' and ')}: when a check of 5 points fails, that's the most there is`
-      : '';
-  if (!g.blockers.length) return `**${g.letter}** · ${g.score}/100${held}`;
+  if (!g.blockers.length) return `**${g.letter}** · ${g.score}/100`;
   return `**F** · blocked by ${g.blockers.map((b) => `**${b}**`).join(' and ')}. ${afterBlockers(g)}`;
 }
 
@@ -218,6 +214,12 @@ export function partSays({ letter, score, blocked }) {
 const partLines = ({ parts }) =>
   parts.length > 1
     ? `\n${parts.map((p) => `- ${p.asks} **${partSays(p)}**`).join('\n')}\n\nThe grade is the lower one: being good at one doesn't make up for the other.\n`
+    : '';
+
+/** Why a grade is lower than its points. */
+const heldNote = ({ held, blockers, score }) =>
+  held.length && !blockers.length && score === HELD_AT
+    ? `\nHeld at a C by ${held.map((id) => `**${id}**`).join(' and ')}. When a check of 5 points fails, that's the most there is.\n`
     : '';
 
 const bar = (score) => (score === null ? '–' : `${'█'.repeat(Math.round(score / 10))}${'░'.repeat(10 - Math.round(score / 10))} ${score}`);
@@ -266,7 +268,7 @@ export function report(g, { codeAt = () => '' } = {}) {
   return `# ${g.asks} ${g.word ? `${g.word}.` : ''}
 
 ${headline(g)} · ${g.repo || 'this project'}
-${partLines(g)}${customNote(g.changes)}
+${heldNote(g)}${partLines(g)}${customNote(g.changes)}
 | Area | Score |
 |---|---|
 ${g.areas.map((a) => `| ${a.name} | ${bar(a.score)} |`).join('\n')}
@@ -324,7 +326,7 @@ ${sampleSheet(checks, { rubric: name })}
 
 ${RULES}
 
-5. **Score.** ${rubric.parts ? `Do this twice, for the two halves of the question: ${rubric.parts.map((p) => `"${p.asks}" (${p.areas.map((a) => AREAS[a]).join(', ')})`).join(' and ')}. The grade is the lower of the two. ` : ''}Add up the points of every check you answered \`pass\`, plus half for \`part\`. Divide by the points of every check you answered \`pass\`, \`part\` or \`fail\`, and multiply by 100. **A** is 90 or more, **B** 80, **C** 70, **D** 60, and **F** below that.${rubric.isGentle ? '' : ' If a check of 5 points failed, the score is 79 at most.'}${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what it would be with the blocker fixed.' : ''} If you answered less than three quarters of the points, say it's not graded yet.
+5. **Score.** ${rubric.parts ? `Do this twice, for the two halves of the question: ${rubric.parts.map((p) => `"${p.asks}" (${p.areas.map((a) => AREAS[a]).join(', ')})`).join(' and ')}. The grade is the lower of the two. ` : ''}Add up the points of every check you answered \`pass\`, plus half for \`part\`. Divide by the points of every check you answered \`pass\`, \`part\` or \`fail\`, and multiply by 100. **A** is 90 or more, **B** 80, **C** 70, **D** 60, and **F** below that.${rubric.isGentle ? '' : ` If a check of 5 points failed, the score is ${HELD_AT} at most.`}${checks.some((c) => c.blocker) ? ' If any blocker (⛔) failed, the grade is **F**; also say what it would be with the blocker fixed.' : ''} If you answered less than three quarters of the points, say it's not graded yet.
 6. **Report** the question with its answer (${words}) and the grade, then ${rubric.praiseFirst ? 'what went well, then what to work on' : 'what to fix first: blockers, then the failed checks with the most points'}. Or paste your answers at ${SITE} to get the full report.
 
 ## Checks

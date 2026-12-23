@@ -365,12 +365,12 @@ test("a repo's own saved answers are used, or it says why not", async () => {
     return page;
   };
   const good = await withSaved(ANSWERS);
-  await good.locator('#check-main-paths .found').waitFor({ state: 'attached' });
+  await good.locator('#check-main-paths .found').first().waitFor({ state: 'attached' });
   await good.waitForURL('**/#someone/ledger'); // short, because the repo keeps the answers
   await answer(good, 'races', 'Pass');
   await good.waitForFunction(() => location.hash.length > 500);
   const short = await withSaved(ANSWERS, (page) => page.goto(`${base}#someone/ledger`));
-  await short.locator('#check-main-paths .found').waitFor({ state: 'attached' });
+  await short.locator('#check-main-paths .found').first().waitFor({ state: 'attached' });
   await short.goto(`${base}#compare`);
   await short.goBack();
   await short.getByRole('heading', { name: 'someone/ledger' }).waitFor();
@@ -381,7 +381,7 @@ test("a repo's own saved answers are used, or it says why not", async () => {
   const earlier = await withSaved(`repo: someone/ledger @ ${'1'.repeat(10)}\n${ANSWERS}`);
   await earlier.getByText('Some answers are about commit 1111111111. The code here is from aaaaaaaaaa').waitFor();
   assert.equal(await earlier.locator('#check-main-paths .found pre').count(), 0, 'lines from another commit are not quoted');
-  assert.match(await earlier.locator('#check-main-paths .found a').getAttribute('href'), /blob\/1111111111\//);
+  assert.match(await earlier.locator('#check-main-paths .found a').first().getAttribute('href'), /blob\/1111111111\//);
   await paste(earlier, `repo: someone/ledger @ ${'a'.repeat(10)}\nmain-paths part ledger/reports.py:22 | Still out by a day | Use <`);
   await earlier.locator('#check-main-paths .found pre').waitFor({ state: 'attached' });
   assert.ok(await earlier.getByText('Some answers are about commit 1111111111').isVisible(), 'the other answers are still old');

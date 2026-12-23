@@ -32,6 +32,7 @@ const API = [
   'RUBRICS',
   'WORDS',
   'WEIGHTS',
+  'HELD_AT',
   'CHECKS',
   'checksFor',
   'customProblems',

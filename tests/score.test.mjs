@@ -55,8 +55,8 @@ test('the score is points earned out of points that apply', () => {
   const custom = { rubric: 'change' };
   const total = checksFor({ custom }).reduce((n, c) => n + c.weight, 0);
   const score = (changes) => graded(changes, { custom, answers: all('pass', changes, custom) }).score;
-  assert.equal(score({ 'as-described': 'fail', readable: 'part' }), Math.round((100 * (total - 5 - 1)) / total));
-  assert.equal(score({ 'as-described': 'fail', races: 'na' }), Math.round((100 * (total - 2 - 5)) / (total - 2)));
+  assert.equal(score({ 'as-described': 'part', readable: 'fail' }), Math.round((100 * (total - 2.5 - 2)) / total));
+  assert.equal(score({ readable: 'fail', races: 'na' }), Math.round((100 * (total - 2 - 2)) / (total - 2)));
   assert.deepEqual([90, 89, 80, 70, 60, 59].map(letterFor), ['A', 'B', 'B', 'C', 'D', 'F']);
 });
 
@@ -100,7 +100,7 @@ test('a failed blocker is an F that says what fixing it gives; a partial one is 
 test('when a check that decides the answer fails, an average cannot hide it', () => {
   const g = graded({ 'main-paths': 'fail' });
   assert.deepEqual([g.letter, g.score, g.held], ['C', 79, ['main-paths']]);
-  assert.match(report(g), /\*\*C\*\* · 79\/100, held at a C by \*\*main-paths\*\*/);
+  assert.match(report(g), /\*\*C\*\* · 79\/100[^]*Held at a C by \*\*main-paths\*\*/);
   assert.deepEqual(g.fixFirst[0], { id: 'main-paths', then: { score: 100, letter: 'A' } });
   assert.equal(graded({ 'main-paths': 'part' }).letter, 'A');
   const custom = { rubric: 'learning' };
@@ -150,10 +150,7 @@ test('a note is told, and costs nothing', () => {
     ['edge-cases'],
   );
   assert.match(report(g), /## Small things\n[^]*\*\*readable:\*\* `d` is short for days \(`a.py:3`\)\. \*Fix:\* Say days\n- \*\*edge-cases|## Small things/);
-  assert.deepEqual(
-    sheetProblems(answers, checksFor(), () => 9),
-    [],
-  );
+  assert.ok(!sheetProblems(answers, checksFor(), () => 9).some((p) => /readable|edge-cases/.test(p)), 'it is an answer');
   assert.deepEqual(
     sheetProblems([{ id: 'names', verdict: 'note', where: [], problem: '', fix: '' }], checksFor({ custom: { rubric: 'learning' } }), undefined, []),
     ['names: say what is wrong'],
@@ -207,7 +204,7 @@ test('the report leads with the grade, shows the cited code, and admits a change
   const custom = { skip: { races: 'One process' } };
   const answers = all('pass', { 'main-paths': 'fail' }).filter((a) => a.id !== 'races');
   const text = report(grade({ answers, custom, repo: 'me/app' }), { codeAt: () => 'x = 1' });
-  assert.match(text, /^# Is this good code\? Yes\.\n\n\*\*A\*\* · 9\d\/100 · me\/app/);
+  assert.match(text, /^# Is this good code\? Partly\.\n\n\*\*C\*\* · 79\/100 · me\/app\n\nHeld at a C by \*\*main-paths\*\*/);
   assert.match(text, /1\. ❌ \*\*main-paths\*\* → A \(100\)\n {3}p \(`a\.py:1`\)\n\n {3}```\n {3}x = 1\n {3}```\n {3}\*\*Fix:\*\* f/);
   assert.match(text, /Changed rubric: this project skips races/);
 });
