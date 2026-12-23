@@ -1,0 +1,15 @@
+{
+ "about": "A homework solution with faults a teacher would mark. They are part of the file, so there is no clean version.",
+ "rubric": "learning",
+ "kinds": [],
+ "plants": [
+  { "id": "left-out-marks-unsaid", "checks": ["does-the-task"], "says": "left out|say which|report|silent|101|invalid mark|out.of.range", "edits": [] },
+  { "id": "no-message-for-missing-file", "checks": ["does-the-task", "bad-input", "edge-cases"], "says": "exist|missing|empty|FileNotFound|ZeroDivision|traceback", "edits": [] },
+  { "id": "sixty-is-an-f", "checks": ["does-the-task", "edge-cases"], "says": "60|> ?60|boundary|exactly", "edits": [] },
+  { "id": "vague-names", "checks": ["names"], "says": "data2|do_it|single.letter|vague|one.letter", "edits": [] },
+  { "id": "one-function-does-all", "checks": ["one-job"], "says": "do_it|everything|one function|reads|split", "edits": [] },
+  { "id": "nested-letters", "checks": ["flow"], "says": "nest|elif|else", "edits": [] },
+  { "id": "sorts-by-hand", "checks": ["idiom"], "says": "sort|sum|range\\(len|built.?in", "edits": [] },
+  { "id": "debug-prints-left", "checks": ["tidy", "comments"], "says": "comment|print|debug", "edits": [] }
+ ]
+}

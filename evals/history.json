@@ -1,0 +1,189 @@
+{
+  "about": "Time travel: small libraries as they were at the end of 2025, with bugs that their maintainers fixed in 2026. Nobody graded anything to make this list. Each bug was reproduced on the old version first. `fixed` is the commit that fixed it. Which check a grader files it under doesn't matter here, only whether it is found.",
+  "repos": {
+    "tinydb": {
+      "url": "https://github.com/msiemens/tinydb",
+      "commit": "ca395050533cfa09be4a57c510beea88316061b4",
+      "date": "2025-12-30",
+      "kinds": ["library"],
+      "defects": [
+        {
+          "id": "mixed-batch-overwrites-a-row",
+          "fixed": "bd034d0",
+          "says": "insert_multiple",
+          "what": "Inserting plain and numbered documents in one batch hands out the same id twice, and a row is lost."
+        },
+        {
+          "id": "reopening-wipes-the-table",
+          "fixed": "717616b",
+          "says": "persist_empty",
+          "what": "Opening an existing table with persist_empty=True deletes its rows."
+        },
+        { "id": "regex-flags-share-a-result", "fixed": "e83efcd", "says": "flags", "what": "matches() with and without IGNORECASE share one cached result." },
+        {
+          "id": "fragment-ignores-its-field",
+          "fixed": "811910c",
+          "says": "fragment.*(hash|cach|path|field)|(hash|cach).*fragment",
+          "what": "fragment() on two different fields shares one cached result."
+        },
+        {
+          "id": "sub-query-cached-wrongly",
+          "fixed": "f296847",
+          "says": "(any|all)\\b.*(cach|hash).*(lambda|map|callable|sub|nested|none|cond)|(cach|hash|none).*\\b(any|all)\\(",
+          "what": "any() and all() around a query with a function in it are cached as if they were equal."
+        },
+        {
+          "id": "text-treated-as-a-list",
+          "fixed": "6d7c4fc",
+          "says": "(any|all)\\(.*(string|\\bstr\\b|text|char)|(string|\\bstr\\b).*\\b(any|all)\\b",
+          "what": "any(['h']) matches the text 'hello'."
+        },
+        {
+          "id": "generator-runs-dry",
+          "fixed": "96239f3",
+          "says": "one_of.*(generator|iterator|consum|exhaust)|(generator|iterator).*one_of",
+          "what": "one_of() with a generator stops matching after the first few rows."
+        },
+        {
+          "id": "unknown-id-raises",
+          "fixed": "76d21d2",
+          "says": "(doc_?ids?|missing|unknown|nonexist).*KeyError|KeyError.*(doc_?ids?|missing|unknown|nonexist|update|remove)",
+          "what": "update() and remove() raise a bare KeyError for an id that isn't there, after changing the others."
+        },
+        {
+          "id": "test-with-a-list-raises",
+          "fixed": "770486f",
+          "says": "unhashable|hashable",
+          "what": "Query.test() raises TypeError when an argument is a list."
+        },
+        {
+          "id": "bare-file-name-raises",
+          "fixed": "59ee593",
+          "says": "touch|current (dir|folder)|dirname|bare (file|name)|makedirs",
+          "what": "create_dirs with a file in the current folder raises FileNotFoundError."
+        },
+        {
+          "id": "insert-after-close-is-lost",
+          "fixed": "18d73a1",
+          "says": "after.*clos|closed",
+          "what": "CachingMiddleware accepts an insert after close() and never writes it."
+        },
+        {
+          "id": "fragment-on-a-number-raises",
+          "fixed": "8acf76c",
+          "says": "fragment.*(TypeError|non-|not a (dict|map)|\\bint\\b|iterable|scalar)|TypeError.*fragment",
+          "what": "fragment() raises TypeError when one row holds a number in that field."
+        }
+      ]
+    },
+    "p-queue": {
+      "url": "https://github.com/sindresorhus/p-queue",
+      "commit": "20c102ca8e73355e2abf7df921d142f9e383bbac",
+      "date": "2025-11-23",
+      "kinds": ["library"],
+      "defects": [
+        {
+          "id": "aborted-task-never-settles",
+          "fixed": "a64b316",
+          "says": "(abort|signal).*(queue|wait|pending|until|dequeue|start)",
+          "what": "Aborting a task that is still waiting leaves its promise hanging until its turn comes."
+        },
+        {
+          "id": "size-less-than-comes-late",
+          "fixed": "d9cf2be",
+          "says": "onSizeLessThan",
+          "what": "onSizeLessThan() only looks when a task finishes, not when one starts."
+        },
+        {
+          "id": "idle-listener-overflows",
+          "fixed": "aeedf53",
+          "says": "(idle|empty|listener).*(recurs|stack|re-?ent|loop|again)|recurs.*(idle|empty|concurrency)",
+          "what": "An idle listener that sets concurrency calls itself until the stack overflows."
+        },
+        {
+          "id": "numbers-out-of-range",
+          "fixed": "76a48ba",
+          "says": "2\\s*(\\*\\*|\\^)\\s*31|32.?bit|overflow|2147483|fraction|1\\.5|24\\.\\d days|maximum (timer|delay)|setTimeout.*(max|limit)",
+          "what": "A timeout of 2^31 ms fires at once, and a concurrency of 1.5 runs two."
+        },
+        {
+          "id": "lowered-limit-not-saturated",
+          "fixed": "e79f970",
+          "says": "isSaturated",
+          "what": "isSaturated is false when more tasks run than a lowered limit allows."
+        },
+        {
+          "id": "undefined-option-throws",
+          "fixed": "d6cf96b",
+          "says": "undefined",
+          "what": "An option passed as undefined throws instead of using its default."
+        },
+        {
+          "id": "empty-comes-late",
+          "fixed": "1cf5b82",
+          "says": "onEmpty|'empty'|empty event",
+          "what": "The empty event comes when the last task ends, not when the queue becomes empty."
+        },
+        {
+          "id": "bad-timeout-accepted",
+          "fixed": "48586f4",
+          "says": "timeout.*(valid|negative|NaN|setter|check|accept|-\\d)|(NaN|negative|invalid).*timeout",
+          "what": "A bad timeout is accepted on the queue or a task, and then every task fails or none time out."
+        }
+      ]
+    },
+    "multer": {
+      "url": "https://github.com/expressjs/multer",
+      "commit": "51529e34f1845e6324f9a809f5160438aa19f782",
+      "date": "2025-12-19",
+      "kinds": ["library", "service"],
+      "defects": [
+        {
+          "id": "cut-file-accepted",
+          "fixed": "ab6aeae",
+          "says": "(async|filter|later|delay).*(limit|truncat|size)|truncat.*(accept|success|filter|async)|limit.*(async|before|filter|listener|missed)",
+          "what": "With an async fileFilter, a file over the limit is cut short and accepted as whole."
+        },
+        {
+          "id": "field-name-crashes-server",
+          "fixed": "87a584e",
+          "says": "append-?field|(field ?name|nested|\\[).*(crash|throw|uncaught|RangeError|array length|exception)",
+          "what": "One crafted field name throws outside any handler and stops the process."
+        },
+        {
+          "id": "second-callback-crashes-server",
+          "fixed": "f8e759f",
+          "says": "(callback|cb|filter).*(twice|more than once|again|multiple|second)|(twice|more than once).*(callback|cb|filter)",
+          "what": "A fileFilter that calls back twice crashes the process."
+        },
+        {
+          "id": "aborted-upload-left-behind",
+          "fixed": "eef7444",
+          "says": "(abort|disconnect|close|cancel|drop).*(file|disk|orphan|leak|stream|descriptor|left|hang|never|next)",
+          "what": "When the sender disconnects, the half-written file and its handle stay, and the request never ends."
+        },
+        {
+          "id": "exact-size-refused",
+          "fixed": "816beea",
+          "says": "fileSize|(exact|equal).*(size|limit)|off.by.one",
+          "what": "A file of exactly the limit is refused."
+        },
+        { "id": "exact-parts-refused", "fixed": "6b43484", "says": "\\bparts\\b", "what": "Exactly as many parts as the limit are refused." },
+        { "id": "exact-field-refused", "fixed": "7661ce7", "says": "fieldSize", "what": "A field of exactly the limit is refused." },
+        {
+          "id": "skipped-file-uses-a-place",
+          "fixed": "81cbee8",
+          "says": "maxCount|filesLeft",
+          "what": "A file that the filter skips still counts toward maxCount."
+        },
+        { "id": "escaped-names-kept", "fixed": "5d39be7", "says": "%22|percent|escap|decod|encod", "what": "A quote in a file name arrives as %22." },
+        {
+          "id": "limits-not-checked",
+          "fixed": "9354e5d",
+          "says": "limits?\\b.*(valid|string|NaN|type|check|ignored)|(valid|string|NaN).*limits?\\b",
+          "what": "A limit given as text is ignored, so there is no limit."
+        }
+      ]
+    }
+  }
+}

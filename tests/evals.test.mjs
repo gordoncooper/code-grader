@@ -8,8 +8,17 @@ import { CHECKS } from '../src/checks.mjs';
 import { mark } from '../evals/mark.mjs';
 import { keyOf, plant } from '../evals/plant.mjs';
 
-const OWN_TESTS = { notes: ['node', ['--test']], ledger: ['python3', ['-B', '-m', 'unittest']] };
-const real = JSON.parse(readFileSync(new URL('../evals/real.json', import.meta.url), 'utf8'));
+const NODE = ['node', ['--test']];
+const OWN_TESTS = {
+  notes: NODE,
+  ledger: ['python3', ['-B', '-m', 'unittest']],
+  'notes-security': NODE,
+  'notes-ai-built': NODE,
+  'notes-launch': NODE,
+  'notes-change': NODE,
+};
+const HOMEWORK = 'homework'; // has no tests: that is one of its faults
+const reposIn = (file) => Object.values(JSON.parse(readFileSync(new URL(`../evals/${file}.json`, import.meta.url), 'utf8')).repos);
 
 const missing = Object.values(OWN_TESTS)
   .map(([command]) => command)
@@ -19,8 +28,10 @@ test("every planted bug goes in cleanly, and the project's own tests don't give 
   const folder = mkdtempSync(join(tmpdir(), 'plants-'));
   try {
     for (const [project, [command, args]] of Object.entries(OWN_TESTS)) {
-      for (const only of [[], ...keyOf(project).plants.map((p) => [p.id])]) {
-        const out = join(folder, `${project}-${only[0] ?? 'clean'}`);
+      const { plants } = keyOf(project);
+      const all = plants.map((p) => p.id);
+      for (const only of [[], ...all.map((id) => [id]), ...(plants[0].edits.length ? [all] : [])]) {
+        const out = join(folder, `${project}-${only.length > 1 ? 'all' : (only[0] ?? 'clean')}`);
         plant(project, out, { only });
         const env = { ...process.env, NODE_TEST_CONTEXT: undefined };
         const run = spawnSync(command, args, { cwd: out, encoding: 'utf8', env });
@@ -34,11 +45,12 @@ test("every planted bug goes in cleanly, and the project's own tests don't give 
 
 test('answer keys only name real checks and working patterns', () => {
   const ids = new Set(CHECKS.map((c) => c.id));
-  const defects = [...Object.keys(OWN_TESTS).flatMap((p) => keyOf(p).plants), ...Object.values(real.repos).flatMap((r) => r.defects)];
-  assert.ok(defects.length > 30);
+  const planted = [...Object.keys(OWN_TESTS), HOMEWORK].flatMap((name) => keyOf(name).plants);
+  const defects = [...planted, ...['real', 'history'].flatMap((file) => reposIn(file).flatMap((r) => r.defects))];
+  assert.ok(defects.length > 100);
   for (const d of defects) {
     assert.ok(
-      d.checks.every((c) => ids.has(c)),
+      (d.checks ?? []).every((c) => ids.has(c)),
       `${d.id}: ${d.checks}`,
     );
     assert.doesNotThrow(() => new RegExp(d.says, 'i'), d.id);
