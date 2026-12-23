@@ -1,4 +1,6 @@
 // Which question fits this project? Signs that a rubric was made for something like it, each with the sign in words.
+import { isAside, isTest } from './files.mjs';
+
 const TASK =
   /(^|\/)(assignment|homework|exercise|coursework|problem[-_ ]?set|pset|kata|instructions?|take[-_ ]?home)[^/]*\.(md|txt|pdf|rst|docx?)$|(^|\/)\.exercism\//i;
 const TASK_WORDS =
@@ -24,7 +26,7 @@ function aiShare(commits) {
  * changes of its own. One sign is enough to mention a question, never to choose it.
  */
 export function suggest({ files, kinds = [], facts = {}, commits = [], branch = null, now = Date.now() }) {
-  const find = (re) => files.find((f) => re.test(f.path))?.path;
+  const find = (re) => files.find((f) => re.test(f.path) && !isTest(f.path) && !isAside(f.path))?.path;
   const readme = files.find((f) => /^README/i.test(f.path))?.text ?? '';
   const [task, live, notes] = [find(TASK), find(GOES_LIVE), find(AI_NOTES)];
   const share = aiShare(commits);

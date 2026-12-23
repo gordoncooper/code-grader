@@ -145,6 +145,7 @@ test('a project shows which other questions fit it', () => {
   assert.deepEqual(fits({ 'README.md': 'My solution to this coding challenge.' }), ['learning']);
   assert.deepEqual(fits({}, { commits: commits('Ana', 'Add it\n\nCo-Authored-By: Claude <x@y.z>') }), ['ai-built', 'takeover']);
   assert.deepEqual(fits({ 'requirements.txt': 'flask==3\n', Dockerfile: 'FROM python' }), ['launch', 'security']);
+  assert.deepEqual(fits({ 'requirements.txt': 'flask==3\n', 'tests/fixtures/Dockerfile': 'FROM python' }), ['security'], 'a sample for the tests goes nowhere');
   assert.deepEqual(fits({}, { branch: { name: 'dark-mode', base: 'main', ahead: 2 } }), ['change']);
 });
 

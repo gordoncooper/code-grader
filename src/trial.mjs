@@ -97,12 +97,7 @@ export function trialReport({ tried, command, ms, unsaved }) {
 ${none}
 ${kinds}${seen ? `\n**Noticed:** ${seen}\n` : ''}${unbuilt.length ? `\n**Not counted,** since the code no longer compiled: ${unbuilt.length}\n` : ''}${unsaved.length ? `\n**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}\n` : ''}
 For the answer sheet, once you've looked: \`tests-bite … | ${caught.length} of ${all} small mistakes made the tests fail${
-    missed.length
-      ? `; not noticed: ${missed
-          .slice(0, 3)
-          .map((t) => `${t.path}:${t.n}`)
-          .join(', ')}`
-      : ''
+    missed.length ? `; not noticed: ${missed.map((t) => `${t.path}:${t.n}`).join(', ')}` : ''
   }\`
 `;
 }

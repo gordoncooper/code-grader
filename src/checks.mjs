@@ -19,6 +19,20 @@ export const AREAS = {
   kept: 'Looked after',
 };
 
+/** What a problem can do to people, worst first. This is the order to fix things in. */
+export const HARM = {
+  loss: 'Could cost somebody data, money or a secret',
+  use: 'Could fail or mislead the people who use it',
+  work: 'Makes it harder to work on',
+};
+const HARM_IN = { secure: 'loss', works: 'use', robust: 'use', usable: 'use', tested: 'work', clear: 'work', kept: 'work' };
+const HARM_OF = {
+  ...Object.fromEntries(['data-safe', 'races', 'recovers', 'backups', 'way-back'].map((id) => [id, 'loss'])),
+  ...Object.fromEntries(['limits', 'watched', 'deployable', 'versioning', 'alive', 'shared', 'report-holes'].map((id) => [id, 'use'])),
+};
+/** What a problem with this check usually does: as its area says, or as noted for the check itself. */
+export const harmOf = ({ id, area }) => HARM_OF[id] ?? HARM_IN[area];
+
 export const KINDS = {
   service: 'A server or API that others call',
   web: 'A site or app people use in a browser',
@@ -32,7 +46,7 @@ const works = [
     id: 'runs',
     name: 'Builds and runs',
     ask: 'Does it build or start, and do its own tests pass?',
-    fail: 'The build breaks or a test fails because of the code. Not your sandbox, and not a test tool that needs a newer setup.',
+    fail: 'The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart).',
     look: "Run the documented build and test commands once. Can't run code? Answer skip.",
   },
   {
@@ -82,7 +96,7 @@ const works = [
     name: 'Unusual input',
     ask: 'Does unusual but legal input work: zero, negative, empty, one, huge, Unicode, duplicates, time zones and clock changes?',
     fail: 'One of these gives a wrong answer, a hang or a crash in a core function.',
-    look: 'Write a short script that tries them on every core function. If it handles local time, try both clock changes.',
+    look: 'Try them on every core function with a short script, and both clock changes if it handles local time.',
   },
   {
     id: 'data-safe',
@@ -112,7 +126,7 @@ const works = [
     id: 'grows',
     name: 'Speed as it grows',
     ask: 'Does the work stay in proportion to what it is given?',
-    fail: 'An ordinary use reads or holds everything there is, repeats a slow step for every item, or takes far more than twice as long for twice as much.',
+    fail: 'An ordinary use reads or holds everything there is, repeats a slow step or a query for every item, looks things up with no index, or takes far more than twice as long for twice as much.',
     look: 'Time the core with 1,000 items and with 10,000.',
   },
   {
@@ -132,6 +146,14 @@ const secure = [
     ask: 'Is it free of working credentials?',
     fail: 'A real key, password or token is committed or sent to the browser, or a secret has a built-in value that a real deployment would use.',
     look: "A key that opens nothing outside the tests isn't one.",
+  },
+  {
+    id: 'keeps-secrets',
+    name: 'Secrets it is trusted with',
+    ask: "Does it keep its users' passwords, keys and tokens to itself?",
+    fail: 'One ends up where others can read it: a log, an error, a command line, an open file, a repository, or another service.',
+    look: 'Use every command or route that takes a secret, with one you would recognize. Then search all it printed, wrote and sent.',
+    na: 'It handles no secrets of its users',
   },
   {
     id: 'injection',
@@ -184,7 +206,7 @@ const secure = [
     id: 'safe-defaults',
     name: 'Safe default settings',
     ask: 'Are the settings it comes with the safe ones?',
-    fail: 'TLS checks off, debug on, credentials in URLs or logs, access wide open, or an unlocked admin page.',
+    fail: 'TLS checks off, debug on, access wide open, or an unlocked admin page.',
     look: 'Start it with nothing set. What is open, to whom, and what does it print?',
     na: 'It handles nothing sensitive and opens no connections',
   },
@@ -252,13 +274,13 @@ const secure = [
     name: 'Safe dependencies',
     ask: 'Are the dependencies and the runtime supported and free of known serious holes?',
     fail: 'A version in use has a known high-severity hole, or everything it says it runs on is past end of life.',
-    look: "Run the ecosystem's audit command once. Tools used only for development don't count. With no dependencies, judge the runtime alone. Still working on old versions, next to current ones, is fine.",
+    look: "Run the ecosystem's audit command once. Development tools don't count. With no dependencies, judge the runtime alone. Support for old versions, next to current ones, is fine.",
   },
   {
     id: 'audit-trail',
     name: 'Noticing an attack',
     ask: 'Would you notice an attack?',
-    fail: 'Failed sign-ins, refused access and admin actions leave no trace, or the logs hold passwords or tokens.',
+    fail: 'Failed sign-ins, refused access and admin actions leave no trace.',
     na: 'It has no users or accounts',
   },
 ];
@@ -329,7 +351,7 @@ const robust = [
     name: 'Exit codes',
     kinds: ['cli'],
     ask: 'Does a failure exit non-zero, with the message on stderr?',
-    fail: 'A failed run exits 0, or errors are mixed into the output.',
+    fail: 'A failed run exits 0, or its error goes only to stdout. (The findings of a report may go there, if the exit code tells of them.)',
     look: 'Make it fail in three ways with `>/dev/null`: the message must still show, and the code must fit the docs.',
   },
   {
@@ -443,7 +465,7 @@ const clear = [
     name: 'Clear modules',
     ask: 'Does each module have one job, with dependencies pointing one way?',
     fail: "Core rules can't run without the network, the database or the screen, modules import each other in a circle, or main files do several jobs. (Part: one or two files do.)",
-    look: 'Write down the job of each main file and class in one sentence. An "and" between things that change for different reasons means two jobs.',
+    look: 'Say the job of each main file and class in one sentence. An "and" between things that change for different reasons means two jobs.',
   },
   {
     id: 'big-picture',
@@ -456,7 +478,7 @@ const clear = [
     name: 'Easy to change',
     ask: 'Can a likely change be made in one place?',
     fail: 'It takes matching edits in more than three places, and nothing tells you when you missed one.',
-    look: 'Pick a small, likely feature, such as a new field, option or format. List every place you would edit, and what would warn you.',
+    look: 'For a small, likely feature, list every place you would edit, and what would warn you.',
   },
   {
     id: 'one-thing',

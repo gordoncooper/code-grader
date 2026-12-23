@@ -512,6 +512,10 @@ test('a grade comes with its reasons, the fixes in order, and a list for the age
     .first()
     .waitFor();
   await page.getByRole('heading', { name: 'What to fix, in this order' }).waitFor();
+  await page
+    .getByRole('heading', { name: /^(Could fail or mislead|Makes it harder)/ })
+    .first()
+    .waitFor(); // why it stands there
   await page.getByRole('button', { name: 'Copy the list for your agent' }).click();
   const list = await page.evaluate(() => navigator.clipboard.readText());
   assert.match(list, /someone\/ledger @ a{10}[\s\S]*1\. [\s\S]*A wrong total still passes \(ledger\/book\.py:20\)\n {5}Suggested: Change it/);

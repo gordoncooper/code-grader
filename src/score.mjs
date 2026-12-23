@@ -6,7 +6,7 @@
 // The bars that split a line have a space on each side and aren't inside backticks, so `a | b` can be quoted.
 //
 // Two lines for the same check mean two problems, and the worse answer counts. A note is true but small: the check still passes.
-import { AREAS, KINDS } from './checks.mjs';
+import { AREAS, HARM, KINDS, harmOf } from './checks.mjs';
 import { checksFor, isGentle, partsOf, questionOf, readRubric, rubricName, wordFor } from './rubrics.mjs';
 import { factFor } from './facts.mjs';
 
@@ -93,7 +93,10 @@ export const lineCounter = (texts) => (name) => {
 /** What is still wrong with one answer. */
 export function answerProblems({ id, verdict, where, problem }, checks, lineCount) {
   const check = checks.find((c) => c.id === id);
-  if (!check) return [`${id}: not a check for this project; remove it`];
+  if (!check) {
+    const isLost = ['fail', 'part', 'note'].includes(verdict);
+    return [`${id}: not a check for this project; ${isLost ? 'move its problem to one that is, or it goes untold' : 'remove it'}`];
+  }
   const wrong = {
     "say why it doesn't apply": verdict === 'na' && !check.na && !problem,
     'say what stopped you': verdict === 'skip' && !problem,
@@ -140,7 +143,7 @@ function percent(results, strict, fixed = []) {
 /** One result per check: the worse of its answers, a fact when nobody answered, or unanswered. */
 function resolve(check, answers, facts, kinds) {
   const mine = answers.filter((a) => a.id === check.id).sort((a, b) => RANK[b.verdict] - RANK[a.verdict]);
-  const base = { id: check.id, area: check.area, weight: check.weight, ask: check.ask, blocker: Boolean(check.blocker) };
+  const base = { id: check.id, area: check.area, harm: harmOf(check), weight: check.weight, ask: check.ask, blocker: Boolean(check.blocker) };
   if (mine.length) {
     const [first] = mine;
     const told = (wanted) => mine.filter((a) => wanted(a.verdict) && a.problem).map(({ where, problem, fix }) => ({ where, problem, fix }));
@@ -221,7 +224,7 @@ export function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo 
     held: rules.isGentle ? [] : results.filter((r) => holds(r) && !r.blocker).map((r) => r.id), // what keeps it from being more than a C
     withoutBlockers: blockers.length ? pick(whole(blockers)) : null,
     answered: Math.round((100 * points(applicable.filter(counts))) / (points(applicable) || 1)),
-    fixFirst: fixFirst(parts, strict).map(({ id, fixed }) => ({ id, then: pick(whole(fixed)) })),
+    fixFirst: fixFirst(parts, rules).map(({ id, why, fixed }) => ({ id, why, then: pick(whole(fixed)) })),
     changes: {
       ignored: custom.ignore ?? [],
       skipped: Object.keys(custom.skip ?? {}),
@@ -231,16 +234,23 @@ export function grade({ facts = {}, answers = [], kinds = [], custom = {}, repo 
   };
 }
 
-/** What to fix, most valuable first, with what is fixed by then: blockers, then whatever adds most to the part that is lowest. */
-function fixFirst(parts, strict) {
+/**
+ * What to fix, in this order: failed blockers, then by what a problem can do to people (HARM), and in each group whatever adds most to the
+ * part that is lowest. `why` is the group: `blocker`, one of HARM, or nothing in a gentle rubric, which goes by points alone.
+ */
+function fixFirst(parts, { strict, isGentle }) {
   const lost = (r) => r.weight * (1 - worth(r.verdict, strict));
-  const byLoss = (list) => list.filter((r) => counts(r) && lost(r) > 0).sort((a, b) => lost(b) - lost(a));
-  const blockers = byLoss(parts.flatMap((p) => p.results).filter(isBroken));
-  const left = parts.map((p) => ({ ...p, todo: byLoss(p.results.filter((r) => !isBroken(r))) }));
-  const fixed = [...blockers];
-  while (left.some((p) => p.todo.length)) {
-    const [next] = left.filter((p) => p.todo.length).sort((a, b) => percent(a.results, strict, fixed) - percent(b.results, strict, fixed));
-    fixed.push(next.todo.shift());
+  const left = parts.map((p) => ({ ...p, todo: p.results.filter((r) => counts(r) && lost(r) > 0).sort((a, b) => lost(b) - lost(a)) }));
+  const whyOf = (r) => (isBroken(r) ? 'blocker' : isGentle ? '' : r.harm);
+  const fixed = [];
+  for (const why of ['blocker', ...(isGentle ? [''] : Object.keys(HARM))]) {
+    const next = (p) => p.todo.find((r) => whyOf(r) === why);
+    while (left.some(next)) {
+      const [lowest] = left.filter(next).sort((a, b) => percent(a.results, strict, fixed) - percent(b.results, strict, fixed));
+      const result = next(lowest);
+      lowest.todo.splice(lowest.todo.indexOf(result), 1);
+      fixed.push(result);
+    }
   }
-  return fixed.map((r, i) => ({ id: r.id, fixed: fixed.slice(0, i + 1) }));
+  return fixed.map((r, i) => ({ id: r.id, why: whyOf(r), fixed: fixed.slice(0, i + 1) }));
 }

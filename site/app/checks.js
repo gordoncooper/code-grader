@@ -234,12 +234,14 @@ function helpView(work, check) {
 
 function leadsView(work, lead) {
   const lines = lead.shown.map((l) => h('li', {}, placeLink(work, l.where), ` ${l.means}: `, h('code', {}, l.line)));
+  const others = (lead.rest ?? []).flatMap((place, i) => [i ? ', ' : 'More in ', placeLink(work, place.replace(/,.*$/, ''), undefined, place)]);
+  if (others.length) lines.push(h('li', {}, ...others, lead.isShort ? ', and elsewhere' : ''));
   return h('details', { class: 'leads' }, h('summary', {}, `${count(lead.total, 'line')} worth a look`), h('ul', {}, lines));
 }
 
-function placeLink(work, place, commit) {
+function placeLink(work, place, commit, text = place) {
   const href = work.addressOf(place, commit);
-  const name = h('code', {}, place);
+  const name = h('code', {}, text);
   return href ? h('a', { href, target: '_blank', rel: 'noopener' }, name) : name;
 }
 

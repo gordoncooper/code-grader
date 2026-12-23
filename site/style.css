@@ -1240,6 +1240,18 @@ summary::-webkit-details-marker {
   counter-increment: fix;
 }
 
+.fix ol li h3 {
+  grid-column: 1 / -1;
+  order: -1; /* above the number */
+  margin-left: -18px;
+  padding: 9px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--well);
+  color: var(--soft);
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
 .fix ol li + li {
   border-top: 1px solid var(--line);
 }
@@ -2305,6 +2317,11 @@ dialog .acts {
 
   .fix ol li > div {
     padding-right: 12px;
+  }
+
+  .fix ol li h3 {
+    margin-left: -12px;
+    padding-inline: 12px;
   }
 
   .toolbar fieldset {

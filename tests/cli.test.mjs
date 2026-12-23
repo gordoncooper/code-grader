@@ -75,6 +75,38 @@ test('score grades the answers, quotes the code and exits 0', () => {
   assert.equal(JSON.parse(p.run('score', p.sheet, '--json').out).answered, 100);
 });
 
+test('the commands it advises work in a copy of the project, and with a space in a path', () => {
+  const p = project({ 'pay.py': 'x = 1\n', 'tests/test_pay.py': 'x = 1\n' });
+  const home = mkdtempSync(join(tmpdir(), 'the grader '));
+  folders.push(home);
+  writeFileSync(join(home, 'grader.js'), PACKED);
+  const advice = (cwd, script, dir) => {
+    const { stdout } = spawnSync(process.execPath, [script, 'scan', dir], { cwd, encoding: 'utf8' });
+    return ['tests', 'score'].map((c) => new RegExp(`\`node (\\S.*?) ${c} ([^\`]+)\``).exec(stdout)?.slice(1));
+  };
+  const full = process.platform === 'win32' ? /^"[A-Z]:.*the grader .*grader\.js"$/ : /^'\/.*the grader .*grader\.js'$/;
+  for (const [cwd, script, dir] of [
+    [p.folder, join(home, 'grader.js'), '.'],
+    [home, 'grader.js', p.folder],
+  ]) {
+    const [[grader, rest], [, score]] = advice(cwd, script, dir);
+    assert.match(grader, full);
+    assert.equal(rest, '"COMMAND"', 'it tests the copy, not the project that the copy was made from');
+    assert.equal(score, dir === '.' ? 'answers.txt' : `answers.txt ${dir}`);
+  }
+});
+
+test('scan --leads lists every lead for one check', () => {
+  const p = project({ 'pay.py': Array.from({ length: 30 }, (_, i) => `requests.get("a${i}")`).join('\n') });
+  assert.match(p.run('scan').out, /26 more, in pay\.py:5,6,7,8,9,10,… and elsewhere/);
+  assert.match(p.run('scan').out, /`curl .* scan \. --leads ID` lists every one for a check/);
+  const { out } = p.run('scan', '--leads', 'outside-calls');
+  assert.match(out, /^30 for outside-calls\. Each is a maybe/);
+  assert.equal(out.match(/^- pay\.py:\d+ /gm).length, 30);
+  assert.match(p.run('scan', '--leads', 'races').out, /found nothing for races/);
+  assert.match(p.run('scan', '--leads', 'nonsense').err, /There is no check called "nonsense"/);
+});
+
 test('score can write a page that opens the filled-in sheet', () => {
   const p = project();
   const { code } = p.run('score', p.sheet, '--page', `${p.folder}-sheet/grade.html`);

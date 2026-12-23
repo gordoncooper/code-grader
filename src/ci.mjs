@@ -136,21 +136,63 @@ function ciFiles(all) {
     .sort((a, b) => b.isOnChange - a.isOnChange);
 }
 
-/** The commands with which CI runs the tests, as somebody would type them. */
+const FOR_CONTRIBUTORS = /(^|\/)(README|CONTRIBUTING|AGENTS|CLAUDE|DEVELOPMENT|DEVELOPING|HACKING|TESTING)[^/]*$/i;
+/** What a command that runs tests starts with: a tool, or a script by its path. */
+const A_RUNNER =
+  /^(python3?|py\.?test|tox|nox|uvx?|poetry|pipenv|pdm|hatch|npm|npx|pnpm|yarn|bun|deno|node|make|just|task|go|cargo|bundle|rake|rspec|composer|phpunit|mvn|gradle|dotnet|swift|flutter|dart|mix|sbt|mill|ctest|bash|sh|\.{0,2}[\w.-]*\/[\w./-]+)( |$)/;
+const NOT_THE_TESTS = /\$|[|<>]|\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint|format)\b/i;
+/** What people type when a project doesn't say, for the file that shows what it is written in. */
+const USUAL = [
+  [/(^|\/)go\.mod$/, 'go test ./...'],
+  [/(^|\/)Cargo\.toml$/, 'cargo test'],
+  [/(^|\/)(pytest\.ini|conftest\.py)$/, 'python -m pytest'],
+  [/(^|\/)test_\w+\.py$/, 'python -m pytest'],
+  [/(^|\/)\w+_spec\.rb$/, 'bundle exec rspec'],
+  [/(^|\/)phpunit\.xml(\.dist)?$/, 'vendor/bin/phpunit'],
+  [/(^|\/)gradlew$/, './gradlew test'],
+  [/(^|\/)pom\.xml$/, 'mvn test'],
+  [/(^|\/)\w[\w.]*Tests?\.csproj$/, 'dotnet test'],
+  [/(^|\/)Package\.swift$/, 'swift test'],
+];
+
+/** The commands that run the tests, as somebody would type them: from the documents, the task files, the package scripts and CI, in that order. */
 export function testCommands(all) {
   const files = all.filter((f) => f.text);
-  const lines = files.filter((f) => CI_FILE.test(f.path)).flatMap((f) => workLines(f.text.replace(triggerOf(f.text), '')));
-  const commands = lines
-    .map((l) => l.replace(/^[\s-]*(run|script|command):\s*(?![|>])/, '').trim())
-    .filter((l) => /^[\w./]+ ?/.test(l) && !/^[\w.-]+:(\s|$)|\$\{\{|\\$/.test(l));
-  const isPlain = (c) => c.length < 90 && !/\$|\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint)\b/i.test(c);
-  return [...new Set(commands)].filter((text) => isPlain(text) && runsTests(allRun({ text }, files)));
+  const docs = files
+    .filter((f) => FOR_CONTRIBUTORS.test(f.path) && f.path.split('/').length <= 3)
+    .sort((a, b) => a.path.split('/').length - b.path.split('/').length);
+  const written = docs.flatMap((f) => [...f.text.matchAll(/`([^`\n]{3,120})`|^(?: {4}|\t)?(?:\$ )?([\w./]+ [^`\n]{2,100})$/gm)].map((m) => m[1] ?? m[2]));
+  const tasks = files.flatMap((f) => {
+    const tool = /(^|\/)(GNU)?[Mm]akefile$/.test(f.path) ? 'make' : /(^|\/)\.?[Jj]ustfile$/.test(f.path) ? 'just' : null;
+    return tool && !f.path.includes('/') ? [...f.text.matchAll(/^([a-z][\w-]*)[^:=\n]*:(?!=)/gm)].map(([, name]) => `${tool} ${name}`) : [];
+  });
+  const scripts = files.some((f) => f.path === 'package.json' && /"scripts"[^}]*"test"\s*:/.test(f.text)) ? ['npm test'] : [];
+  const inCI = files
+    .filter((f) => CI_FILE.test(f.path))
+    .flatMap((f) => workLines(f.text.replace(triggerOf(f.text), '')).map((l) => l.replace(/^[\s-]*(run|script|command):\s*(?![|>])/, '')));
+  const tidy = (command) =>
+    command
+      .replace(/\s+\S*<[^>]*>.*$/, '')
+      .replace(/\s+#.*$/, '')
+      .replace(/^[-*$]\s+/, '')
+      .trim(); // `pytest tests/<file>` as `pytest`
+  const isCommand = (c) => A_RUNNER.test(c) && !/[\\(,.]$/.test(c) && c.length < 90 && !NOT_THE_TESTS.test(c);
+  const isTest = (c) => runsTests(c) || (/\b(test|check|verify|spec)|\bci\b(?!\/)/i.test(c) && runsTests(allRun({ text: c }, files)));
+  const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
+    .filter((c) => isCommand(c) && isTest(c))
+    .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
+  const usual = USUAL.filter(([file]) => all.some((f) => file.test(f.path))).map(([, command]) => command);
+  return (found.length ? found : [...new Set(usual)]).slice(0, 3);
 }
+
+/** Whether a CI file leaves work to a workflow in another repo, which nobody can read from here. */
+const handsOver = (ci) => /\buses:\s*["']?[\w.-]+\/[\w.-]+\/\.github\/workflows\//.test(ci.text);
 
 export function continuousTests(files) {
   const ci = ciFiles(files);
   if (!ci.length) return verdict('fail', 'No CI configuration found');
   const testing = ci.filter((f) => runsTests(f.runs) || isTravisDefault(f));
+  if (!testing.length && ci.some(handsOver)) return null; // a grader has to look
   if (!testing.length) return verdict('part', 'CI runs, but no test command was found in it', [ci[0].path]);
   const onChange = testing.find((f) => f.isOnChange);
   return onChange
@@ -177,6 +219,7 @@ export function styleKept(files) {
   const inBuild = files.find((f) => /(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/.test(f.path) && /spotless|checkstyle|ktlint|detekt/.test(f.text ?? ''));
   if (inBuild && ciFiles(files).some((f) => /\b(mvnw?|gradlew?)\b/.test(f.runs)))
     return verdict('pass', 'The build runs a formatter or linter', [inBuild.path]);
+  if (ciFiles(files).some(handsOver)) return null; // a grader has to look
   return (config ?? inBuild)
     ? verdict('part', "A formatter or linter is set up, but CI doesn't seem to run it", [(config ?? inBuild).path])
     : verdict('fail', 'No formatter or linter is set up');

@@ -211,7 +211,7 @@ function customFrom(text) {
 function isSheet(s) {
   const texts = (list) => Array.isArray(list) && list.every((x) => typeof x === 'string');
   const each = (list, fits) => Array.isArray(list) && list.every((x) => x && fits(x));
-  const places = (leads) => Object.values(leads ?? {}).every((l) => each(l?.shown, (x) => texts([x.where, x.means, x.line])));
+  const places = (leads) => Object.values(leads ?? {}).every((l) => each(l?.shown, (x) => texts([x.where, x.means, x.line])) && texts(l.rest ?? []));
   const fits = (list) => list === undefined || each(list, (f) => Object.hasOwn(RUBRICS, f.rubric) && typeof f.why === 'string');
   const facts = (all) => all && Object.values(all).every((f) => f && texts([f.verdict, f.note]) && texts(f.where));
   return (
@@ -223,6 +223,7 @@ function isSheet(s) {
     each(s.scanned?.languages, (l) => typeof l.name === 'string') &&
     each(s.scanned.read, (f) => typeof f.path === 'string') &&
     texts(s.scanned.commands) &&
+    texts(s.scanned.testCommands ?? []) &&
     Number.isFinite(s.scanned.size?.lines) &&
     Number.isFinite(s.scanned.size.testLines) &&
     fits(s.scanned.fits) &&

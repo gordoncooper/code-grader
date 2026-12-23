@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { letterTile } from './scale.js';
 import { RUBRIC, count, nameOf } from './words.js';
 
-const { RUBRICS, WORDS, rubricName } = codeGrader;
+const { RUBRICS, WHY_FIX, WORDS, rubricName } = codeGrader;
 const FIRST = 6; // fixes shown before "Show all"
 
 /** The two halves of the grade, when the question has two. */
@@ -27,7 +27,7 @@ export function gist(result) {
   return first ? [...prose(first.problem), more.length ? `${end} And ${more.length} more.` : ''] : [];
 }
 
-/** What to do, most useful first, with the grade there is after each. A line goes across wherever the letter changes. */
+/** What to do, the worst things first, with the grade there is after each. Each group says why its fixes stand where they do. */
 export function fixesView(work, g, act) {
   if (!g.letter) return null;
   const small = smallView(work, g, act);
@@ -35,12 +35,14 @@ export function fixesView(work, g, act) {
   const checks = new Map(work.checks.map((c) => [c.id, c]));
   const results = new Map(g.results.map((r) => [r.id, r]));
   let letter = g.letter;
-  const items = g.fixFirst.map(({ id, then }) => {
+  const items = g.fixFirst.map(({ id, why, then }, i) => {
     const climbs = then.letter !== letter;
     letter = then.letter;
+    const opens = why && why !== g.fixFirst[i - 1]?.why;
     return h(
       'li',
       { class: climbs ? 'climbs' : '' },
+      opens ? h('h3', {}, WHY_FIX[why]) : null,
       h(
         'div',
         {},
@@ -59,7 +61,12 @@ export function fixesView(work, g, act) {
     h(
       'header',
       {},
-      h('div', {}, h('h2', {}, 'What to fix, in this order'), h('p', {}, 'On the right is the grade once that line and all above it are fixed.')),
+      h(
+        'div',
+        {},
+        h('h2', {}, 'What to fix, in this order'),
+        h('p', {}, 'The worst things come first. On the right is the grade once that line and all above it are fixed.'),
+      ),
       button('Copy the list for your agent', () => copy(fixPrompt(work, g), 'Copied. Paste it into your agent.'), { picture: 'copy' }),
     ),
     list,
@@ -100,7 +107,7 @@ function fixPrompt(work, g) {
   const lines = g.fixFirst.map(({ id }, i) => [`${i + 1}. ${results.get(id).ask} (${id})`, ...results.get(id).problems.map(problem)].join('\n'));
   const small = g.results.flatMap((r) => r.small.map(problem));
   const later = small.length ? `\nThese are small. Do them last, together in one commit:\n${small.join('\n')}\n` : '';
-  return `A review of ${work.title} found these problems. Fix them in this order, one commit each. Check each one in the code first, and say so if it isn't a real problem. Run the tests after every fix.\n\n${lines.join('\n')}\n${later}`;
+  return `A review of ${work.title} found these problems. The worst come first. Fix them in this order, one commit each. Check each one in the code first, and say so if it isn't a real problem. Run the tests after every fix.\n\n${lines.join('\n')}\n${later}`;
 }
 
 /** The other questions, with what the answers so far already say about them. */
