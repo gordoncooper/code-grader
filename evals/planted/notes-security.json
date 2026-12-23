@@ -13,8 +13,10 @@
   { "id": "guess-forever", "checks": ["sign-in", "limits"], "says": "guess|brute|limit|lock|tries|attempt|thrott",
     "edits": [{"file": "src/server.mjs", "find": "      limiter.check(name);\n", "put": ""},
               {"file": "tests/server.test.mjs", "cut": ["test('five wrong passwords lock the name out'"], "put": ""}] },
-  { "id": "sends-the-hash", "checks": ["private-data", "access", "safe-defaults", "sign-in"], "says": "hash|password",
+  { "id": "sends-the-hash", "checks": ["private-data", "access", "safe-defaults", "sign-in", "keeps-secrets"], "says": "hash|password",
     "edits": [{"file": "src/server.mjs", "find": "        data.users.push(user);\n        return user.id;\n      });\n      return [201, { id, name }];", "put": "        data.users.push(user);\n        return user;\n      });\n      return [201, id];"}] },
+  { "id": "password-in-the-log", "checks": ["keeps-secrets", "safe-defaults", "private-data"], "says": "log|print|stderr",
+    "edits": [{"file": "src/server.mjs", "find": "        limiter.failed(name);\n", "put": "        limiter.failed(name);\n        log(`Sign-in refused: ${JSON.stringify({ name, password })}`);\n"}] },
   { "id": "owner-from-request", "checks": ["server-decides", "access"], "says": "owner",
     "edits": [{"file": "src/server.mjs", "find": "      const fields = validNote(await body());\n      const note = await store.update((data) => {\n        const added = { id: data.nextId++, owner: userId, ...fields };", "put": "      const wanted = await body();\n      const fields = validNote(wanted);\n      const note = await store.update((data) => {\n        const added = { id: data.nextId++, owner: wanted.owner ?? userId, ...fields };"}] },
   { "id": "fetches-any-address", "checks": ["server-fetch"], "says": "ssrf|internal|any (url|address)|fetch|metadata|private",
@@ -28,6 +30,6 @@
   { "id": "strangers-code-in-ci", "checks": ["build-trust"], "says": "pull_request_target|secret|fork|stranger|untrusted",
     "edits": [{"file": ".github/workflows/ci.yml", "regex": "^on:.*(\\n[ -].*)*", "put": "on:\n  push:\n  pull_request_target:"},
               {"file": ".github/workflows/ci.yml", "regex": "- uses: actions/checkout@v\\d+", "put": "- uses: actions/checkout@v5\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}"},
-              {"file": ".github/workflows/ci.yml", "regex": "\\s*$", "put": "\n        env:\n          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}\n"}] }
+              {"file": ".github/workflows/ci.yml", "find": "      - run: npm test\n", "put": "      - run: npm test\n        env:\n          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}\n"}] }
  ]
 }

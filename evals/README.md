@@ -39,6 +39,12 @@ Version 8, December 2026. Each number is one fresh Sonnet agent. "Plain review" 
 - **A third of the bugs still get past any one grader.** Nobody found an option that breaks when it's `undefined`, a callback called twice, or a text treated as a list. For code that matters, run it twice.
 - **What this doesn't show:** the brief was changed after seeing the first round on these same projects, so new ones may go a little worse. The agents were told not to look anything up, but a model may remember some later fixes; that would help all three columns alike.
 
+## Version 8.2: a new question and shorter wording
+
+December 2026. `keeps-secrets` is new, and the brief says several things in fewer words. One fresh Sonnet agent each: 8 of 8 in `ledger`, and 8 of 8 with the `security` rubric, where the leaked password was found under the new question. For the ledger, which handles no secrets, the agent set the question aside in one line. Two runs can show that nothing broke, not that it got better.
+
+They also found two mistakes of ours. The brief's `tests` command had a path that didn't work from a copy in another folder, and a planted CI file wasn't valid YAML. Both are fixed.
+
 ## Version 8.1: does it stay as sharp?
 
 December 2026. Version 8.1 lets a grader write down trifles without taking points for them, asks more precisely, and lets it test the tests with one command. The danger is that real bugs end up as trifles. One fresh agent each, on the brief as it was just before its last few fixes:
@@ -98,7 +104,7 @@ Also one fresh Sonnet agent each.
 
 | Rubric | Planted | Found | Grade | Minutes | Tokens |
 |---|---|:-:|:-:|:-:|:-:|
-| `security` | sessions that never end, a server that fetches any address, CI that runs strangers' code, … | 7 of 7 | F | 1 | 24k |
+| `security` (8.2) | sessions that never end, a password in the log, a server that fetches any address, CI that runs strangers' code, … | 8 of 8 | F | 1 | 32k |
 | `ai-built` | email that is only pretended, a made-up option, a test of its own copy, … | 8 of 8 | F | 2 | 26k |
 | `launch` | no logs or health check, no way back, a path of one machine, … | 5 of 5 | F | 2 | 23k |
 | `change` | a sort that breaks on old data, sessions quietly made longer, … | 5 of 5 | F | 1 | 18k |
