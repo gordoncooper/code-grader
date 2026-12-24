@@ -206,6 +206,28 @@ const IS_LINTER =
   /^((npx|bunx|uvx|uv run|poetry run|pipx run|bundle exec|composer|python3? -m|yarn|pnpm|bun run|npm run) )?(eslint|biome (check|lint|ci)|ruff check|flake8|pylint|mypy|pyright|golangci-lint run|go vet|staticcheck|cargo clippy|rubocop|standardrb|phpcs|phpstan|psalm|detekt|ktlint|swiftlint|dart analyze|flutter analyze|mix credo|tsc|lint|typecheck|vendor\/bin\/(phpcs|phpstan|psalm))\b/;
 const LINT_SCRIPT = /^(lint|typecheck|type-check|check-types|tsc|check:?(lint|types?|style|format))$/;
 
+/** A linter that is set up, though no script or CI job names it: its settings, what brings it along, and how to start it. */
+const SET_UP = [
+  [/^(\.eslintrc(\.\w+)?|eslint\.config\.\w+)$/, /"eslint"\s*:/, 'npx --no-install eslint .'],
+  [/^biome\.jsonc?$/, /"@biomejs\/biome"\s*:/, 'npx --no-install biome check .'],
+  [/^\.?ruff\.toml$/, null, 'ruff check .'],
+  [/^\.flake8$/, null, 'flake8'],
+  [/^\.golangci\.(ya?ml|toml|json)$/, null, 'golangci-lint run'],
+  [/^\.rubocop\.yml$/, /\brubocop\b/, 'bundle exec rubocop'],
+  [/^phpstan(\.dist)?\.neon(\.dist)?$/, /phpstan\/phpstan/, 'vendor/bin/phpstan'],
+];
+
+/** The command for a linter that has its settings here, when its own files say how to start none. */
+function linterSetUp(files) {
+  const manifests = files
+    .filter((f) => /^(package\.json|Gemfile|composer\.json)$/.test(f.path))
+    .map((f) => f.text ?? '')
+    .join('\n');
+  const isSetUp = ([settings, brought]) => files.some((f) => settings.test(f.path)) && (!brought || brought.test(manifests));
+  const usesRuff = files.some((f) => f.path === 'pyproject.toml' && /^\[tool\.ruff\b/m.test(f.text ?? ''));
+  return SET_UP.find(isSetUp)?.[2] ?? (usesRuff ? 'ruff check .' : null);
+}
+
 /** A command that lints without changing anything: { command, isOwn }. The project's own, or else one that comes with the language. */
 export function lintCommand(files) {
   const manifest = files.find((f) => f.path === 'package.json')?.text;
@@ -216,9 +238,11 @@ export function lintCommand(files) {
   const inCI = files
     .filter((f) => CI_FILE.test(f.path) && f.text)
     .flatMap((f) => workLines(f.text.replace(triggerOf(f.text), '')).map((l) => l.replace(/^[\s-]*(run|script|command):\s*(?![|>])/, '').trim()));
-  const linter = inCI.find((c) => IS_LINTER.test(c) && !CHANGES_FILES.test(c) && !/\$|[|<>\\]|&&/.test(c));
+  const linter = inCI.find((c) => IS_LINTER.test(c) && !CHANGES_FILES.test(c) && !/\$|[|<>\\]|&&|:$/.test(c)); // `lint:` is the name of a job
   if (linter) return { command: linter, isOwn: true };
   if (/^lint\s*:/m.test(makefile ?? '')) return { command: 'make lint', isOwn: true };
+  const waiting = linterSetUp(files);
+  if (waiting) return { command: waiting, isOwn: true };
   const usual = COMES_WITH_IT.find(([file]) => files.some((f) => file.test(f.path)));
   return usual ? { command: usual[1], isOwn: false } : null;
 }

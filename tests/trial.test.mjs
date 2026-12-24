@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { readProject, scan } from '../src/scan.mjs';
 import { mistakesFor } from '../src/mistakes.mjs';
 import { Swapper, withoutMistake } from '../src/swapper.mjs';
-import { envFor, trialReport } from '../src/trial.mjs';
+import { biteOf, envFor, trialReport } from '../src/trial.mjs';
 
 const posix = { skip: process.platform === 'win32' };
 const until = async (isSo) => {
@@ -191,12 +191,42 @@ test('when a check fails on any change at all, it says that no test may have run
   const missed = caught('', 2).map((t) => ({ ...t, path: 'b.js', result: 'missed' }));
   const line = (tried) => /`(tests-bite [^|]*)\|/.exec(words(tried))[1].trim();
   assert.deepEqual(
-    [line(caught('')), line([...caught('', 3), missed[0]]), line([...caught('', 2), missed[0]]), line([...caught('', 1), ...missed])],
+    [line(caught('')), line([...caught('', 3), missed[0]]), line([...caught('', 2), missed[0]]), line([...caught('', 1), ...missed, ...missed])],
     ['tests-bite pass a.js', 'tests-bite pass b.js', 'tests-bite part b.js', 'tests-bite fail b.js'],
   );
   assert.doesNotMatch(words(caught('')), /Careful/, 'silence says nothing');
   assert.doesNotMatch(words(caught('x', 2)), /Careful/, 'two can be chance');
   assert.doesNotMatch(words([...caught('one failed', 3), ...caught('another failed', 3)]), /Careful/, 'not most of them');
+});
+
+test('a small sample is not enough to say that the tests catch less than half', () => {
+  assert.deepEqual(
+    [biteOf(3, 8), biteOf(2, 8), biteOf(9, 19), biteOf(9, 20), biteOf(10, 20), biteOf(15, 20)],
+    ['part', 'fail', 'part', 'fail', 'part', 'pass'],
+  );
+  const tried = (n) =>
+    Array.from({ length: n }, (_, i) => ({
+      path: 'a.js',
+      n: i + 1,
+      unit: { name: 'a' },
+      was: 'a',
+      now: 'b',
+      result: i % 2 ? 'missed' : 'caught',
+      said: `${'x'.repeat(i)}`,
+    }));
+  const words = (n) => trialReport({ tried: tried(n), command: 'npm test', ms: 1000, unsaved: [] });
+  assert.match(words(8), /That's a small sample/);
+  assert.doesNotMatch(words(20), /small sample/);
+});
+
+test('tests that fail now and then with nothing changed are found out', posix, async () => {
+  // passes twice, once unchanged and once with a mistake in the code, and fails from then on
+  const folder = shop(
+    "const fs = require('fs'); const n = fs.existsSync('n') ? +fs.readFileSync('n', 'utf8') : 0; fs.writeFileSync('n', String(n + 1)); process.exit(n < 2 ? 0 : 1);",
+  );
+  const { out } = await trial(folder, `${NODE} check.js`);
+  assert.match(out, /Careful:\*\* with nothing changed, the tests failed 1 of 2 times\. So some of those that were "noticed" may be luck/);
+  assert.doesNotMatch(out, /For the answer sheet/);
 });
 
 test('other mistakes, and other places, can be asked for', async () => {
@@ -205,8 +235,8 @@ test('other mistakes, and other places, can be asked for', async () => {
     const { out, err, code } = await trial(folder, `${NODE} check.js`, undefined, ...options);
     return { code, text: out + err };
   };
-  assert.match((await said('--in', './src/')).text, /of 2\*\*[^]*add `--after 2`/);
-  assert.match((await said('--in', '.', '--after', '1')).text, /of 1\*\*[^]*add `--after 2`/);
+  assert.match((await said('--in', './src/')).text, /of 2\*\*[^]*with `--after 2`/);
+  assert.match((await said('--in', '.', '--after', '1')).text, /of 1\*\*[^]*with `--after 2`/);
   assert.match((await said('--after', '2')).text, /no more than 2 mistakes to try/);
   assert.deepEqual(await said('--in', 'lib'), { code: 2, text: '\nThere is no lib in this project.\n' });
   assert.match((await said('--after', 'x')).text, /--after takes a whole number/);

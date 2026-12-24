@@ -1,7 +1,7 @@
 // How the code is put together: what uses what, what nothing uses, what is nearly the same twice, what is never tested, and
 // what always changes together. Every rule here rests on names, imports, indents or history, not on one language's or one
 // framework's way of doing things. Nothing here is a verdict: each find is a place for a grader to look.
-import { JS_FAMILY, functionsIn, languageOf } from './code.mjs';
+import { JS_FAMILY, functionsIn } from './code.mjs';
 
 /** A place to look at: for which check, where, what it might mean, and what stands there. A line of 0 means the whole file. */
 export const lead = (check, path, n, means, line = '') => ({ check, path, n, means, line });
@@ -200,7 +200,7 @@ function circles(links) {
 function importCircles(source, paths) {
   const finder = new Finder(paths);
   const byPath = new Map(source.map((f) => [f.path, f]));
-  const unitOf = (path) => (/^(C|C\+\+)$/.test(languageOf(path).name) ? path.replace(/\.\w+$/, '') : path); // a header and its code are one
+  const unitOf = (path) => (/^(C|C\+\+)$/.test(byPath.get(path).lang.name) ? path.replace(/\.\w+$/, '') : path); // a header and its code are one
   const links = source.flatMap((f) =>
     importsOf(f, finder)
       .filter(({ to }) => byPath.has(to))

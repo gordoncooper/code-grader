@@ -483,6 +483,26 @@ test('only what a page can take in is read, and GitHub saying no is told in word
   await full.page.getByText('GitHub allows 60 lookups an hour without signing in, and they are used up.').waitFor();
 });
 
+test('a program without a file ending is read when it can be one', async () => {
+  const { page } = await open();
+  const texts = {
+    'bin/serve': '#!/usr/bin/env node\nfunction serve(port) {\n  return port;\n}\n',
+    start: '#!/bin/sh\necho start\n',
+    'bin/packed': 'no script\n',
+    NOTES: '#!/bin/sh\necho not asked for\n',
+  };
+  const tree = Object.keys(texts).map((path) => ({ type: 'blob', path, size: 100, mode: path === 'start' ? '100755' : '100644' }));
+  const headers = { 'access-control-allow-origin': '*' };
+  await page.route('https://api.github.com/**/trees/**', (route) =>
+    route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ tree }) }),
+  );
+  await page.route('https://raw.githubusercontent.com/**', (route) =>
+    route.fulfill({ status: 200, headers, body: texts[new URL(route.request().url()).pathname.split('/').slice(4).join('/')] }),
+  );
+  await scanSample(page);
+  await page.getByText('5 lines of JavaScript and Shell and 0 lines of tests').waitFor();
+});
+
 test('the weight of a check somebody wrote can be changed to any other', async () => {
   const { page } = await open();
   const custom = { checks: [{ id: 'house-rule', ask: 'Does it follow the house rule?', fail: 'It does not', weight: 5 }] };

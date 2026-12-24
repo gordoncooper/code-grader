@@ -7,6 +7,7 @@ import { tidyPath } from './files.mjs';
 import { lintCommand } from './ci.mjs';
 import { isAboutPackages } from './deps.mjs';
 import { runReport } from './run.mjs';
+import { pokeReport, pokeServer } from './poke.mjs';
 import { mistakesFor } from './mistakes.mjs';
 import { Refusal, SAVED, asWord, branchOf, branchPoint, changedSince, gitSays, historyOf, openProject, refuse, removedNames } from './project.mjs';
 import { readProject, scan } from './scan.mjs';
@@ -37,9 +38,14 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
       --offline         look nothing up, so send nothing
   tests "COMMAND" [DIR] test the tests: break the code in small ways, one at a time, run COMMAND, and say which ones it missed
       --in PATH         only break this file or folder
-      --minutes N       stop after this long (10 when left out)
+      --minutes N       stop after this long (8 when left out); the more it can try, the surer the result
       --after N         leave out the first N mistakes, to try others than last time
       --env A,B         let COMMAND see these settings too; it gets the usual ones only, and none of your keys
+  poke URL [DIR]        send odd requests to a server you started on this machine, and say what stopped it or gave something away;
+                        it goes to no other machine. Use a copy with data that nobody needs
+      --start "COMMAND" start the server with this, such as "PORT=3000 npm start", and again after each stop
+      --at /a,/b        send them to these addresses too
+      --env A,B         let the server see these settings too; it gets the usual ones only, and none of your keys
   rubrics               list the rubrics: each one answers a question
   rubric [NAME]         print one rubric, with the whole method, on one page
 
@@ -51,7 +57,7 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
 
 Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, accept, skip, weights, add and checks.`;
 
-const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'after', 'env', 'minutes', 'page', 'leads', 'tests'];
+const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'after', 'env', 'minutes', 'page', 'leads', 'tests', 'start', 'at'];
 const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'offline', 'help', 'version'];
 
 export function parseArgs(argv) {
@@ -195,6 +201,7 @@ function runScan([dir = '.'], flags, node) {
       scoreCommand: `${node.command} score answers.txt${where}`,
       runCommand: `${node.command} run .${isTheirs || !changesRubric(custom) ? '' : ` --rubric ${rubricCode(custom)}`}`, // for the copy, and there it is the current folder
       testsCommand: `${node.command} tests "COMMAND"`,
+      pokeCommand: `${node.command} poke http://localhost:PORT --start "COMMAND"`,
       leadsCommand: `${node.command} scan ${asWord(dir)} --leads ID`,
     }),
   };
@@ -283,8 +290,8 @@ function runCheck([dir = '.'], flags, node) {
   };
 }
 
-const minutesIn = (flags) => {
-  const minutes = Number(flags.minutes ?? 10);
+const minutesIn = (flags, usual) => {
+  const minutes = Number(flags.minutes ?? usual);
   return minutes > 0 ? minutes : refuse('--minutes takes a number above 0.');
 };
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
@@ -304,7 +311,7 @@ function aboutPackages(project, { fs, path }) {
 
 /** Runs the project's own tests and linter and looks its dependencies up: what a grader would otherwise do by hand. */
 async function runRun([dir = '.'], flags, node) {
-  const minutes = minutesIn(flags);
+  const minutes = minutesIn(flags, 10);
   const project = openProject(dir, node);
   const { custom, kinds } = settle(project, flags, node);
   const scanned = scanProject(project, kinds, custom);
@@ -334,12 +341,13 @@ async function runRun([dir = '.'], flags, node) {
   }
 }
 
-const MISTAKES = 12;
+const MISTAKES = 40; // to count, if there is time
+const TRIAL_MINUTES = 8; // an agent's command is often stopped after 10
 
 /** Breaks the code in small ways to see whether the tests notice. The only command that changes files or runs the project's code. */
 async function runTrial([command, dir = '.'], flags, node) {
   if (!command) refuse('Which command runs the tests? For example: tests "npm test"');
-  const minutes = minutesIn(flags);
+  const minutes = minutesIn(flags, TRIAL_MINUTES);
   if (!/^\d+$/.test(flags.after ?? 0)) refuse('--after takes a whole number.');
   const root = openProject(dir, node).git('rev-parse', '--show-toplevel')?.trim() || node.fs.realpathSync(dir);
   const swapper = new Swapper(node, node.path.join(node.tmp, `code-grader-${node.hash('sha1', root).slice(0, 12)}.json`));
@@ -380,7 +388,7 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
   const edited = new Set(changedSince(project, 'HEAD') ?? []); // only git knows how these were, so they are left alone
   const source = readProject(project.files, ignore).source.filter(isMeant);
   const { read } = scanProject(project, undefined, { ignore });
-  const find = (files) => mistakesFor(files, read, after + MISTAKES * 3).slice(after); // more than needed, since some won't compile
+  const find = (files) => mistakesFor(files, read, after + MISTAKES * 2).slice(after); // more than needed, since some won't compile
   const mistakes = find(source.filter((f) => !edited.has(f.path)));
   const unsaved = [...new Set(find(source.filter((f) => edited.has(f.path))).map((m) => m.path))];
   if (!mistakes.length && unsaved.length)
@@ -391,7 +399,18 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
   if (!mistakes.length) refuse(`Found nothing to break in ${flags.in ?? dir}. It looks for functions with conditions, limits and yes/no answers.`);
   const began = Date.now();
   const wanted = flags.env?.split(',') ?? [];
-  const { first, tried, stuck } = await tryMistakes({ command, dir, mistakes, most: MISTAKES, minutes, swapper, node, say: node.say, running, wanted });
+  const { first, tried, unchanged, stuck } = await tryMistakes({
+    command,
+    dir,
+    mistakes,
+    most: MISTAKES,
+    minutes,
+    swapper,
+    node,
+    say: node.say,
+    running,
+    wanted,
+  });
   if (stuck || running.stuck) return { note: `Stopped. ${stuck || running.stuck}\n`, code: 1 };
   if (running.isOver) return { note: 'Stopped. The code is as it was.\n', code: 1 };
   if (!first.ok) {
@@ -402,7 +421,55 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
       code: 2,
     };
   }
-  return { text: trialReport({ tried, command, ms: Date.now() - began, unsaved, after }) };
+  return { text: trialReport({ tried, unchanged, command, ms: Date.now() - began, unsaved, after }) };
+}
+
+/** `localhost:3000/shop` taken apart: { place, url, path }. Only this machine will do. */
+function serverAt(text) {
+  const asked = /^\d+$/.test(text) ? `localhost:${text}` : text;
+  let url;
+  try {
+    url = new URL(/^\w+:\/\//.test(asked) ? asked : `http://${asked}`);
+  } catch {
+    refuse(`"${text}" is no address. For example: poke http://localhost:3000`);
+  }
+  if (url.protocol !== 'http:') refuse('It speaks plain HTTP only. Start the server without TLS for this.');
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (!/^(localhost|127(\.\d+){3}|::1)$/.test(host))
+    refuse(`${host} is not this machine. This sends requests that are meant to break something, so it only goes to a server that runs here.`);
+  return { hosts: host === 'localhost' ? ['127.0.0.1', '::1'] : [host], port: Number(url.port || 80), path: url.pathname, url: url.origin };
+}
+
+async function runPoke([address, dir = '.'], flags, node) {
+  if (!address) refuse('Where does the server listen? For example: poke http://localhost:3000 --start "npm start"');
+  const { hosts, port, path, url } = serverAt(address);
+  const more = flags.at?.split(',') ?? [];
+  const odd = more.find((at) => !/^\/[^\s]*$/.test(at));
+  if (odd !== undefined) refuse(`--at takes addresses that start with /, and "${odd}" doesn't.`);
+  const project = openProject(dir, node);
+  const scanned = scanProject(project, undefined, settingsOf(project));
+  const folder = node.fs.realpathSync(dir).replaceAll('\\', '/');
+  const running = {};
+  const stop = () => {
+    running.isOver = true;
+    running.stop?.();
+  };
+  SIGNALS.forEach((name) => process.on(name, stop));
+  try {
+    const addresses = [...new Set([path, ...more])];
+    const about = { addresses, command: flags.start, dir, folder, wanted: flags.env?.split(',') ?? [] };
+    const said = await pokeServer({ ...about, hosts, port }, node, running);
+    if (running.isOver) return { note: 'Stopped.\n', code: 1 };
+    if (said.problem)
+      return {
+        note: `${said.problem}\n${said.said ? `\nThe last thing it printed:\n\n${said.said.trim().split('\n').slice(-12).join('\n')}\n` : ''}`,
+        code: 2,
+      };
+    const paths = project.files.map((f) => f.path);
+    return { text: pokeReport(said, { url, addresses, folder, paths, where: scanned.read[0].path, canGoOn: Boolean(flags.start) }) };
+  } finally {
+    SIGNALS.forEach((name) => process.off(name, stop));
+  }
 }
 
 /** Each command, how many words it takes, and its options. */
@@ -412,6 +479,7 @@ const COMMANDS = {
   check: [runCheck, 1, ['min', 'rubric', 'strict', 'kind']],
   run: [runRun, 1, ['tests', 'minutes', 'env', 'offline', 'rubric', 'strict', 'kind']],
   tests: [runTrial, 2, ['in', 'after', 'env', 'minutes']],
+  poke: [runPoke, 2, ['start', 'at', 'env']],
   rubric: [([name = 'overall']) => ({ text: Object.hasOwn(RUBRICS, name) ? handbook(name) : refuse(`${unknownRubric(name)}.`) }), 1, []],
   rubrics: [() => ({ text: rubricList() }), 0, []],
 };
@@ -442,8 +510,8 @@ function refusal(e) {
 
 /** What the commands need from Node, loaded only when there is a Node to load it from. */
 export async function nodeTools() {
-  const [fs, path, { spawn, spawnSync }, { createHash }, os] = await Promise.all(
-    ['fs', 'path', 'child_process', 'crypto', 'os'].map((m) => import(`node:${m}`)),
+  const [fs, path, { spawn, spawnSync }, { createHash }, os, { connect }] = await Promise.all(
+    ['fs', 'path', 'child_process', 'crypto', 'os', 'net'].map((m) => import(`node:${m}`)),
   );
   // Fetching missing history could start a program that the project names, so every way to fetch is off.
   const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'none', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
@@ -485,7 +553,7 @@ export async function nodeTools() {
       return error.code === 'EPERM'; // it's there, but it's somebody else's
     }
   };
-  return { fs, path, run, ask, hash, command, spawn, say, isRunning, uid: process.getuid?.(), tmp: os.tmpdir(), platform: process.platform };
+  return { fs, path, run, ask, hash, command, spawn, connect, say, isRunning, uid: process.getuid?.(), tmp: os.tmpdir(), platform: process.platform };
 }
 
 export async function main(argv) {

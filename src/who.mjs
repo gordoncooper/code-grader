@@ -19,10 +19,11 @@ const SETTLES_WHEN_CLEAR = {
   'one-home': 'fails this when more than 4% of the lines are copies',
   'dev-setup': 'fails this when no document says how to build or test it',
 };
-/** What the commands `run` and `tests` find out. */
+/** What the commands `run`, `tests` and `poke` find out. */
 const RUNS = {
   runs: 'runs the tests and drafts the answer',
   'deps-safe': 'looks every locked version up in a list of known security holes',
+  'stays-up': 'sends odd requests to the running server and sees whether it still answers',
   'tests-bite': 'puts small mistakes into the code and counts how many the tests notice',
 };
 /** What the scanner points at by looking at more than a line: in shape.mjs, drift.mjs and reach.mjs, and for versioning in git. */
@@ -38,6 +39,7 @@ const POINTS_AT = {
   'docs-true': ["files and options in the documents that aren't there"],
   'dev-setup': ["commands in the documents that aren't there"],
   settings: ['settings that no document mentions'],
+  'api-errors': ['replies to odd requests that show the inside of the program'],
   versioning: ['public names that the latest release took away'],
 };
 

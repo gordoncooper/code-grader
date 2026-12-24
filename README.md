@@ -6,7 +6,7 @@ Ask a question about some code, and get a grade from A to F with what to fix fir
 
 ## Pick a question
 
-Each rubric answers one question, with 9 to about 40 checks picked for it from a shared set of 92.
+Each rubric answers one question, with 9 to about 40 checks picked for it from a shared set of 93.
 
 | Rubric | The question | For |
 |---|---|---|
@@ -72,13 +72,13 @@ Every check on [the website](https://gordoncooper.github.io/code-grader/#compare
 | Who | Checks | What that means |
 |---|---|---|
 | Code | 9 | The scanner answers it: test amount, function size, CI, license |
-| Code and AI | 5 | Code settles the clear cases or drafts the answer: running the tests, known holes in dependencies, copied code |
-| AI with hints | 36 | Code points at lines that may matter, such as SQL built from pieces |
-| AI | 42 | It takes reading: does it give the right result, are the names good |
+| Code and AI | 6 | Code settles the clear cases or drafts the answer: running the tests, known holes in dependencies, copied code, requests that stop a server |
+| AI with hints | 37 | Code points at lines that may matter, such as SQL built from pieces |
+| AI | 41 | It takes reading: does it give the right result, are the names good |
 
 A graded sheet shows it for that project: how many answers came from code, and how many from the AI.
 
-No linter is built in, because every language needs its own. The `run` command uses the one your project has, or else the one that comes with its language, such as `go vet`.
+No linter is built in, because every language needs its own. The `run` command uses the one your project has set up, or else the one that comes with its language, such as `go vet`.
 
 ### If something is on purpose
 
@@ -100,9 +100,21 @@ Lots of tests don't mean good tests. This command finds out, in any language wit
 $G tests "npm test"
 ```
 
-It puts a small mistake into the code (a limit off by one, a check switched off, `and` for `or`), runs your command, takes the mistake out again, and goes on to the next one. After up to 12 of them it lists the ones that got past, with the line. It changes your files while it runs, so it leaves the ones alone that have changes you haven't committed. It puts every line back, also after Ctrl-C and next to edits you make meanwhile. After a hard kill, the next run does that first.
+It puts a small mistake into the code (a limit off by one, a check switched off, `and` for `or`), runs your command, takes the mistake out again, and goes on to the next one. After up to 40 of them, or 8 minutes, it lists the ones that got past, with the line. In between it runs your command a few times with nothing changed: tests that fail now and then by themselves would seem to notice mistakes, and then it says so. Few tries say little, so with fewer than 20 it takes more to call it a fail. With slow tests, name a quicker command and the part it tests: `--in src/cart`. It changes your files while it runs, so it leaves the ones alone that have changes you haven't committed. It puts every line back, also after Ctrl-C and next to edits you make meanwhile. After a hard kill, the next run does that first.
 
 Your command sees where things are (`PATH`, `HOME` and the like) and none of your other settings, so none of your keys. If the tests need one, name it: `--env DATABASE_URL`. Use a command that only runs the tests. One that also checks a build or the formatting fails on any change, and then it looks as if the tests noticed.
+
+### Does one odd request stop it?
+
+One request that a server can't read shouldn't take it away from everybody else. This command finds out, for a server in any language:
+
+```
+$G poke http://localhost:3000 --start "npm start" --at /items,/users/1
+```
+
+It starts your server, sends about 50 odd requests to each address, one at a time, and asks after each whether the server still answers: an address that is none, broken JSON, a cookie that makes no sense, an upload that breaks off, a caller that hangs up halfway. After a stop it shows the server's last words and the line they point to, starts it again and goes on. It also says when a reply shows the inside of the program, hands out a file that it shouldn't, or sends visitors on to anybody's site.
+
+It only goes to a server on your own machine, and refuses any other address. Use a copy with data that nobody needs. Without `--start` it pokes a server that is already running, up to its first stop.
 
 [`site/grade.md`](site/grade.md) is the `overall` rubric on one page, with everything a grader needs.
 
@@ -159,7 +171,7 @@ So a good grade isn't proof that there are no bugs. The details, and what they d
 src/      the source: checks.mjs (every check), rubrics.mjs (which rubric asks what), scan.mjs and what it uses
           (files, code, ci, facts, leads, shape, reach, drift, secrets, suggest), score, who, render, link,
           project (files, history and changes, through git), the run command (run, deps, holes),
-          the tests command (mistakes, swapper, trial), cli
+          the tests command (mistakes, swapper, trial), the poke command (poke), cli
 site/     the website, and the files built from src/: grader.js, grade.md, rubrics.json, rubrics/
 evals/    answer keys that test graders
 tests/    tests

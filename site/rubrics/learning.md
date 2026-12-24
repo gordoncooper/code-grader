@@ -10,7 +10,7 @@ Another question? [Is this good code?](https://gordoncooper.github.io/code-grade
 
 1. **Pick the kind:** service, web, library, cli, ml. A project can be several, or none.
 2. **Read** all the source if it's under 3,000 lines. Otherwise about that much, starting with the biggest files that others depend on. Then the README and the tests.
-3. **Run** the tests and the README's first steps, if you can. Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Settle each doubt with a short script. Write down everything, small things too.
+3. **Run** the tests and the README's first steps, if you can. Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Does every documented option do something at all? Settle each doubt with a short script. Write down everything, small things too.
 4. **Answer** every check. One line per problem: `id answer file:line | what's wrong | how to fix it`. One line for a check with none: `id pass file | what you did and saw`.
 
 ```

@@ -10,7 +10,7 @@ Another question? [Is this good code?](https://gordoncooper.github.io/code-grade
 
 1. **Pick the kind:** service, web, library, cli, ml. A project can be several, or none.
 2. **Read** the change first, then the code around it. Leave out problems that were there before.
-3. **Run** the tests, if you can. Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Settle each doubt with a short script. Write down everything, small things too.
+3. **Run** the tests, if you can. Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Does every documented option do something at all? Settle each doubt with a short script. Write down everything, small things too.
 4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it`. One line for a check with none: `id pass file | what you did and saw`.
 
 ```
@@ -61,7 +61,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 
 **Secure**
 - **secrets** ⛔ (5) Is it free of working credentials? *Fail:* A real key, password or token is committed or sent to the browser, or a secret has a built-in value that a real deployment would use. *How:* A key that opens nothing outside the tests isn't one.
-- **keeps-secrets** ⛔ (5) Does it keep its users' passwords, keys and tokens to itself? *Fail:* One ends up where others can read it: a log, an error, a command line, an open file, a repository, or another service. *How:* Use every command or route that takes a secret, with one you would recognize. Then search all it printed, wrote and sent. Doesn't apply when: it handles no secrets of its users.
+- **keeps-secrets** ⛔ (5) Does it keep its users' passwords, keys and tokens to itself? *Fail:* One ends up where others can read it: a log, an error, a command line, an open file, a repository, or another service. (Part: only in a setup that few use.) *How:* Use every command or route that takes a secret, with one you would recognize. Then search all it printed, wrote and sent. Make keys the way the docs say: who can read that file? Doesn't apply when: it handles no secrets of its users.
 - **injection** ⛔ (5) Is outside input kept from running as code? *Fail:* An outsider's input reaches SQL, a shell, HTML, a file path, eval or a deserializer unescaped. *How:* Follow each outside input to the line that uses it. Try a quote, `; id`, `../` and `<b>`. Doesn't apply when: it takes no input from outsiders.
 - **access** ⛔ (5) Does every action check who is asking? *Fail:* A request can read or change someone else's data, or do an admin's job, without a check. *How:* Go through the routes one by one. Doesn't apply when: it has no users or accounts.
 

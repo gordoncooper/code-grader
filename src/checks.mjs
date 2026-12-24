@@ -44,7 +44,7 @@ export const KINDS = {
   service: {
     name: 'server or API',
     about: 'A server or API that others call',
-    tries: 'Open a connection and send nothing. Send the same request twice at the same moment. Let what it relies on hang.',
+    tries: 'Open a connection and send nothing. Send the same request twice at the same moment. Let what it relies on hang, then stop it.',
   },
   web: {
     name: 'website or web app',
@@ -179,8 +179,8 @@ const secure = [
     id: 'keeps-secrets',
     name: 'Secrets it is trusted with',
     ask: "Does it keep its users' passwords, keys and tokens to itself?",
-    fail: 'One ends up where others can read it: a log, an error, a command line, an open file, a repository, or another service.',
-    look: 'Use every command or route that takes a secret, with one you would recognize. Then search all it printed, wrote and sent.',
+    fail: 'One ends up where others can read it: a log, an error, a command line, an open file, a repository, or another service. (Part: only in a setup that few use.)',
+    look: 'Use every command or route that takes a secret, with one you would recognize. Then search all it printed, wrote and sent. Make keys the way the docs say: who can read that file?',
     na: 'It handles no secrets of its users',
   },
   {
@@ -302,8 +302,8 @@ const secure = [
     name: 'Safe dependencies',
     by: 'run',
     ask: 'Are the dependencies and the runtime supported and free of known serious holes?',
-    fail: 'A version in use has a known high-severity hole, or everything it says it runs on is past end of life.',
-    look: "Run the ecosystem's audit command once. Development tools don't count. With no dependencies, judge the runtime alone. Support for old versions, next to current ones, is fine.",
+    fail: 'Its users run a version with a known serious hole that something here leads to, or everything it says it runs on is past end of life. (Part: nothing leads to the hole, or only developers or an image get that version.)',
+    look: "Run the ecosystem's audit command once. Development tools don't count. Who installs a published package gets newer versions than its lock file says. With no dependencies, judge the runtime alone. Support for old versions, next to current ones, is fine.",
   },
   {
     id: 'audit-trail',
@@ -315,6 +315,15 @@ const secure = [
 ];
 
 const robust = [
+  {
+    id: 'stays-up',
+    name: 'Keeps running',
+    by: 'run',
+    kinds: ['service'],
+    ask: 'Does it keep running when one request, message or job goes wrong?',
+    fail: 'One odd request, message or job stops it or locks it up for everybody. (That goes here, not under edge-cases. Part: only with settings that few use, or it comes back by itself.)',
+    look: "The `poke` command sends odd requests and says what stopped it. Then see if it still answers when what it relies on goes down, or a file vanishes while it's sent.",
+  },
   {
     id: 'errors-surface',
     name: 'Reporting failures',
@@ -405,8 +414,8 @@ const tested = [
     name: 'Tests that catch breaks',
     by: 'run',
     ask: 'Would the tests catch a break in the core?',
-    fail: 'Fewer than half of the small mistakes put into the core make a test fail, or there are no tests. (Part: fewer than three quarters.)',
-    look: 'In a copy, break 5 core functions one at a time and run the tests; the `tests` command does it for you. Leave out mistakes that make no difference.',
+    fail: 'Fewer than half of the small mistakes put into the core make a test fail, or there are no tests. (Part: fewer than three quarters. A fail with fewer than 20 tried takes less than a third.)',
+    look: 'In a copy, break core functions one at a time and run the tests; the `tests` command does it for you. Leave out mistakes that make no difference.',
   },
   {
     id: 'tested-change',
@@ -494,7 +503,7 @@ const clear = [
     id: 'boundaries',
     name: 'Clear modules',
     ask: 'Does each module have one job, with dependencies pointing one way?',
-    fail: "Core rules can't run without the network, the database or the screen, modules import each other in a circle, or main files do several jobs. (Part: one or two files do.)",
+    fail: "Core rules can't run without the network, the database or the screen, modules import each other in a circle, or most of the main files do several jobs. (Part: some of them do.)",
     look: 'Say the job of each main file and class in one sentence. An "and" between things that change for different reasons means two jobs.',
   },
   {

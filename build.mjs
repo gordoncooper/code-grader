@@ -29,6 +29,7 @@ const MODULES = [
   'deps',
   'holes',
   'run',
+  'poke',
   'project',
   'cli',
 ];
