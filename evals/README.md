@@ -39,6 +39,28 @@ Version 8, December 2026. Each number is one fresh Sonnet agent. "Plain review" 
 - **A third of the bugs still get past any one grader.** Nobody found an option that breaks when it's `undefined`, a callback called twice, or a text treated as a list. For code that matters, run it twice.
 - **What this doesn't show:** the brief was changed after seeing the first round on these same projects, so new ones may go a little worse. The agents were told not to look anything up, but a model may remember some later fixes; that would help all three columns alike.
 
+## Version 8.5: is a grade right?
+
+December 2026. A well-known command-line server got an F (38) with 8.4, which seemed hard. So every claim in the report was tried on the running program, and two more fresh graders graded it without knowing the result. The project isn't named here, because some of what they found may not be known to its makers.
+
+| | First grader | Second | Third, a larger model | With 8.5, like the first |
+|---|:-:|:-:|:-:|:-:|
+| Grade | F (38) | F (41) | F (55) | F (47) |
+| Do the tests notice mistakes? | fail, 3 of 8 | fail, 3 of 9 | part, 6 of 11 | part, 13 of 22 |
+| Dependencies with holes | fail | part | part | part |
+| One request stops the server | missed | missed | found | found, and two more ways |
+| A documented option does nothing | missed | missed | found | found |
+| The documented steps show a secret to visitors | missed | missed | found | missed |
+
+- **All 39 problems and 8 notes of the first report were true.** The project's own list of issues names one of the main ones as well.
+- **The letter was right and the score too low.** With the tests and the dependencies judged correctly, the first report comes to 47, the same as the new grading.
+- **Three graders gave the same answer on 18 of 37 checks.** Most others are one step apart. So trust the letter and the findings more than the exact number.
+- **How many mistakes the tests notice** was then measured with 74 instead of 12: 35 of the 62 that matter, 56%.
+- **Nothing got worse:** the smallest model (Haiku) found 8 of 8 planted bugs in `notes` with the new brief, in 12 steps. A Go server that nobody had graded got a C (74).
+- **What this doesn't show:** one project and one run each. The changes were made knowing what the first graders had missed on this very project.
+
+The three runs also found flaws in the commands themselves, all fixed: `run` took `shop@1.2.0 test` for "0 tests", and a Go folder without tests for no tests at all; the settings of a linter inside a bundled package counted as the project's own; `tests` put mistakes into code for another system.
+
 ## Version 8.4: what a command can take over
 
 December 2026. The `run` command runs the tests and the linter, looks up the dependencies and drafts those answers. One fresh Sonnet agent graded microblog in a hurry with it, the same task as the quick one below:

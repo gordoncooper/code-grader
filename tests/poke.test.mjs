@@ -51,7 +51,8 @@ async function poked(answer, options = [], files = {}) {
 test('a server that takes everything passes, at every address', posix, async () => {
   const { out, code } = await poked("r.end('hello');", ['--at', '/items,/users/1']);
   assert.equal(code, 0);
-  assert.match(out, /Sent \d+ odd requests to http:\/\/localhost:\d+ \(\/, \/items, \/users\/1\)/);
+  const [, sent] = /Sent (\d+) odd requests to http:\/\/localhost:\d+ \(\/, \/items, \/users\/1\)/.exec(out);
+  assert.ok(sent > 100 && sent < 3 * 54, `${sent}: what is the same for every address goes only once`);
   assert.match(out, /\*\*Still up:\*\*/);
   assert.match(out, /\nstays-up pass src\/server\.js \| Still answered after \d+ odd requests/);
   assert.doesNotMatch(out, /blames itself|inside of the program|show a hole/);
@@ -76,7 +77,7 @@ test('one fault that many requests meet is one answer', posix, async () => {
 });
 
 test('a server that goes silent for everybody counts as stopped', posix, async () => {
-  const { out } = await poked("if (q.headers.range === 'bytes=a-b') for (;;);\n  r.end('hello');");
+  const { out } = await poked("if (q.headers.range === 'bytes=a-b') for (const from = Date.now(); Date.now() - from < 20000; );\n  r.end('hello');");
   assert.match(out, /It went silent for 5 seconds or more after a range of letters \(`Range: bytes=a-b`\)/);
   assert.match(out, /\nstays-up fail users src\/server\.js \| One request locks the server up for everybody/);
 });

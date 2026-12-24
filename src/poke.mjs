@@ -36,7 +36,7 @@ export function oddRequests(at) {
   const get = (what, address, headers) => odd(what, `GET ${address}`, headers);
   const send = (what, method, headers) => odd(what, `${method} ${at}`, headers);
   const post = (what, type, body, headers) => send(what, 'POST', withBody(type, body, headers));
-  const upgrade = { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': 'cG9rZXBva2Vwb2tlcG9rZQ==', 'Sec-WebSocket-Version': '13' };
+  const upgrade = { Upgrade: 'websocket', Connection: 'Upgrade', 'Sec-WebSocket-Key': 'cG9rZXBva2Vwb2tlcG9rZQ==', 'Sec-WebSocket-Version': '13' };
   const json = 'application/json';
   return [
     get('an address that is none', 'http://[/'),
@@ -276,7 +276,8 @@ export async function pokeServer({ hosts, port, addresses, command, dir, folder,
   const out = { sent: 0, stops: [], telling: [], insides: [], errors: [], isLost: false };
   try {
     if (server && !(await server.begin())) return { problem: `\`${command}\` started no server that answers there.`, said: server.said };
-    const requests = addresses.flatMap((at) => [...oddRequests(at), ...tellingRequests(at)]);
+    const all = addresses.flatMap((at) => [...oddRequests(at), ...tellingRequests(at)]);
+    const requests = [...new Map(all.map((r) => [`${r.leaves} ${r.text}`, r])).values()]; // some are the same for every address
     out.isLost = !(await sendAll({ requests, place, first, server, folder, out }, node, running));
     return out;
   } finally {
@@ -310,9 +311,10 @@ export function pokeReport({ sent, stops, telling, insides, errors, isLost }, { 
   const byPlace = new Map(); // one fault can be met in many ways
   for (const stop of stops) byPlace.set(placeOf(stop) || stop.what, [...(byPlace.get(placeOf(stop) || stop.what) ?? []), stop]);
   const faults = [...byPlace.values()];
-  const answers = faults.map(([stop, ...more]) => {
+  const answers = faults.map(([stop, ...all]) => {
+    const more = onlyOnce([stop, ...all]).slice(1);
     const others = more.length ? `; ${count(more.length, 'other odd request does', 'other odd requests do')} the same` : '';
-    return `stays-up fail users ${placeOf(stop) || where} | One request ${stop.state === 'gone' ? 'stops the server' : 'locks the server up'} for everybody: ${inWords(stop)}${others} | Catch the error where this is read, and answer with a 400`;
+    return `stays-up fail users ${placeOf(stop) || where} | One request ${stop.state === 'gone' ? 'stops the server' : 'locks the server up'} for everybody: ${inWords(stop)}${others} | Catch this error, and answer or hang up instead of stopping`;
   });
   const tellings = onlyOnce(telling);
   const listed = (list) =>
@@ -327,7 +329,9 @@ export function pokeReport({ sent, stops, telling, insides, errors, isLost }, { 
       ? `**It didn't survive ${count(stops.length, 'of them', 'of them')}.**\n\n${faults
           .map(([stop, ...more]) => {
             const how = stop.state === 'gone' ? 'It stopped' : `It went silent for ${PATIENCE_FOR_LIFE / 1000} seconds or more`;
-            return `- ${how} after ${[stop, ...more].map(inWords).join(', ')}.${stop.said ? ` Its last words:\n\n${lastWords(stop.said)}` : ''}`;
+            return `- ${how} after ${onlyOnce([stop, ...more])
+              .map(inWords)
+              .join(', ')}.${stop.said ? ` Its last words:\n\n${lastWords(stop.said)}` : ''}`;
           })
           .join('\n')}`
       : `**Still up:** it answers as before.`,

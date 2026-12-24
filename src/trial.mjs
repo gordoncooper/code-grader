@@ -162,6 +162,7 @@ export function trialReport({ tried, unchanged = [], command, ms, unsaved, after
   const parts = [
     '# Do the tests notice a mistake?',
     `**${caught.length} of ${all}** small mistakes were noticed. Each was put into the code on its own, then \`${command}\` ran, then it was taken out again (${seconds(ms)} in all).`,
+    unsaved.length && `**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}`,
     !caught.length && 'None was caught. Before you believe that, make sure these tests run this folder, and not a copy of the project installed elsewhere.',
     alike,
     failedAlone &&
@@ -170,7 +171,6 @@ export function trialReport({ tried, unchanged = [], command, ms, unsaved, after
       `## Not noticed\nLook at each one. It isn't a hole in the tests when the change makes no difference to anybody, or when another command tests that file.\n\n${missed.map(change).join('\n')}`,
     caught.length && `**Noticed:** ${caught.map((t) => `${t.path}:${t.n}`).join(', ')}`,
     unbuilt.length && `**Not counted,** since the code no longer compiled: ${unbuilt.map((t) => `${t.path}:${t.n}`).join(', ')}`,
-    unsaved.length && `**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}`,
     !alike &&
       !failedAlone &&
       `For the answer sheet, once you've left out those that make no difference${after ? ' and added the runs before this one' : ''}: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\``,

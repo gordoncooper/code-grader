@@ -5028,6 +5028,7 @@ function trialReport({ tried, unchanged = [], command, ms, unsaved, after = 0 })
   const parts = [
     '# Do the tests notice a mistake?',
     `**${caught.length} of ${all}** small mistakes were noticed. Each was put into the code on its own, then \`${command}\` ran, then it was taken out again (${seconds(ms)} in all).`,
+    unsaved.length && `**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}`,
     !caught.length && 'None was caught. Before you believe that, make sure these tests run this folder, and not a copy of the project installed elsewhere.',
     alike,
     failedAlone &&
@@ -5036,7 +5037,6 @@ function trialReport({ tried, unchanged = [], command, ms, unsaved, after = 0 })
       `## Not noticed\nLook at each one. It isn't a hole in the tests when the change makes no difference to anybody, or when another command tests that file.\n\n${missed.map(change).join('\n')}`,
     caught.length && `**Noticed:** ${caught.map((t) => `${t.path}:${t.n}`).join(', ')}`,
     unbuilt.length && `**Not counted,** since the code no longer compiled: ${unbuilt.map((t) => `${t.path}:${t.n}`).join(', ')}`,
-    unsaved.length && `**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}`,
     !alike &&
       !failedAlone &&
       `For the answer sheet, once you've left out those that make no difference${after ? ' and added the runs before this one' : ''}: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\``,
@@ -5695,7 +5695,7 @@ function oddRequests(at) {
   const get = (what, address, headers) => odd(what, `GET ${address}`, headers);
   const send = (what, method, headers) => odd(what, `${method} ${at}`, headers);
   const post = (what, type, body, headers) => send(what, 'POST', withBody(type, body, headers));
-  const upgrade = { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': 'cG9rZXBva2Vwb2tlcG9rZQ==', 'Sec-WebSocket-Version': '13' };
+  const upgrade = { Upgrade: 'websocket', Connection: 'Upgrade', 'Sec-WebSocket-Key': 'cG9rZXBva2Vwb2tlcG9rZQ==', 'Sec-WebSocket-Version': '13' };
   const json = 'application/json';
   return [
     get('an address that is none', 'http://[/'),
@@ -5935,7 +5935,8 @@ async function pokeServer({ hosts, port, addresses, command, dir, folder, wanted
   const out = { sent: 0, stops: [], telling: [], insides: [], errors: [], isLost: false };
   try {
     if (server && !(await server.begin())) return { problem: `\`${command}\` started no server that answers there.`, said: server.said };
-    const requests = addresses.flatMap((at) => [...oddRequests(at), ...tellingRequests(at)]);
+    const all = addresses.flatMap((at) => [...oddRequests(at), ...tellingRequests(at)]);
+    const requests = [...new Map(all.map((r) => [`${r.leaves} ${r.text}`, r])).values()]; // some are the same for every address
     out.isLost = !(await sendAll({ requests, place, first, server, folder, out }, node, running));
     return out;
   } finally {
@@ -5969,9 +5970,10 @@ function pokeReport({ sent, stops, telling, insides, errors, isLost }, { url, ad
   const byPlace = new Map(); // one fault can be met in many ways
   for (const stop of stops) byPlace.set(placeOf(stop) || stop.what, [...(byPlace.get(placeOf(stop) || stop.what) ?? []), stop]);
   const faults = [...byPlace.values()];
-  const answers = faults.map(([stop, ...more]) => {
+  const answers = faults.map(([stop, ...all]) => {
+    const more = onlyOnce([stop, ...all]).slice(1);
     const others = more.length ? `; ${count(more.length, 'other odd request does', 'other odd requests do')} the same` : '';
-    return `stays-up fail users ${placeOf(stop) || where} | One request ${stop.state === 'gone' ? 'stops the server' : 'locks the server up'} for everybody: ${inWords(stop)}${others} | Catch the error where this is read, and answer with a 400`;
+    return `stays-up fail users ${placeOf(stop) || where} | One request ${stop.state === 'gone' ? 'stops the server' : 'locks the server up'} for everybody: ${inWords(stop)}${others} | Catch this error, and answer or hang up instead of stopping`;
   });
   const tellings = onlyOnce(telling);
   const listed = (list) =>
@@ -5986,7 +5988,9 @@ function pokeReport({ sent, stops, telling, insides, errors, isLost }, { url, ad
       ? `**It didn't survive ${count(stops.length, 'of them', 'of them')}.**\n\n${faults
           .map(([stop, ...more]) => {
             const how = stop.state === 'gone' ? 'It stopped' : `It went silent for ${PATIENCE_FOR_LIFE / 1000} seconds or more`;
-            return `- ${how} after ${[stop, ...more].map(inWords).join(', ')}.${stop.said ? ` Its last words:\n\n${lastWords(stop.said)}` : ''}`;
+            return `- ${how} after ${onlyOnce([stop, ...more])
+              .map(inWords)
+              .join(', ')}.${stop.said ? ` Its last words:\n\n${lastWords(stop.said)}` : ''}`;
           })
           .join('\n')}`
       : `**Still up:** it answers as before.`,
@@ -6618,7 +6622,7 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
     wanted,
   });
   if (stuck || running.stuck) return { note: `Stopped. ${stuck || running.stuck}\n`, code: 1 };
-  if (running.isOver) return { note: 'Stopped. The code is as it was.\n', code: 1 };
+  if (running.isOver && !tried.length) return { note: 'Stopped. The code is as it was.\n', code: 1 };
   if (!first.ok) {
     const said = first.output.trim().split('\n').slice(-12).join('\n');
     const why = first.late ? `It was still running after ${seconds(first.ms)}.` : said ? `The last thing it printed:\n\n${said}` : 'It printed nothing.';
@@ -6627,7 +6631,8 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
       code: 2,
     };
   }
-  return { text: trialReport({ tried, unchanged, command, ms: Date.now() - began, unsaved, after }) };
+  const text = trialReport({ tried, unchanged, command, ms: Date.now() - began, unsaved, after });
+  return running.isOver ? { text, note: 'Stopped early, so this is what it had found by then. The code is as it was.\n', code: 1 } : { text };
 }
 
 /** `localhost:3000/shop` taken apart: { place, url, path }. Only this machine will do. */

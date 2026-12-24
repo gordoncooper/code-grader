@@ -16,6 +16,11 @@ A grade of a well-known project was checked by hand, claim by claim, and by two 
 - **`boundaries`** fails when most of the main files do several jobs, instead of three or more of them, whatever the size of the project.
 
 **Fixed**
+- `run` no longer says that no tests ran when the version of an npm project ends in 0 (`shop@1.2.0 test`), or when one of several Go folders has none. It does say so when `make test` is "up to date" because of a folder with that name.
+- When the command that the project names for its tests fails or runs none, `run` tries the usual one for the language and tells about both.
+- `tests` leaves out files for another operating system, such as `pid_windows.go`, and when it's stopped early it still tells what it had found.
+- Files of bundled packages (`vendor/`) no longer count as the project's own style settings or documents.
+- An option that is given twice is refused, or added up where that makes sense (`--env`, `--kind`, `--at`). Before, the last one won without a word.
 - `run` finds a linter that is set up but that no script or CI job names, and no longer takes the name of a CI job (`lint:`) for a command.
 
 ## 8.4.0

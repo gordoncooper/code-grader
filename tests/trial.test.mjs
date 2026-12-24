@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import fs, { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -252,6 +252,19 @@ test('other mistakes, and other places, can be asked for', async () => {
   assert.match((await said('--after', '2')).text, /no more than 2 mistakes to try/);
   assert.deepEqual(await said('--in', 'lib'), { code: 2, text: '\nThere is no lib in this project.\n' });
   assert.match((await said('--after', 'x')).text, /--after takes a whole number/);
+});
+
+test('stopped early, it tells what it had found by then', posix, async () => {
+  // quick with the first mistake, and never done with the second
+  const folder = shop(
+    "const fs = require('fs'); const n = fs.existsSync('n') ? +fs.readFileSync('n', 'utf8') : 0; fs.writeFileSync('n', String(n + 1)); if (n === 2) setTimeout(() => {}, 60000);",
+  );
+  const at = (n) => existsSync(join(folder, 'n')) && Number(readFileSync(join(folder, 'n'), 'utf8')) === n;
+  const { out, err, code } = await trial(folder, `${NODE} check.js`, (child) => until(() => at(3)).then(() => child.kill('SIGTERM')));
+  assert.equal(code, 1);
+  assert.match(out, /\*\*0 of 1\*\* small mistakes were noticed/);
+  assert.match(err, /Stopped early, so this is what it had found by then\. The code is as it was/);
+  assert.equal(cartIn(folder), CART);
 });
 
 test('tests that fail to begin with show nothing', async () => {

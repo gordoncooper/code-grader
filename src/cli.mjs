@@ -417,7 +417,7 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
     wanted,
   });
   if (stuck || running.stuck) return { note: `Stopped. ${stuck || running.stuck}\n`, code: 1 };
-  if (running.isOver) return { note: 'Stopped. The code is as it was.\n', code: 1 };
+  if (running.isOver && !tried.length) return { note: 'Stopped. The code is as it was.\n', code: 1 };
   if (!first.ok) {
     const said = first.output.trim().split('\n').slice(-12).join('\n');
     const why = first.late ? `It was still running after ${seconds(first.ms)}.` : said ? `The last thing it printed:\n\n${said}` : 'It printed nothing.';
@@ -426,7 +426,8 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
       code: 2,
     };
   }
-  return { text: trialReport({ tried, unchanged, command, ms: Date.now() - began, unsaved, after }) };
+  const text = trialReport({ tried, unchanged, command, ms: Date.now() - began, unsaved, after });
+  return running.isOver ? { text, note: 'Stopped early, so this is what it had found by then. The code is as it was.\n', code: 1 } : { text };
 }
 
 /** `localhost:3000/shop` taken apart: { place, url, path }. Only this machine will do. */
