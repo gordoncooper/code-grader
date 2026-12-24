@@ -227,7 +227,7 @@ test('a small sample is not enough to say that the tests catch less than half', 
       said: `${'x'.repeat(i)}`,
     }));
   const words = (n) => trialReport({ tried: tried(n), command: 'npm test', ms: 1000, unsaved: [] });
-  assert.match(words(8), /That's a small sample/);
+  assert.match(words(8), /That's a small sample[^]*run it again with `--after 8`/);
   assert.doesNotMatch(words(20), /small sample/);
 });
 
@@ -247,8 +247,10 @@ test('other mistakes, and other places, can be asked for', async () => {
     const { out, err, code } = await trial(folder, `${NODE} check.js`, undefined, ...options);
     return { code, text: out + err };
   };
-  assert.match((await said('--in', './src/')).text, /of 2\*\*[^]*with `--after 2`/);
-  assert.match((await said('--in', '.', '--after', '1')).text, /of 1\*\*[^]*with `--after 2`/);
+  assert.match((await said('--in', './src/')).text, /of 2\*\*[^]*That was every mistake it knows to make here/);
+  const rest = (await said('--in', '.', '--after', '1')).text;
+  assert.match(rest, /of 1\*\*/);
+  assert.doesNotMatch(rest, /run it again with|More make it surer/, 'nothing is left to try');
   assert.match((await said('--after', '2')).text, /no more than 2 mistakes to try/);
   assert.deepEqual(await said('--in', 'lib'), { code: 2, text: '\nThere is no lib in this project.\n' });
   assert.match((await said('--after', 'x')).text, /--after takes a whole number/);

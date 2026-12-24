@@ -1,5 +1,19 @@
 # Changelog
 
+## 8.5.1
+Two graders found the same lost data in one project, filed it in different places, and gave it a D and an F. And graders lost rounds, and sometimes a finding, over how an answer line has to look.
+
+**Steadier**
+- **`data-safe`** now says that data lost on its way in counts too, and asks to compare what goes in with what is kept.
+- **`score` asks about lost data in the wrong place:** when a problem elsewhere says `loss` and `data-safe` passed, it says what belongs where. It's a question, so the answers count as they are.
+
+**Easier to get right**
+- **Answer lines may differ from the form we ask for,** as long as they can only mean one thing: a bar without spaces, a row of a table, a numbered list, no bar at all, `a.py#L3-L9`, `a.py line 3`, `a.py:3, 9`, or a file without its folder when only one has that name.
+- **No finding gets lost over it.** A line such as `a.py:3| Drops rows|Keep them | read` was taken as it stood, without its file, and with "read" for the problem.
+- A name in the text of an answer is no longer looked up as a file: `skip needs node 18.2` was told that there is no file called 18.2.
+- When a pass names no file, the message shows what the line should look like.
+- `tests` no longer suggests trying other mistakes once it has tried them all.
+
 ## 8.5.0
 A grade of a well-known project was checked by hand, claim by claim, and by two more graders who didn't know the result. Every claim was true and the letter was right, but the score was about 10 points too low, and two of the three graders had missed the worst problems. This fixes what led to that.
 

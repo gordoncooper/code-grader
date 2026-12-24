@@ -8,7 +8,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseAnswers } from '../src/score.mjs';
+import { parseAnswers } from '../src/answers.mjs';
 import { keyOf } from './plant.mjs';
 
 const repoIn = (file, name) => JSON.parse(readFileSync(new URL(`./${file}.json`, import.meta.url), 'utf8')).repos[name];

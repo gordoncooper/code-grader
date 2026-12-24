@@ -11,7 +11,8 @@ import { pokeReport, pokeServer } from './poke.mjs';
 import { isForElsewhere, mistakesFor } from './mistakes.mjs';
 import { Refusal, SAVED, asWord, branchOf, branchPoint, changedSince, gitSays, historyOf, openProject, refuse, removedNames } from './project.mjs';
 import { readProject, scan } from './scan.mjs';
-import { LETTERS, askedOf, commitIn, emptyPlaces, grade, parseAnswers, parsePlace, settingsIn, sheetProblems, withoutHow } from './score.mjs';
+import { askedOf, commitIn, emptyPlaces, lossElsewhere, parseAnswers, parsePlace, settingsIn, sheetProblems, withoutHow } from './answers.mjs';
+import { LETTERS, grade } from './score.mjs';
 import { sheetPage } from './link.mjs';
 import { Swapper } from './swapper.mjs';
 import { seconds, trialReport, tryMistakes } from './trial.mjs';
@@ -172,7 +173,7 @@ const allLeads = (lead, id) =>
 
 function runScan([dir = '.'], flags, node) {
   const project = openProject(dir, node);
-  const sheet = flags.answers ? parseAnswers(readFile(flags.answers, node), project.has) : null;
+  const sheet = flags.answers ? parseAnswers(readFile(flags.answers, node), project.find) : null;
   const { custom, kinds, isTheirs } = settle(project, flags, node, sheet?.head);
   if (custom.rubric === 'change' && !flags.since && !sheet && !flags.leads && !flags.json)
     refuse('The change rubric grades what a branch changed, so it needs to know since when. For example: scan . --since main');
@@ -211,7 +212,7 @@ function runScan([dir = '.'], flags, node) {
 }
 
 function gradeSheet(project, text, flags, node) {
-  const sheet = parseAnswers(text, project.has);
+  const sheet = parseAnswers(text, project.find);
   const { custom, kinds } = settle(project, flags, node, sheet.head);
   const scanned = scanProject(project, kinds, custom);
   const about = { kinds: scanned.kinds, custom };
@@ -248,10 +249,14 @@ async function runScore([file, dir = '.'], flags, node) {
   const reminder = silent
     ? `${silent === 1 ? "1 problem doesn't" : `${silent} problems don't`} say how you know. End the line with \`| saw: what to do to see it\`, or with \`| read\` if you only read it in the code. It scores all the same.\n`
     : '';
+  const elsewhere = lossElsewhere(sheet.answers, checksFor({ kinds: scanned.kinds, custom }));
+  const question = elsewhere.length
+    ? `Is data lost? A problem under ${elsewhere.join(' and ')} says \`loss\`, and data-safe passed. When records or files go missing or come out wrong, it belongs under data-safe, the first blocker that fits. When it costs money or a secret, leave it.\n`
+    : '';
   const todo = problems.length ? `Fix these in ${file} and score it again${flags.save ? ' (not saved yet)' : ''}:\n- ${problems.join('\n- ')}\n` : '';
   return {
     text: flags.json ? JSON.stringify({ ...g, problems }, null, 2) : report(g, { codeAt: (place) => project.codeAt(place) }),
-    note: todo + reminder,
+    note: todo + question + reminder,
     code: problems.length ? 2 : 0,
   };
 }
@@ -432,7 +437,7 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
       code: 2,
     };
   }
-  const text = trialReport({ tried, unchanged, command, ms: Date.now() - began, unsaved, after });
+  const text = trialReport({ tried, unchanged, command, ms: Date.now() - began, unsaved, after, isAll: tried.length === mistakes.length });
   return running.isOver ? { text, note: 'Stopped early, so this is what it had found by then. The code is as it was.\n', code: 1 } : { text };
 }
 

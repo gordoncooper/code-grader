@@ -1,7 +1,7 @@
 // A project on disk, as git sees it: its files, its history and what changed. All that is known about git is here.
 import { languageOf, publicNames, strip } from './code.mjs';
 import { HIDDEN, isOwn, isSource, worthReading } from './files.mjs';
-import { excerpt, holdsPlace, lineCounter, parsePlace } from './score.mjs';
+import { excerpt, finder, lineCounter, parsePlace } from './answers.mjs';
 
 const MAX_BYTES = 1_000_000; // a bigger file isn't read as code
 const MAX_COMPARED = 100_000_000; // nor is one this big compared with its earlier self
@@ -52,7 +52,7 @@ export function openProject(dir, { fs, path, run, hash }) {
     files: [...texts].map(([name, text]) => ({ path: name, text })),
     name: repoName(project.git('config', '--get', 'remote.origin.url') ?? '') || path.basename(path.resolve(dir)).replace(HIDDEN, ' '),
     commit: project.git('rev-parse', '--short=10', 'HEAD')?.trim() || '',
-    has: holdsPlace(texts),
+    find: finder(texts),
     lineCount: lineCounter(texts),
     /** The cited code as it is now, or as it was at a commit. */
     codeAt: (cited, commit) => {

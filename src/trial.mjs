@@ -149,8 +149,8 @@ export function biteOf(caught, all) {
   return share < (all < SMALL_SAMPLE ? 1 / 3 : 1 / 2) ? 'fail' : share < 3 / 4 ? 'part' : 'pass';
 }
 
-/** What came out, in words, with a line for the answer sheet. */
-export function trialReport({ tried, unchanged = [], command, ms, unsaved, after = 0 }) {
+/** What came out, in words, with a line for the answer sheet. `isAll` when there was nothing left to try. */
+export function trialReport({ tried, unchanged = [], command, ms, unsaved, after = 0, isAll = false }) {
   const [missed, caught, unbuilt] = ['missed', 'caught', 'unbuilt'].map((r) => tried.filter((t) => t.result === r));
   const all = missed.length + caught.length;
   if (!all)
@@ -176,8 +176,10 @@ export function trialReport({ tried, unchanged = [], command, ms, unsaved, after
       `For the answer sheet, once you've left out those that make no difference${after ? ' and added the runs before this one' : ''}: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\``,
     all < SMALL_SAMPLE &&
       caught.length &&
-      `That's a small sample: with fewer than ${SMALL_SAMPLE}, chance decides a lot, so a \`fail\` takes less than a third here instead of less than half. More make it surer.`,
-    `To try others than these, run it again with \`--after ${after + tried.length}\`, and add up what both say: 25 of 40 and 30 of 40 make 55 of 80.`,
+      `That's a small sample: with fewer than ${SMALL_SAMPLE}, chance decides a lot, so a \`fail\` takes less than a third here instead of less than half.${isAll ? '' : ' More make it surer.'}`,
+    isAll
+      ? 'That was every mistake it knows to make here.'
+      : `To try others than these, run it again with \`--after ${after + tried.length}\`, and add up what both say: 25 of 40 and 30 of 40 make 55 of 80.`,
   ];
   return `${parts.filter(Boolean).join('\n\n')}\n`;
 }
