@@ -4,14 +4,14 @@ import { CHECKS, KINDS } from './checks.mjs';
 import { RUBRICS, VERSION, changesRubric, checksFor, customProblems, readRubric, rubricCode, unknownRubric, withRubric } from './rubrics.mjs';
 import { factFor } from './facts.mjs';
 import { tidyPath } from './files.mjs';
-import { lintCommand, usualTests } from './ci.mjs';
+import { lintCommand, oddTestCommands, usualTests } from './ci.mjs';
 import { isAboutPackages } from './deps.mjs';
 import { runReport } from './run.mjs';
 import { pokeReport, pokeServer } from './poke.mjs';
 import { isForElsewhere, mistakesFor } from './mistakes.mjs';
 import { Refusal, SAVED, asWord, branchOf, branchPoint, changedSince, gitSays, historyOf, openProject, refuse, removedNames } from './project.mjs';
 import { readProject, scan } from './scan.mjs';
-import { LETTERS, askedOf, commitIn, emptyPlaces, grade, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
+import { LETTERS, askedOf, commitIn, emptyPlaces, grade, parseAnswers, parsePlace, settingsIn, sheetProblems, withoutHow } from './score.mjs';
 import { sheetPage } from './link.mjs';
 import { Swapper } from './swapper.mjs';
 import { seconds, trialReport, tryMistakes } from './trial.mjs';
@@ -31,7 +31,8 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
   check [DIR]           for CI: score the saved answers against the code as it is now
       --min LETTER      exit 1 below this grade, or when there are no saved answers
   run [DIR]             run the project's tests and linter, look its dependencies up in a list of known security holes, and draft
-                        those answers; it sends the names and versions of the packages to osv.dev or their public registry
+                        those answers. It runs the project's code, so use it on code you trust. It sends the names and versions of the
+                        packages to osv.dev or their public registry
       --tests "COMMAND" run this instead of the test command it finds
       --minutes N       stop the tests after this long (10 when left out)
       --env A,B         let the project's code see these settings too; it gets the usual ones only, and none of your keys
@@ -243,10 +244,14 @@ async function runScore([file, dir = '.'], flags, node) {
     save(flags.page, await sheetPage({ repo, sha, kinds: scanned.kinds, custom, scanned, answers: sheet.answers }, { ...g, repo }), node);
   }
   if (flags.save && !problems.length) save(node.path.join(dir, SAVED), text, node);
+  const silent = withoutHow(sheet.answers);
+  const reminder = silent
+    ? `${silent === 1 ? "1 problem doesn't" : `${silent} problems don't`} say how you know. End the line with \`| saw: what to do to see it\`, or with \`| read\` if you only read it in the code. It scores all the same.\n`
+    : '';
   const todo = problems.length ? `Fix these in ${file} and score it again${flags.save ? ' (not saved yet)' : ''}:\n- ${problems.join('\n- ')}\n` : '';
   return {
     text: flags.json ? JSON.stringify({ ...g, problems }, null, 2) : report(g, { codeAt: (place) => project.codeAt(place) }),
-    note: todo,
+    note: todo + reminder,
     code: problems.length ? 2 : 0,
   };
 }
@@ -333,6 +338,7 @@ async function runRun([dir = '.'], flags, node) {
       asked: new Set(askedOf(checksFor({ kinds: scanned.kinds, custom }), scanned.facts, scanned.kinds).map((c) => c.id)),
       tests: flags.tests ? [flags.tests] : scanned.testCommands,
       usual: flags.tests ? [] : usualTests(project.files),
+      odd: flags.tests ? [] : oddTestCommands(project.files),
       lint: lintCommand(project.files),
       minutes,
       wanted: flags.env?.split(',') ?? [],

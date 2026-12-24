@@ -45,6 +45,9 @@ function partsIn(line) {
   return hide.split(/(?:^|\s)\|(?=\s|$)/).map((part) => part.replace(/\0/g, '|').trim());
 }
 
+/** How a grader knows about a problem, at the end of its line: `saw: what to do to see it`, or `read` for what is only read in the code. */
+const KNOWS = /^(saw|read)(?:$|:\s*)([^]*)$/i;
+
 export const hasProblem = (verdict) => ['fail', 'part', 'note'].includes(verdict);
 
 const IDS = new Set(CHECKS.map((c) => c.id));
@@ -70,11 +73,13 @@ export function parseAnswers(text, isFile) {
     if (!isAnswer(id, verdict, m[3])) continue;
     const harm = hasProblem(verdict) && HARMS.exec(m[3]);
     const [where = '', problem = '', ...rest] = partsIn(harm ? m[3].slice(harm[0].length) : m[3]);
-    const fix = rest.join(' | ');
+    const knows = hasProblem(verdict) ? KNOWS.exec(rest.at(-1) ?? '') : null;
+    const fix = (knows ? rest.slice(0, -1) : rest).join(' | ');
+    const how = knows && { how: knows[1].toLowerCase(), ...(knows[2] && { see: knows[2] }) };
     const cited = placesIn(where, isFile);
     const prose = cited.length === 0 && where && where !== '-' ? where : '';
     const odd = hasProblem(verdict) && !harm && nearlyHarm(m[3]);
-    answers.push({ id, verdict, ...(harm && { harm: harm[1].toLowerCase() }), ...(odd && { odd }), where: cited, problem: problem || prose, fix });
+    answers.push({ id, verdict, ...(harm && { harm: harm[1].toLowerCase() }), ...(odd && { odd }), where: cited, problem: problem || prose, fix, ...how });
   }
   return { head, answers };
 }
@@ -144,6 +149,9 @@ export const emptyPlaces = (answers, lineCount, codeAt) =>
     .flatMap(({ id, where }) => where.map((place) => ({ id, place, ...parsePlace(place) })))
     .filter(({ place, path, start, end }) => start && Number.isFinite(lineCount(path)) && end <= lineCount(path) && NOTHING.test(codeAt(place)))
     .map(({ id, place }) => `${id}: ${place} is an empty line; cite the one it's about, or only the file`);
+
+/** How many problems don't say how the grader knows about them. */
+export const withoutHow = (answers) => answers.filter((a) => ['fail', 'part'].includes(a.verdict) && !a.how).length;
 
 /** The checks a grader answers: all but those the scanner settled. */
 export const askedOf = (checks, facts, kinds) => checks.filter((c) => c.by !== 'scan' || !factFor(facts, c.id, kinds));
@@ -233,7 +241,7 @@ function resolve(check, answers, facts, kinds, accept) {
   const by = fact ? 'scan' : 'grader';
   if (!all.length) return { ...base, verdict: 'open', by, where: [], note: '', problems: [], small: [], chosen: [] };
 
-  const tell = ({ where, problem, fix }) => ({ where, problem, fix });
+  const tell = ({ where, problem, fix, how, see }) => ({ where, problem, fix, ...(how && { how }), ...(see && { see }) });
   const choiceOf = pairUp(
     all.filter((a) => isBad(a) && mayBeChosen(check, a)),
     accept.filter((choice) => choice.check === id),

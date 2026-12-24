@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -404,7 +404,7 @@ process.stdout.write(addresses.map((a) => (answers[a] ? JSON.stringify(answers[a
       return '';
     }
   };
-  return { run, asked };
+  return { run, asked, has: (name) => existsSync(join(folder, 'project', name)) };
 }
 const posix = { skip: process.platform === 'win32' && 'the stand-in for curl is a script' };
 const LOCK = JSON.stringify({
@@ -500,6 +500,18 @@ test('when the way the project names fails, run tries the usual one and tells bo
   assert.match(out, /\nruns pass \S+ \| `python3? tests\.py` passes/);
   const lazy = project({ ...files, 'README.md': 'Run `make test`.', Makefile: 'test:\n\techo 9 passed\n' }).run('.').out;
   assert.match(lazy, /But `make test`, which the project names, runs no tests[^]*is up to date/, 'there is a folder of that name');
+});
+
+test('run starts one plain command, and shows what else the project names without running it', posix, () => {
+  const files = { 'README.md': 'Run `npm test && touch chained` to test it.\n', 'package.json': JSON.stringify({ scripts: { test: 'echo 3 tests passed' } }) };
+  const p = project(files);
+  const { out } = p.run('.');
+  assert.match(
+    out,
+    /\*\*Tests:\*\* `npm test` passes in 1 second[^\n]*The project also names `npm test && touch chained`, which is more than one plain command, so it wasn't run\./,
+  );
+  assert.ok(!p.has('chained'));
+  assert.doesNotMatch(p.run('.', '--tests', 'echo 3 tests passed').out, /also names/, 'somebody has chosen');
 });
 
 test('run says when nothing is wrong, and drafts only what the rubric asks', posix, () => {

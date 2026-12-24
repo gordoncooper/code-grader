@@ -9,7 +9,7 @@ import { runTests, seconds } from './trial.mjs';
 const LINT_MINUTES = 5;
 const LAST_LINES = 12;
 const NOT_THERE =
-  /command not found|: not found|not recognized as an internal|cannot find (module|package)|no module named|could not determine executable|(is|are) not installed|no such (file or directory|command)|missing script|ERR_MODULE_NOT_FOUND/i;
+  /command not found|: not found|not recognized as an internal|cannot find (module|package)|no module named|could not determine executable|npx canceled due to missing packages|(is|are) not installed|no such (file or directory|command)|missing script|ERR_MODULE_NOT_FOUND/i;
 // Not `shop@1.2.0 test`, which npm prints first. And `make test` does nothing in a project with a folder of that name.
 const NO_TESTS =
   /no tests? (ran|found|specified|collected)|no test files|(?<![\w.])0 (passing|passed|tests?|examples?|specs?)\b|^# tests 0$|ran 0 tests|^make(\[\d+\])?: .* is up to date/im;
@@ -34,6 +34,12 @@ const howMany = (output) =>
     .pop()
     ?.trim()
     .slice(0, 120) ?? '';
+
+/** What the project names for its tests that wasn't started, in its own words. */
+const oddSays = (odd) =>
+  odd.length
+    ? ` The project also names ${odd.map((c) => `\`${oneLine(c).replace(/`/g, "'")}\``).join(' and ')}, which is more than one plain command, so it wasn't run. Read what it does first; \`--tests\` runs it on purpose.`
+    : '';
 
 /** Runs the first of these commands that this machine can run: { command, ok, ms, late, output, isMissing }. When it can run none, the first says why. */
 async function firstThatRuns(commands, minutes, { dir, node, running, wanted }) {
@@ -182,7 +188,7 @@ function dependenciesSay(files, { isOffline, isInstalled, node }) {
  * Runs all three and tells what came out. `scanned` is the scan, `files` the ones about packages, and `asked` the ids of the checks that
  * need an answer. `tests` and `lint` are the commands to try, and `usual` those that tests are usually run with.
  */
-export async function runReport({ dir, scanned, files, asked, tests, usual, lint, minutes, wanted, isOffline, trialCommand }, node, running = {}) {
+export async function runReport({ dir, scanned, files, asked, tests, usual, odd = [], lint, minutes, wanted, isOffline, trialCommand }, node, running = {}) {
   const at = { dir, node, running, wanted };
   const testRun = await runTheTests({ tests, usual, minutes }, at);
   const lintRun = running.isOver ? null : await firstThatRuns(lint ? [lint.command] : [], LINT_MINUTES, at);
@@ -200,7 +206,7 @@ export async function runReport({ dir, scanned, files, asked, tests, usual, lint
       : '';
   return [
     '# What running it says',
-    `**Tests:** ${ran.text}`,
+    `**Tests:** ${ran.text}${oddSays(odd)}`,
     `**Linter:** ${linterSays(lintRun, lint?.isOwn)}`,
     `**Dependencies:** ${deps.text}`,
     drafts.length && `## For the answer sheet\nTake these over if you agree:\n\n${drafts.join('\n')}`,

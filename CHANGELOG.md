@@ -15,6 +15,14 @@ A grade of a well-known project was checked by hand, claim by claim, and by two 
 - **`deps-safe` fails only when a hole can be reached** in a version that its users run. A hole that nothing leads to, or one that only developers or a container image get, is a `part`. Whoever installs a published package gets newer versions than its lock file says. `run` drafts a `part` and says what to look at.
 - **`boundaries`** fails when most of the main files do several jobs, instead of three or more of them, whatever the size of the project.
 
+**Safer to act on**
+- **`run` starts one plain test command and nothing else.** It takes that command from the project's own documents. Before, a README that said `npm test && something-else` had both of them run. What is more than one plain command that stays inside the project is now shown and not run. `npx` uses what is installed and fetches nothing.
+- **Somebody else's code is only read,** unless whoever asks says that running it is fine, or the agent works in a throwaway environment. The brief says so, and asks to install packages without their install scripts first. For your own code nothing changes.
+- **Findings say how the grader knows:** "saw it happen", with the way to see it, or "only read in the code". On an answer line that is a last part, `| saw: how to see it` or `| read`. Older answers without it count as before.
+- **"Fix" is now "Suggested fix",** and advice to run, download or install something is marked "Look before you run this".
+- **The list for your agent** consists of findings to check, not orders. The agent may fix something another way, leaves what isn't a real problem, and asks before it runs a command from the list, adds a package or changes anything outside the project.
+- **A sheet from a link or from the repo itself says so,** since somebody else may have written it.
+
 **Fixed**
 - `run` no longer says that no tests ran when the version of an npm project ends in 0 (`shop@1.2.0 test`), or when one of several Go folders has none. It does say so when `make test` is "up to date" because of a folder with that name.
 - When the command that the project names for its tests fails or runs none, `run` tries the usual one for the language and tells about both.

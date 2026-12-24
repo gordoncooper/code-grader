@@ -14,8 +14,8 @@ const folders = [];
 after(() => folders.forEach((f) => rmSync(f, { recursive: true, force: true })));
 
 const PROBLEMS = {
-  'main-paths': 'main-paths fail test_app.py:2 | It tests nothing | Test it',
-  'edge-cases': 'edge-cases fail app.py:2 | Negative amounts are paid | Refuse them',
+  'main-paths': 'main-paths fail test_app.py:2 | It tests nothing | Test it | read',
+  'edge-cases': 'edge-cases fail app.py:2 | Negative amounts are paid | Refuse them | saw: pay(-1)',
 };
 const answersFor = (settings, changes = {}) =>
   checksFor(settings)
@@ -73,6 +73,14 @@ test('score grades the answers, quotes the code and exits 0', () => {
   assert.match(out, /\*\*edge-cases\*\* →/);
   assert.match(out, /return n/);
   assert.equal(JSON.parse(p.run('score', p.sheet, '--json').out).answered, 100);
+});
+
+test('a problem without a word on how it was found scores all the same, with a reminder', () => {
+  const p = project();
+  writeFileSync(p.sheet, readFileSync(p.sheet, 'utf8').replace(' | saw: pay(-1)', ''));
+  const { code, err } = p.run('score', p.sheet);
+  assert.equal(code, 0);
+  assert.match(err, /1 problem doesn't say how you know\. End the line with `\| saw: what to do to see it`, or with `\| read`/);
 });
 
 test('the commands it advises work in a copy of the project, and with a space in a path', () => {

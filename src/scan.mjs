@@ -1,5 +1,6 @@
 // The scanner. Takes a list of files and returns what a machine can settle (facts), what it can only point at (leads),
 // and where a grader should read first. It never calls a lead a problem: that takes judgement.
+import { isPlainCommand } from './safe.mjs';
 import { CI_FILE, testCommands } from './ci.mjs';
 import { driftLeads } from './drift.mjs';
 import { ECOSYSTEMS, factsOf } from './facts.mjs';
@@ -173,7 +174,7 @@ export function scan(all, { kinds, ignore = [], changed = null, commits = [], is
     read,
     readLines: source.reduce((n, f) => n + f.text.split('\n').length, 0),
     testCommands: tests,
-    commands: otherCommands(files).filter((c) => !tests.includes(c)),
+    commands: otherCommands(files).filter((c) => !tests.includes(c) && isPlainCommand(c)),
     fits: suggest({ files, kinds: found, facts, commits, branch, now }),
   };
 }

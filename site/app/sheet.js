@@ -89,6 +89,11 @@ function closesOutside(page) {
 
 // ---- what is graded ------------------------------------------------------------------------------------------------
 
+const CAME_WITH = {
+  link: 'These answers came with the link, so somebody else may have written them. Check what they say before you act on it.',
+  repo: 'These answers are kept in the repo itself, so its owners decide what they say. Check them before you act on them.',
+};
+
 function projectView(work, g, act) {
   const { size, languages } = work.scanned;
   const names = listed(languages.slice(0, 3).map((l) => l.name));
@@ -118,6 +123,7 @@ function projectView(work, g, act) {
         g.letter ? button('Download report', () => download('code-grade.md', asReport()), { picture: 'download' }) : null,
       ),
     ),
+    work.cameWith ? h('p', { class: 'notice' }, CAME_WITH[work.cameWith]) : null,
     work.answersFrom
       ? h('p', { class: 'notice' }, `Some answers are about commit ${work.answersFrom}. The code here is from ${work.sha}, so they may be out of date.`)
       : null,

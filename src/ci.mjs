@@ -1,5 +1,6 @@
 // What CI runs on its own: tests, and a formatter or linter.
 import { isOwn, isTest, verdict } from './files.mjs';
+import { isPlainCommand, withoutFetching } from './safe.mjs';
 
 export const CI_FILE =
   /^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^\.circleci\/config\.yml$|^azure-pipelines\.yml$|^Jenkinsfile$|^\.travis\.yml$|^bitbucket-pipelines\.yml$/;
@@ -144,7 +145,7 @@ const FOR_CONTRIBUTORS = /(^|\/)(README|CONTRIBUTING|AGENTS|CLAUDE|DEVELOPMENT|D
 /** What a command that runs tests starts with: a tool, or a script by its path. */
 const A_RUNNER =
   /^(python3?|py\.?test|tox|nox|uvx?|poetry|pipenv|pdm|hatch|npm|npx|pnpm|yarn|bun|deno|node|make|just|task|go|cargo|bundle|rake|rspec|composer|phpunit|mvn|gradle|dotnet|swift|flutter|dart|mix|sbt|mill|ctest|bash|sh|\.{0,2}[\w.-]*\/[\w./-]+)( |$)/;
-const NOT_THE_TESTS = /\$|[|<>]|\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint|format)\b/i;
+const NOT_THE_TESTS = /\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint|format)\b/i;
 /** What people type when a project doesn't say, for the file that shows what it is written in. */
 const USUAL = [
   [/(^|\/)go\.mod$/, 'go test ./...'],
@@ -171,8 +172,11 @@ export const usualTests = (all) => {
   return [...new Set(commands)];
 };
 
-/** The commands that run the tests, as somebody would type them: from the documents, the task files, the package scripts and CI, in that order. */
-export function testCommands(all) {
+/**
+ * The commands that a project names for its tests, as somebody would type them: from the documents, the task files, the package scripts and
+ * CI, in that order. Anybody can write anything there, so those that are more than one plain command are kept apart (`odd`).
+ */
+function namedTests(all) {
   const files = all.filter((f) => f.text);
   const docs = files
     .filter((f) => FOR_CONTRIBUTORS.test(f.path) && isOwn(f.path) && f.path.split('/').length <= 3)
@@ -197,8 +201,17 @@ export function testCommands(all) {
   const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
     .filter((c) => isCommand(c) && isTest(c))
     .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
-  return (found.length ? found : usualTests(all)).slice(0, 3);
+  return { plain: found.filter(isPlainCommand).map(withoutFetching), odd: found.filter((c) => !isPlainCommand(c)) };
 }
+
+/** The commands to run the tests with: those that the project names, or else the usual ones for its language. */
+export function testCommands(all) {
+  const { plain } = namedTests(all);
+  return (plain.length ? plain : usualTests(all)).slice(0, 3);
+}
+
+/** What the project names for its tests that does more than run them, for a person to look at. */
+export const oddTestCommands = (all) => namedTests(all).odd.slice(0, 2);
 
 /** The checkers that come with a language, for a project that has none of its own. */
 const COMES_WITH_IT = [
@@ -243,8 +256,8 @@ export function lintCommand(files) {
   const inCI = files
     .filter((f) => CI_FILE.test(f.path) && f.text)
     .flatMap((f) => workLines(f.text.replace(triggerOf(f.text), '')).map((l) => l.replace(/^[\s-]*(run|script|command):\s*(?![|>])/, '').trim()));
-  const linter = inCI.find((c) => IS_LINTER.test(c) && !CHANGES_FILES.test(c) && !/\$|[|<>\\]|&&|:$/.test(c)); // `lint:` is the name of a job
-  if (linter) return { command: linter, isOwn: true };
+  const linter = inCI.find((c) => IS_LINTER.test(c) && !CHANGES_FILES.test(c) && isPlainCommand(c) && !c.endsWith(':')); // `lint:` is the name of a job
+  if (linter) return { command: withoutFetching(linter), isOwn: true };
   if (/^lint\s*:/m.test(makefile ?? '')) return { command: 'make lint', isOwn: true };
   const waiting = linterSetUp(files);
   if (waiting) return { command: waiting, isOwn: true };

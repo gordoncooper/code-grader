@@ -117,7 +117,7 @@ function placesView(input, go, read, tell) {
   const aboutFolder = h('p');
   const choose = button('Choose a folder', () => folder.click(), { look: 'key', picture: 'folder' });
   const aboutAgent =
-    'Paste this into Claude Code, Codex, Cursor or any other agent, inside your project. It does the whole job there, and you can close this page.';
+    "Paste this into Claude Code, Codex, Cursor or any other agent, inside your project. It does the whole job there, and you can close this page. Grading well means running the project, and that runs whatever its author wrote. So for somebody else's code, your agent only reads it unless you tell it that running is fine.";
   const places = [
     h('div', { class: 'place' }, label, h('div', { class: 'ask' }, input, go)),
     h('div', { class: 'place', hidden: true }, aboutFolder, choose, folder),

@@ -35,6 +35,8 @@ export class Work {
   #saving;
   #saved = ''; // what the repo itself keeps in code-grade.txt, while this sheet shows just that
   #address = ''; // what this sheet last put in the address
+  #foreign = new Set(); // answers that somebody else may have written: they came with a link, or the repo keeps them
+  #from = ''; // which of the two
 
   constructor(state, texts = new Map()) {
     Object.assign(this, state);
@@ -55,6 +57,7 @@ export class Work {
     if (!saved || change) return { work, note: '' };
     const { problem, wrong } = work.mark(saved);
     if (problem) return { work, note: `Its saved answers weren't used: ${problem}` };
+    work.#mayBeForeign('repo');
     if (isDefault && !rubric) work.#saved = work.#answered;
     const from = commitIn(parseAnswers(saved).head);
     const notes = [
@@ -70,7 +73,18 @@ export class Work {
     if (!isSheet(state)) throw new Error('not a sheet');
     const work = new Work(state);
     work.#address = hash;
+    if (hash !== lastMade()) work.#mayBeForeign('link'); // after a refresh it's still the reader's own
     return work;
+  }
+
+  #mayBeForeign(from) {
+    this.#foreign = new Set(this.answers);
+    this.#from = from;
+  }
+
+  /** Where answers came from that somebody else may have written: `link`, `repo`, or empty when there are none left. */
+  get cameWith() {
+    return this.answers.some((a) => this.#foreign.has(a)) ? this.#from : '';
   }
 
   /** Whether an address is this sheet's own. Then the one in memory is better: it has the code, and the very last answer. */
@@ -95,6 +109,7 @@ export class Work {
       const link = await this.toLink();
       if (saving !== this.#saving) return;
       this.#address = link;
+      if (!this.cameWith) rememberMade(link);
       history.replaceState(null, '', link);
     }, SAVE_AFTER);
   }
@@ -231,6 +246,23 @@ export class Work {
   }
 }
 
+/** The address that this page made last, so that a refresh doesn't take the reader's own answers for somebody else's. */
+const MADE = 'sheet';
+function rememberMade(link) {
+  try {
+    sessionStorage.setItem(MADE, link);
+  } catch {
+    /* no storage here: then a refresh says once too often where the answers came from */
+  }
+}
+function lastMade() {
+  try {
+    return sessionStorage.getItem(MADE);
+  } catch {
+    return null;
+  }
+}
+
 function customFrom(text) {
   if (!text) return {};
   let custom;
@@ -261,7 +293,10 @@ function isSheet(s) {
     (!s.change || (texts([s.change.title, s.change.number]) && texts(s.change.files))) &&
     each(
       s.answers,
-      (a) => texts([a.id, a.verdict, a.problem, a.fix, a.from ?? '']) && texts(a.where) && (a.harm === undefined || Object.hasOwn(HARM, a.harm)),
+      (a) =>
+        texts([a.id, a.verdict, a.problem, a.fix, a.from ?? '', a.how ?? '', a.see ?? '']) &&
+        texts(a.where) &&
+        (a.harm === undefined || Object.hasOwn(HARM, a.harm)),
     ) &&
     each(s.scanned?.languages, (l) => typeof l.name === 'string') &&
     each(s.scanned.read, (f) => typeof f.path === 'string') &&

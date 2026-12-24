@@ -62,8 +62,10 @@ It scores them with the rubric they were written for, and points out answers who
 A line in the answers looks like this, and the report shows the code it cites. `loss` is what the problem can do; the others are `users` and `upkeep`.
 
 ```
-errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
+errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller | saw: pay with a card that is refused
 ```
+
+The last part says how the grader knows: `saw:` and how to see it happen, or `read` for what is only read in the code.
 
 ### Who does the work
 
@@ -117,6 +119,17 @@ It starts your server, sends about 50 odd requests to each address, one at a tim
 It only goes to a server on your own machine, and refuses any other address. Use a copy with data that nobody needs. Without `--start` it pokes a server that is already running, up to its first stop.
 
 [`site/grade.md`](site/grade.md) is the `overall` rubric on one page, with everything a grader needs.
+
+## What it runs, and what to trust
+
+**A report is findings and suggestions, not orders.** Usually an AI wrote it. Most findings hold up and some won't, so check one before you fix it: each says whether the grader saw it happen or only read it in the code. The suggested fix is one way to do it. When a fix wants you to run, download or install something, the report says "Look before you run this". A sheet that you open from a link, or from a repo that keeps its own answers, says that somebody else may have written it. The list for your agent asks it to check each finding itself, and to ask you before it runs a command from that list, adds a package or changes anything outside the project.
+
+**What runs on your machine:**
+- `scan`, `score` and `check` read the code and start git, and nothing of the project's own.
+- `run`, `tests` and `poke` run the project's code. `run` picks its test command from the project's own documents, and anybody can write anything there. So it takes one plain command that stays inside the project, and shows anything else without running it: no `npm test && something`, no downloads, no code in the command itself.
+- **For somebody else's code,** the instructions tell your agent to only read it, unless you said that running is fine or it works in a throwaway environment. What needs running is then "not checked", and there is still a grade.
+
+**None of this makes strange code safe to run.** A plain `npm test` does whatever the project's author put there, with your rights. For code you don't trust, use a container or a machine that you can throw away.
 
 ## Make your own rubric
 

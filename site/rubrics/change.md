@@ -10,15 +10,15 @@ Another question? [Is this good code?](https://gordoncooper.github.io/code-grade
 
 1. **Pick the kind:** service, web, library, cli, ml. A project can be several, or none.
 2. **Read** the change first, then the code around it. Leave out problems that were there before.
-3. **Run** the tests, if you can. Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Does every documented option do something at all? Settle each doubt with a short script. Write down everything, small things too.
-4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it`. One line for a check with none: `id pass file | what you did and saw`.
+3. **Run** the tests, if you can. Whose code is it? Running it means running whatever its author wrote. If it belongs to whoever asked you, or they already run it, go ahead. If it's somebody else's, only read it, unless they said that's fine or you work in a throwaway environment, such as a container with nothing of value in it; what needs running is then `skip | not run: somebody else's code`. Can't tell? Ask once. Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Does every documented option do something at all? Settle each doubt with a short script. Write down everything, small things too.
+4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it | how you know`. One line for a check with none: `id pass file | what you did and saw`.
 
 ```
 repo: NAME @ COMMIT
 rubric: change
 kind: KINDS
-errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
-edge-cases part users src/cart.py:88 | A quantity of 0 is priced as 1 | Test for None instead of falsy
+errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller | saw: pay with a card that is refused
+edge-cases part users src/cart.py:88 | A quantity of 0 is priced as 1 | Test for None instead of falsy | saw: price(item, 0)
 edge-cases note src/cart.py:102 | A name of 300 letters pushes the total off the receipt | Cut it at 60
 injection pass src/search.py | Followed the search text to the query; it is a parameter, and a quote in it did no harm
 races na
@@ -32,6 +32,8 @@ races na
 - `na`: it has nothing to apply to; say why, unless the check lists the reason. `skip`: you couldn't check it; say what stopped you.
 
 `note` or `part`? Go by how often it's met, not by how long you looked. Where a check has its own "Part:", use that.
+
+End a problem's line with how you know: `saw:` and what to do to see it happen, or `read` if you only read it in the code. Then whoever gets the report knows what to check first. A fix says in words what to change, and not which command to run.
 
 After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or a secret they'd miss), `users` (fail or mislead whoever uses it) or `upkeep` (make changes harder: tangled code, missing tests). Fixes go in that order.
 
