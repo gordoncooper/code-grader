@@ -196,10 +196,12 @@ export class Work {
     const custom = rubric ? withRubric(this.custom, rubric) : this.custom;
     const checks = checksFor({ kinds, custom });
     const lineCount = this.#texts.size ? lineCounter(this.#texts) : undefined; // a sheet from a link comes without the code
+    const isAsked = (a) => checks.some((c) => c.id === a.id);
     const checked = answers.map((a) => ({ answer: a, problems: answerProblems(a, checks, lineCount) }));
-    const sound = checked.filter((c) => !c.problems.length).map((c) => c.answer);
+    const sound = checked.filter((c) => !c.problems.length && isAsked(c.answer)).map((c) => c.answer);
     const wrong = checked.flatMap((c) => c.problems);
-    if (!sound.length) return { marked: 0, wrong };
+    const none = answers.length && !wrong.length ? 'None of these answers is for a check that this question asks about this kind of project.' : undefined;
+    if (!sound.length) return { problem: none, marked: 0, wrong };
     const ids = new Set(sound.map((a) => a.id));
     ids.forEach((id) => this.#told.delete(id));
     const from = commitIn(head)?.slice(0, 10) ?? '';

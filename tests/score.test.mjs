@@ -77,13 +77,13 @@ test('a problem says how the grader knows about it, and advice to run something 
   );
   assert.equal(withoutHow(answers), 1);
   const text = report(grade({ answers }));
-  assert.match(text, /## Fix first\nUsually written by an AI\. Most findings hold up, some won't, so check one before you fix it\./);
+  assert.match(text, /## Fix first\nAn AI usually writes these findings\. Most hold up and some won't, so check each one before you fix it\./);
   assert.match(text, /\*\*Suggested fix:\*\* Test for None\n {3}\*The grader says it saw this happen\.\* To see it: `total\(0\) \| cat`\n/);
   assert.match(text, /\*\*Suggested fix:\*\* Read: the name says it\n {3}\*Only read in the code, not tried\.\*\n/);
   assert.match(text, /lock-helper`\n {3}\*The grader says it saw this happen\.\*\n {3}⚠️ \*\*Look before you run this\.\*\*/);
   assert.equal(text.match(/Look before you run this/g).length, 1);
   const byScanner = report(grade({ facts: { license: { verdict: 'fail', note: 'No license file', where: [] } } }));
-  assert.doesNotMatch(byScanner, /Usually written by an AI/, 'what code found needs no such word');
+  assert.doesNotMatch(byScanner, /An AI usually writes/, 'what code found needs no such word');
 });
 
 test('prose is no answer, and a slip in an answer is pointed out', () => {
@@ -542,6 +542,16 @@ test('each fix comes with the grade there is by then', () => {
   assert.notEqual(g.fixFirst[0].then.letter, 'F');
 });
 
+test('an answer that nothing asked for only matters when there is a problem in it', () => {
+  const said = (line, kinds) => sheetProblems(parseAnswers(line).answers, checksFor({ kinds }), undefined, []);
+  assert.deepEqual(said('ui-states pass a.py | Looked at every page of it', ['cli']), []);
+  assert.deepEqual(said('ui-states na', ['cli']), []);
+  assert.deepEqual(said('ui-states fail a.py:1 | Shows nothing', ['cli']), [
+    'ui-states: only asked when the kind is web; move its problem to a check that is asked, or it goes untold',
+  ]);
+  assert.deepEqual(said('main-path pass a.py | Traced all of it by hand', ['cli']), ['main-path: there is no such check; remove it'], 'a slip of the pen');
+});
+
 test('a sheet that cannot be trusted says exactly why', () => {
   const answers = [
     { id: 'made-up', verdict: 'pass', where: ['a.py'], problem: '', fix: '' },
@@ -555,8 +565,8 @@ test('a sheet that cannot be trusted says exactly why', () => {
   ];
   const problems = sheetProblems(answers, checksFor(), (path) => (path === 'a.py' ? 10 : null)).join('\n');
   for (const part of [
-    'made-up: not a check for this project; remove it',
-    'data-access: not a check for this project; move its problem to one that is',
+    'made-up: there is no such check; remove it',
+    'data-access: only asked when the kind is service; move its problem to a check that is asked',
     'runs: say what stopped you',
     'secrets: a blocker needs the exact place',
     'a.py has only 10 lines, not 99',

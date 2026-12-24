@@ -469,6 +469,22 @@ test("run draws no conclusion from what it can't know", posix, () => {
   );
 });
 
+test('every package with a hole is named, the first ones with what is wrong', posix, () => {
+  const names = Array.from({ length: 14 }, (_, i) => `p${i}`);
+  const lock = JSON.stringify({ packages: Object.fromEntries(names.map((name) => [`node_modules/${name}`, { version: '1.0.0', dev: true }])) });
+  const answers = { [`${OSV}/querybatch`]: { results: names.map((name) => ({ vulns: [{ id: `GHSA-${name}` }] })) } };
+  for (const name of names)
+    answers[`${OSV}/vulns/GHSA-${name}`] = { id: `GHSA-${name}`, summary: 'Runs code', database_specific: { severity: 'HIGH' }, affected: [] };
+  const { out } = project({ 'package.json': JSON.stringify({ scripts: { test: 'echo 3 tests passed' } }), 'package-lock.json': lock }, answers).run('.');
+  assert.match(out, /- And 2 more: p\d+ 1\.0\.0 \(high, only for development\), p\d+ 1\.0\.0 \(high, only for development\)\.\n/);
+});
+
+test('a command that ends well without a word proves nothing', posix, () => {
+  const { out } = project({ 'tests/a.py': '' }).run('.', '--tests', 'true');
+  assert.match(out, /`true` ended well and printed nothing\. Make sure that it ran any tests/);
+  assert.doesNotMatch(out, /^runs pass/m);
+});
+
 test('run goes on to the next command when one is not there, and says when there is none', posix, () => {
   const scripts = { test: 'echo 5 tests passed' };
   const second = project({ 'README.md': 'Run `./no/pytest -q` or `npm test`.', 'package.json': JSON.stringify({ scripts }) }).run('.').out;

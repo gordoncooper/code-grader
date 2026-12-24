@@ -61,7 +61,8 @@ function mistakesIn(f) {
   return [...found.values()];
 }
 
-const HELPERS = /(^|\/)(scripts?|tools?|hack|ci)\//i; // what people run while they work on it: seldom tested, and not what the tests are for
+/** What people run while they work on it: seldom tested, and not what the tests are for. */
+const HELPERS = /(^|\/)(scripts?|tools?|hack|ci)\/|(^|\/)(tasks|noxfile|fabfile|dodo|manage|[Gg]ulpfile|[Gg]runtfile|[Jj]akefile)\.\w+$/;
 
 const SYSTEMS = { win32: /^(windows|win(32|64)?)$/, darwin: /^(darwin|macos|osx)$/, linux: /^linux$/ };
 

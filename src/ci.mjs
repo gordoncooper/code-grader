@@ -1,6 +1,7 @@
 // What CI runs on its own: tests, and a formatter or linter.
 import { isOwn, isTest, verdict } from './files.mjs';
 import { isPlainCommand, withoutFetching } from './safe.mjs';
+import { taskSteps } from './tasks.mjs';
 
 export const CI_FILE =
   /^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^\.circleci\/config\.yml$|^azure-pipelines\.yml$|^Jenkinsfile$|^\.travis\.yml$|^bitbucket-pipelines\.yml$/;
@@ -59,48 +60,6 @@ function commandsOf({ path, text }) {
 const leadsTo = (words, path) =>
   words.some((word) => word === path || word.endsWith(`/${path}`) || (path.endsWith(`/${word}`) && (word.includes('/') || SHELL_SCRIPT.test(word))));
 
-/** What `make lint` runs: the steps of that task and of the ones it needs. All of the file when the task isn't in it by name. */
-function stepsOfTask(text, called) {
-  const tasks = new Map();
-  for (const [, names, needs, steps] of text.matchAll(/^@?([\w./%-]+(?: [\w./%-]+)*)[^:=\n]*:(?!=)([^\n]*)\n((?:[ \t]+[^\n]*\n|\n)*)/gm))
-    for (const name of names.split(' ')) tasks.set(name, { needs: needs.match(/[\w./%-]+/g) ?? [], steps: `${tasks.get(name)?.steps ?? ''}${steps}` });
-  const first = [...tasks.keys()].find((name) => !name.startsWith('.'));
-  const wanted = new Set(called.length || !first ? called : [first]);
-  if (![...wanted].every((name) => tasks.has(name))) return text;
-  for (const name of wanted) for (const need of tasks.get(name)?.needs ?? []) if (tasks.has(need)) wanted.add(need);
-  return [...wanted].map((name) => tasks.get(name).steps).join('\n');
-}
-
-/** Tools that read their tasks from a file. With `byName`, only the tasks named after the tool run. */
-const TASK_FILES = [
-  { file: /(^|\/)(GNU)?[Mm]akefile$/, call: /\bmake((?:[^\S\n]+[^\s&|;<>()"'`]+)*)/g, byName: true },
-  { file: /(^|\/)\.?[Jj]ustfile$/, call: /\bjust((?:[^\S\n]+[^\s&|;<>()"'`]+)*)/g, byName: true },
-  { file: /(^|\/)tox\.ini$/, call: /\btox\b()/g },
-  { file: /(^|\/)noxfile\.py$/, call: /\bnox\b()/g },
-  { file: /(^|\/)[Tt]askfile\.ya?ml$/, call: /\btask\b()/g },
-];
-
-function taskSteps(text, files) {
-  return TASK_FILES.flatMap(({ file, call, byName }) =>
-    [...text.matchAll(call)].flatMap(([, words]) => {
-      const names = words.split(/\s+/).filter((w) => w && !w.includes('='));
-      const isPlain = names.every((name) => /^[\w./%-]+$/.test(name) && !name.startsWith('-'));
-      return files.filter((f) => file.test(f.path)).map((f) => (byName && isPlain ? stepsOfTask(f.text, names) : f.text));
-    }),
-  );
-}
-
-/** The commands behind the package scripts that `text` runs. */
-function packageScripts(text, files) {
-  let scripts = {};
-  try {
-    scripts = JSON.parse(files.find((f) => f.path === 'package.json')?.text ?? '{}').scripts ?? {};
-  } catch {
-    /* unreadable: nothing to follow */
-  }
-  return [...text.matchAll(/\b(?:npm|pnpm|yarn|bun)(?: run)? ([\w:.-]+)/g)].filter(([, name]) => Object.hasOwn(scripts, name)).map(([, name]) => scripts[name]);
-}
-
 /** `run: npm run ${{ matrix.task }}` once for every task in the matrix. */
 function withMatrix(text) {
   const valuesOf = (key) =>
@@ -125,7 +84,6 @@ function allRun(ci, files) {
       ...scripts.filter((f) => leadsTo(words, f.path)).map(commandsOf),
       ...files.filter((f) => actions.some((at) => f.path === at || f.path.replace(/\/action\.ya?ml$/, '') === at)).map((f) => f.text),
       ...taskSteps(work, files),
-      ...packageScripts(work, files),
     ];
     next.forEach((found) => reached.add(found)); // the loop goes on to what is added here
   }
@@ -145,7 +103,7 @@ const FOR_CONTRIBUTORS = /(^|\/)(README|CONTRIBUTING|AGENTS|CLAUDE|DEVELOPMENT|D
 /** What a command that runs tests starts with: a tool, or a script by its path. */
 const A_RUNNER =
   /^(python3?|py\.?test|tox|nox|uvx?|poetry|pipenv|pdm|hatch|npm|npx|pnpm|yarn|bun|deno|node|make|just|task|go|cargo|bundle|rake|rspec|composer|phpunit|mvn|gradle|dotnet|swift|flutter|dart|mix|sbt|mill|ctest|bash|sh|\.{0,2}[\w.-]*\/[\w./-]+)( |$)/;
-const NOT_THE_TESTS = /\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint|format)\b/i;
+const NOT_THE_TESTS = /\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint|format|docs)\b/i;
 /** What people type when a project doesn't say, for the file that shows what it is written in. */
 const USUAL = [
   [/(^|\/)go\.mod$/, 'go test ./...'],
@@ -197,11 +155,15 @@ function namedTests(all) {
       .replace(/^[-*$]\s+/, '')
       .trim(); // `pytest tests/<file>` as `pytest`
   const isCommand = (c) => A_RUNNER.test(c) && !/[\\(,.]$/.test(c) && c.length < 90 && !NOT_THE_TESTS.test(c);
+  const isOneFile = (c) =>
+    /\b(py\.?test|unittest|jest|vitest|mocha|rspec|phpunit|npm (run )?test( --)?|playwright test)\b.*\s\S*[\w)](\.\w+|::\w+)(\s|$)/.test(c); // an example of how to run a single one
   const isTest = (c) => runsTests(c) || (/\b(test|check|verify|spec)|\bci\b(?!\/)/i.test(c) && runsTests(allRun({ text: c }, files)));
   const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
     .filter((c) => isCommand(c) && isTest(c))
     .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
-  return { plain: found.filter(isPlainCommand).map(withoutFetching), odd: found.filter((c) => !isPlainCommand(c)) };
+  const plain = found.filter(isPlainCommand).map(withoutFetching);
+  const whole = plain.filter((c) => !isOneFile(c));
+  return { plain: whole.length ? whole : plain, odd: found.filter((c) => !isPlainCommand(c)) };
 }
 
 /** The commands to run the tests with: those that the project names, or else the usual ones for its language. */
@@ -283,7 +245,7 @@ export function continuousTests(files) {
 const STYLE_FILE =
   /(^|\/)(\.prettierrc[^/]*|prettier\.config\.\w+|\.?eslint(rc[^/]*|\.config\.\w+)|biome\.jsonc?|\.flake8|\.?ruff\.toml|\.pylintrc|\.golangci\.ya?ml|\.?rustfmt\.toml|\.rubocop\.yml|\.clang-format|\.editorconfig|\.swiftlint\.yml|phpcs\.xml)$/;
 const STYLE_COMMAND =
-  /\b(scalafmt|scalafix)\b|(?<![.\w-])(prettier|eslint|stylelint|biome|ruff|black|flake8|pylint|pycodestyle|isort|yapf|golangci-lint|gofmt|go vet|cargo (fmt|clippy)|rustfmt|rubocop|standardrb|clang-format|dotnet format|phpcs|php-cs-fixer|spotless|checkstyle|ktlint|ktfmt|detekt|swiftlint|swiftformat|swift-format|dart (format|analyze)|flutter analyze|mix (format|credo)|zig fmt|xo|standard|oxlint|lint|(run |make )(format(:check)?|fmt))\b|command: (fmt|clippy)/;
+  /\b(scalafmt|scalafix)\b|(?<![.\w-])(prettier|eslint|stylelint|biome|ruff|black|flake8|pylint|pycodestyle|isort|yapf|golangci-lint|gofmt|go vet|cargo (fmt|clippy)|rustfmt|rubocop|standardrb|clang-format|dotnet format|phpcs|php-cs-fixer|spotless|checkstyle|ktlint|ktfmt|detekt|swiftlint|swiftformat|swift-format|dart (format|analyze)|flutter analyze|mix (format|credo)|zig fmt|xo|standard|oxlint|lint|(run |make |hatch )(format(:check)?|fmt))\b|command: (fmt|clippy)/;
 
 export function styleKept(files) {
   const config =

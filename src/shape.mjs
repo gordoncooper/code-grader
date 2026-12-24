@@ -283,6 +283,15 @@ const isPutTogether = (name, code) =>
     ({ index }) => index > 1 && ['{', '%', '"', "'", '`', '$', '#'].some((next) => code.includes(name.slice(0, index + 1) + next)),
   );
 
+/** Whether a Python method is in a class with a parent, which may be who calls it: `class Formatter(argparse.HelpFormatter)`. */
+function mayBeInherited({ start }, lines) {
+  const indentOf = (line) => line.search(/\S/);
+  const own = indentOf(lines[start - 1]);
+  if (!own) return false;
+  const opens = lines.slice(0, start - 1).findLast((line) => line.trim() && indentOf(line) < own);
+  return /^\s*class \w+\((?!\s*(object)?\s*\)).*/.test(opens ?? '');
+}
+
 /** Private functions whose name is written once in the whole project: where they are defined. */
 function unusedFunctions(source, about, counts) {
   return source.flatMap((f) => {
@@ -294,7 +303,8 @@ function unusedFunctions(source, about, counts) {
         (u) =>
           !TOLD_FROM_OUTSIDE.test(lines[u.start - 2] ?? '') &&
           !/^(readObject|writeObject|readResolve|writeReplace)$/.test(u.name) &&
-          !isPutTogether(u.name, f.code),
+          !isPutTogether(u.name, f.code) &&
+          !(f.lang.name === 'Python' && mayBeInherited(u, lines)),
       )
       .map((u) => lead('no-dead-weight', f.path, u.start, 'a private function that nothing calls', lines[u.start - 1]));
   });

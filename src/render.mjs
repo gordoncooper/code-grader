@@ -22,7 +22,7 @@ const SAY_HARM = `After \`fail\` or \`part\`, say what it can do: \`loss\` (cost
 /** How to answer. A gentle rubric doesn't ask what a problem can do. */
 const rules = (gentle) => `**Answers**
 - \`pass\`: it holds up, and you can show it: name the file, what you ran or traced, and what came out. "Looks fine" isn't an answer: check, or answer \`skip\`.
-- \`note\`: true but small. It takes an unusual setup, or costs people a moment. It's reported, and the check still passes. A wrong result without a warning, lost data or a security hole is never a note.
+- \`note\`: true but small. It takes an unusual setup, or costs people a moment. It's reported, and the check still passes. A wrong result without a warning, lost data or a security hole is never a note, not even on purpose.
 - \`part\`: it breaks in one or two places away from the main path, and somebody will run into it: a wrong result, lost time, a way around it.
 - \`fail\`: ordinary use leads to it, it breaks in many places, or it's missing. Each check's *Fail* line says what the problem looks like; how often it's met decides between \`part\` and \`fail\`, for a blocker too.
 - \`na\`: it has nothing to apply to; say why, unless the check lists the reason. \`skip\`: you couldn't check it; say what stopped you.
@@ -38,7 +38,7 @@ ${gentle ? '' : SAY_HARM}**Rules**
 - One cause is one problem, however much it breaks. It goes under the first blocker that fits, otherwise the first check that fits; say there what else it does. A check left with only problems told elsewhere is \`na | see data-safe\`, not \`pass\`. A check can have many lines: list every problem, also when it has already failed.
 - Never copy a secret into an answer; the file and line are enough. Put a space on each side of the bars between the parts; one inside \`backticks\` is just text.
 - Several \`part\`s stay a \`part\`, unless together they show it's broken in many places.
-- Good programmers can differ on a check marked *judgment*. Report what others can count there, like a function with four jobs or a change that touches nine files, never "I'd write it differently". A choice that the code or docs give a good reason for is a \`note\` at most.
+- Good programmers can differ on a check marked *judgment*. Report what others can count, like a function with four jobs or a change that touches nine files, never "I'd write it differently". There, a choice with a good reason in the code or docs is a \`note\` at most.
 - Blockers (⛔) fail the whole grade, so for each one say who does what and what goes wrong. If you can't, it's a \`part\`.
 - What fails only in your sandbox (no network, running as root) doesn't count.`;
 
@@ -197,6 +197,7 @@ export function brief(
     sheetRubric = rubricCode(custom),
     change = null,
     isChosen = false,
+    isGuess = false,
     scoreCommand = `${COMMAND} score answers.txt`,
     runCommand = `${COMMAND} run .`,
     testsCommand = `${COMMAND} tests "COMMAND"`,
@@ -245,7 +246,7 @@ export function brief(
 Grade this project's code, to answer that question with a letter from A to F.${custom.strict ? ' This one is strict: `part` earns nothing, and every blocker needs an answer.' : ''}
 
 **${repo}** · rubric: ${rubricName(custom)} · kind: ${kind} · ${size.lines.toLocaleString('en-US')} lines of source in ${size.files} ${size.files === 1 ? 'file' : 'files'}, ${size.testLines.toLocaleString('en-US')} of tests · ${scanned.languages.map((l) => l.name).join(', ')}
-${change ? `\n${change}\n` : ''}${leftOut}${chosen}${nameless}${odd}${others.length ? `\nAnother question may fit too, if you were asked for no particular one: ${others.join('; ')}.\n` : ''}
+${isGuess ? `\nThe kind is a guess, and it decides which checks there are. If it's wrong, start again with \`--kind\`: ${Object.keys(KINDS).join(', ')}.\n` : ''}${change ? `\n${change}\n` : ''}${leftOut}${chosen}${nameless}${odd}${others.length ? `\nAnother question may fit too, if you were asked for no particular one: ${others.join('; ')}.\n` : ''}
 ## 1. Read
 ${change ? 'Read the diff first, then only what you need around it.' : readingList(scanned)}
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
@@ -363,7 +364,7 @@ const byCode = ({ results }) => {
 };
 
 /** What to keep in mind about the findings, for whoever is about to act on them. */
-export const CHECK_FIRST = "Usually written by an AI. Most findings hold up, some won't, so check one before you fix it.";
+export const CHECK_FIRST = "An AI usually writes these findings. Most hold up and some won't, so check each one before you fix it.";
 /** Said beside advice that starts, downloads or installs something. */
 export const LOOK_FIRST = 'Look before you run this';
 

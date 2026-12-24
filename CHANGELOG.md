@@ -1,5 +1,22 @@
 # Changelog
 
+## 8.5.2
+A real project was graded with 8.5.1 by a fresh agent, and everything that the grader itself got wrong on the way is put right.
+
+**Right without anybody looking**
+- **The style check follows tasks** of poe, taskipy, pdm, hatch, rye, pixi, mise, cargo make, invoke, composer and deno to what they run, as it did for make, just, tox, nox and npm. A project whose CI runs `poe test`, with a linter as its first step, was told that CI runs none. The same goes for tests in CI.
+- **A web page among the documents,** as in `docs_theme/`, no longer makes a project a web project. The brief says that the kind is a guess and how to name another.
+
+**Clearer**
+- **"After 11 fixes" on the website** when that's how many problems there are. It counted checks, so a check with 11 problems was one fix.
+- The report says who may be wrong: "An AI usually writes these findings."
+- `tests` says how much the misses matter: "It's a `pass` once 2 of the 11 not noticed turn out to make no difference." Task files such as `tasks.py` are tried last.
+- `run` names every package with a known hole, and draws no conclusion from a test command that prints nothing.
+- An answer that nothing asked for is only refused when there is a problem in it or the name is unknown, and then it says why.
+- A wrong result without a warning is never a `note`, not even on purpose. That a good reason makes something a `note` goes for matters of judgment only.
+
+**Fewer false hints:** messages about passwords, links in comments, and methods that a parent class calls. The commands to run tests with no longer include the example for a single file, or the one for the documents.
+
 ## 8.5.1
 Two graders found the same lost data in one project, filed it in different places, and gave it a D and an F. And graders lost rounds, and sometimes a finding, over how an answer line has to look.
 

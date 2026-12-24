@@ -301,10 +301,10 @@ test('a pasted sheet brings its own kind and rubric, and says what it could not 
   await scanSample(page);
   await paste(
     page,
-    'kind: service\nrubric: security+strict\nlimits fail ledger/book.py:20 | No limit | Add one\npipes pass ledger/book.py | piped it into head\n',
+    'kind: service\nrubric: security+strict\nlimits fail ledger/book.py:20 | No limit | Add one\npipes part ledger/book.py | It breaks when piped into head | Handle it\nhelp pass ledger/book.py | read it, all options are there\n',
   );
   await page.getByText('Filled in 1 answer. These lines were left out:').waitFor();
-  await page.getByText('pipes: not a check for this project; remove it').waitFor();
+  await page.getByText('pipes: only asked when the kind is cli; move its problem to a check that is asked, or it goes untold').waitFor();
   await page.locator('.kinds summary', { hasText: 'a server or API' }).waitFor();
   assert.equal(await page.locator('.question option:checked').innerText(), 'Is it safe from attackers? (changed)');
   await (await unfold(page, 'limits')).locator('.found').waitFor();
@@ -331,8 +331,11 @@ test('a pasted sheet has to hold up here too', async () => {
   assert.equal(await page.locator('#check-main-paths.pass').count(), 0);
   await box(page).fill('kind: service\nrubric: security\nmain-paths pass nothere.py');
   await page.getByRole('button', { name: 'Fill in the answers' }).click();
-  await page.getByText('Nothing was filled in').waitFor();
+  await page.getByText('None of these answers is for a check that this question asks').waitFor();
   assert.equal(await page.getByRole('combobox').inputValue(), 'overall', 'a refused sheet changes nothing');
+  await box(page).fill('main-paths pass nothere.py');
+  await page.getByRole('button', { name: 'Fill in the answers' }).click();
+  await page.getByText('Nothing was filled in').waitFor();
   await box(page).fill('main-paths pass ledger/book.py | Added three entries; the total was right');
   await page.getByRole('button', { name: 'Fill in the answers' }).click();
   await page.locator('#check-main-paths.pass').waitFor();
@@ -619,9 +622,10 @@ const FULL = (page) =>
 test('a grade comes with its reasons, the fixes in order, and a list for the agent', async () => {
   const { page, problems } = await open();
   await scanSample(page);
-  await paste(page, await FULL(page));
+  await paste(page, `${await FULL(page)}\ntests-bite fail ledger/book.py:22 | So does a wrong date | Check it`);
   const grade = page.getByRole('region', { name: 'Grade' });
   await grade.getByText(/\d+ out of 100/).waitFor();
+  assert.match(await grade.locator('.track').innerText(), /After 3 fixes/, 'one in the first check and two in the second');
   assert.equal(await grade.locator('.rung.here').count(), 1);
   await grade
     .getByRole('button', { name: /^After \d fix/ })
@@ -637,7 +641,7 @@ test('a grade comes with its reasons, the fixes in order, and a list for the age
   assert.match(list, /someone\/ledger @ a{10}[\s\S]*1\. [\s\S]*A wrong total still passes \(ledger\/book\.py:20\)\n {5}Suggested: Change it/);
   await page.getByRole('button', { name: 'Tests that catch breaks' }).press('Enter');
   assert.equal(await page.evaluate(() => document.activeElement.name), 'tests-bite');
-  await page.locator('#check-tests-bite .found pre').waitFor();
+  await page.locator('#check-tests-bite .found pre').first().waitFor();
   await page.getByRole('button', { name: 'Copy report' }).click();
   assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^# Is this good code\?[\s\S]*someone\/ledger @ a{10}/);
   await page.getByRole('radio', { name: /^To fix/ }).check({ force: true });
@@ -655,7 +659,7 @@ test('findings are told as findings: how they are known, what to look at first, 
     page,
     `${sheet}\ntests-bite fail ledger/book.py:20 | A wrong total still passes | Run \`npm install some-helper\` | saw: change + to - and run the tests\nboundaries fail ledger/book.py:20 | The book also prints reports | Split it | read`,
   );
-  await page.getByText("Most findings hold up, some won't, so check one before you fix it.").waitFor();
+  await page.getByText("Most hold up and some won't, so check each one before you fix it.").waitFor();
   const bite = await unfold(page, 'tests-bite');
   await bite.getByText('Look before you run this').waitFor();
   assert.match(
@@ -703,7 +707,7 @@ test('a finding that is on purpose leaves the grade with a reason, travels with 
   const before = await says.innerText();
   const fixes = page.locator('.fix ol > li');
   const row = (name) => fixes.filter({ has: page.getByRole('button', { name, exact: true }) });
-  const more = page.getByRole('button', { name: /^Show \d+ more fix/ });
+  const more = page.getByRole('button', { name: /^Show \d+ more$/ });
   if (await more.count()) await more.click();
   assert.equal(await row('Data kept safe').getByRole('checkbox').count(), 0, 'losing data is never on purpose');
   const fix = row('Clear modules');

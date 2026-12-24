@@ -61,6 +61,12 @@ December 2026. A well-known command-line server got an F (38) with 8.4, which se
 
 The three runs also found flaws in the commands themselves, all fixed: `run` took `shop@1.2.0 test` for "0 tests", and a Go folder without tests for no tests at all; the settings of a linter inside a bundled package counted as the project's own; `tests` put mistakes into code for another system.
 
+### A real project, and what the grader got wrong
+
+Version 8.5.1, a well-known command-line program in Python with 4,500 lines, one fresh Sonnet agent in a sealed copy: F because of lost data, and a C (78) without that. Of its 28 scripts that show a problem, 21 were run again by hand, and none contradicted the report.
+
+The agent was also asked what was wrong with the grader. It overruled one answer that the scanner had settled, and it was right. 8.5.2 fixes that and the other points. Checked by scanning 57 sample projects, this one and Code Grader itself with both versions: five give another result, and all of those are wanted. A first version of the rule for messages about passwords hid a real key in one of them, which is how that was found.
+
 ### The same find in the same place
 
 Version 8.5.1. Two graders of `ledger` had found the same lost data and filed it differently, which made a D and an F. That had happened before, with the same small model in version 7. The check for lost data now says that losing it on the way in counts, and `score` asks when a loss is filed elsewhere. The parser of answer sheets also takes lines that differ from the form we ask for, when they can only mean one thing.

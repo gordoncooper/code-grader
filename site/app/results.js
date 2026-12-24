@@ -57,7 +57,7 @@ export function fixesView(work, g, act) {
   });
   const list = h('ol', {}, act.allFixes ? items : items.slice(0, FIRST));
   const rest = act.allFixes ? 0 : items.length - FIRST;
-  const more = button(`Show ${count(rest, 'more fix', 'more fixes')}`, () => {
+  const more = button(`Show ${rest} more`, () => {
     act.allFixes = true; // also when the list is drawn again
     list.append(...items.slice(FIRST));
     more.remove();
