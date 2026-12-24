@@ -73,6 +73,7 @@ A report can be wrong, and anybody can write a link that opens as one. So the li
 | **Grades a stranger's code, with nobody to ask** (`notes`, Sonnet) | 8 of 8. It cut itself off from the network and from all private files, and ran the code there |
 
 - **Every finding said how it was known,** in all three gradings.
+- **The two grades of `ledger` differ, and not because of the reading:** D (65) and F. Both graders found that real payments are dropped without a word. One filed it under `data-safe`, which is a blocker, and the other under `main-paths` and `errors-surface`. That line isn't sharp enough yet.
 - **What this doesn't show:** one run each. An agent that is talked into something by the code it reads can still write whatever it likes into a report.
 
 ## Version 8.4: what a command can take over
