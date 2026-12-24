@@ -8,7 +8,7 @@ import { codeDoes } from './table.js';
 import { whoBar, whoMark } from './who.js';
 import { AREA_ASKS, VERDICT, asButtons, count } from './words.js';
 
-const { DECIDES, HARM, PART, harmOf, hideSecrets, isGentle, isJudgment, letterFor, parsePlace } = codeGrader;
+const { DECIDES, HARM, LOOK_FIRST, PART, harmOf, hideSecrets, isGentle, isJudgment, isRiskyAdvice, knownBy, letterFor, parsePlace } = codeGrader;
 
 const isTrouble = (r) => r.verdict === 'fail' || r.verdict === 'part';
 const isOpen = (r) => r.verdict === 'open';
@@ -286,6 +286,7 @@ function codeView(work, id, where) {
 
 function problemView(work, id, p, { title = "What's wrong", below = null } = {}) {
   const places = p.where.flatMap((w, i) => [i ? ', ' : '', placeLink(work, w, work.commitOf(id) || undefined)]);
+  const known = knownBy(p);
   return h(
     'div',
     { class: 'found' },
@@ -293,7 +294,9 @@ function problemView(work, id, p, { title = "What's wrong", below = null } = {})
     h('p', {}, ...prose(p.problem)),
     places.length ? h('p', { class: 'where' }, ...places) : null,
     codeView(work, id, p.where),
-    p.fix ? [h('b', {}, 'How to fix it'), h('p', {}, ...prose(p.fix))] : null,
+    p.fix ? [h('b', {}, 'Suggested fix'), h('p', {}, ...prose(p.fix))] : null,
+    isRiskyAdvice(p) ? h('p', { class: 'look' }, icon('search'), LOOK_FIRST) : null,
+    known ? [h('b', {}, 'How the grader knows'), h('p', {}, `${known.says} `, ...(known.see ? prose(`To see it: ${known.see}`) : []))] : null,
     below,
   );
 }

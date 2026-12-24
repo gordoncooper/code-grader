@@ -10,6 +10,13 @@ const PATIENCE = 20_000; // milliseconds for one request, tried twice
 const TEXTUAL =
   /\.(py|m?[jt]sx?|c[jt]s|vue|svelte|go|rs|java|kts?|cs|csproj|cc?|h|cpp|cxx|hpp|hh|swift|php|scala|dart|rb|sh|bash|sql|html?|ya?ml|toml|json|cfg|ini|txt|md|rst|gradle|xml|gemspec)$|(^|\/)(Makefile|Dockerfile|Gemfile|Pipfile|Jenkinsfile|LICEN[CS]E|COPYING|go\.mod|justfile|\.[\w-]+rc|\.editorconfig|\.flake8)[^/]*$/i;
 
+/** A file without an ending (`bin/serve`) can be a program: its first line says so. */
+const hasNoEnding = (path) => !/[^/]\.[^/]*$/.test(path);
+const MAY_BE_PROGRAM = /(^|\/)(bin|cmd|scripts?|tools?|ci|hack)\//;
+
+/** The text of a file, or null for one without an ending that turns out to be no script. */
+const asText = (path, text) => (TEXTUAL.test(path) || text.startsWith('#!') ? text : null);
+
 /** A problem the reader can do something about. */
 export class LoadProblem extends Error {}
 
@@ -76,6 +83,14 @@ async function readPull(name, number, signal) {
   return { sha: pull.head.sha, change: { number, title: pull.title, files: files.map((f) => f.filename), more: pull.changed_files > files.length } };
 }
 
+/** The files that this page can read, and those it asks for: what changed, then what is near the top, up to what it can take in. */
+function worthAsking(blobs, changed = []) {
+  const mayBeProgram = (f) => hasNoEnding(f.path) && (f.mode === '100755' || MAY_BE_PROGRAM.test(f.path));
+  const readable = blobs.filter((f) => f.size <= MAX_BYTES && worthReading(f.path) && (TEXTUAL.test(f.path) || mayBeProgram(f)));
+  const first = (f) => (changed.includes(f.path) ? 0 : f.path.split('/').length);
+  return { readable, wanted: readable.sort((a, b) => first(a) - first(b)).slice(0, MAX_FILES) };
+}
+
 export async function readGitHub({ name, ref, pull }, signal, tell) {
   tell('Asking GitHub for the file list…');
   const { sha, change } = pull ? await readPull(name, pull, signal) : {};
@@ -84,16 +99,13 @@ export async function readGitHub({ name, ref, pull }, signal, tell) {
   const [commit] = commits;
   const { tree, truncated } = await askGitHub(`${name}/git/trees/${commit.commit.tree.sha}?recursive=1`, signal);
   const blobs = tree.filter((f) => f.type === 'blob' && f.mode !== '120000'); // links are left alone
-  const depth = (f) => f.path.split('/').length;
-  const readable = blobs.filter((f) => f.size <= MAX_BYTES && worthReading(f.path) && TEXTUAL.test(f.path));
-  const first = (f) => (change?.files.includes(f.path) ? 0 : depth(f)); // what changed, then what is near the top
-  const wanted = readable.sort((a, b) => first(a) - first(b)).slice(0, MAX_FILES);
+  const { readable, wanted } = worthAsking(blobs, change?.files);
   const files = new Map(blobs.map((f) => [f.path, null]));
   let done = 0;
   await inParallel(wanted, signal, async (f, stopped) => {
     const reply = await request(`https://raw.githubusercontent.com/${name}/${commit.sha}/${f.path.split('/').map(encodeURIComponent).join('/')}`, stopped);
     if (!reply.ok) throw new LoadProblem(`GitHub didn't send ${f.path} (${reply.status}). Try again in a minute.`);
-    files.set(f.path, reply.text);
+    files.set(f.path, asText(f.path, reply.text));
     if (!stopped.aborted) tell(`Read ${++done} of ${wanted.length} files…`);
   });
   signal.throwIfAborted();
@@ -123,7 +135,8 @@ export async function readFolder(picked, signal, tell) {
   for (const { f, path } of own) {
     signal.throwIfAborted();
     if (ignored(path)) continue;
-    files.push({ path, text: f.size <= MAX_BYTES && worthReading(path) && TEXTUAL.test(path) ? await f.text() : null });
+    const isReadable = f.size <= MAX_BYTES && worthReading(path) && (TEXTUAL.test(path) || hasNoEnding(path));
+    files.push({ path, text: isReadable ? asText(path, await f.text()) : null });
     if (files.length % 50 === 0) tell(`Read ${files.length} files…`);
   }
   return { files, repo: root, sha: '', note: '' };

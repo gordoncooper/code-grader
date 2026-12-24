@@ -1784,6 +1784,20 @@ details[open] > summary > .gist {
   margin-top: 6px;
 }
 
+.found .look {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin-top: 6px;
+  padding: 5px 12px 5px 8px;
+  border: 1px solid color-mix(in oklab, var(--middling), transparent 60%);
+  border-radius: var(--round);
+  background: color-mix(in oklab, var(--middling), transparent 88%);
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .write {
   gap: 12px;
 }

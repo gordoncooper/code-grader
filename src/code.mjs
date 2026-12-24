@@ -33,7 +33,25 @@ const BY_EXT = Object.fromEntries(Object.entries(LANGUAGES).flatMap(([name, lang
 /** The languages that are JavaScript underneath. */
 export const JS_FAMILY = ['JavaScript', 'TypeScript', 'Vue', 'Svelte'];
 
-export const languageOf = (path) => BY_EXT[path.split('.').pop().toLowerCase()] ?? null;
+/** What the first line of a script names, as in `#!/usr/bin/env node`, and the language that runs. */
+const STARTED_BY = [
+  [/^(node(js)?|deno|bun)$/, 'js'],
+  [/^(ts-node|tsx)$/, 'ts'],
+  [/^(python|pypy)[\d.]*$/, 'py'],
+  [/^ruby[\d.]*$/, 'rb'],
+  [/^php[\d.]*$/, 'php'],
+  [/^(ba|da|k|z|a)?sh$/, 'sh'],
+];
+const FIRST_LINE = /^#![^\S\n]*(?:\S*\/)?(?:env[^\S\n]+(?:-\S+[^\S\n]+|\w+=\S*[^\S\n]+)*)?(?:[^\s/]*\/)*([\w.-]+)/;
+
+/** The language of a file, by its ending. A program without one (`bin/serve`) says it on its first line, so give the text too where there is one. */
+export function languageOf(path, text = '') {
+  const [, ending] = /[^/]\.([^./]+)$/.exec(path) ?? [];
+  if (ending) return BY_EXT[ending.toLowerCase()] ?? null;
+  const starter = FIRST_LINE.exec(text ?? '')?.[1];
+  const [, ext] = (starter && STARTED_BY.find(([name]) => name.test(starter))) || [];
+  return ext ? BY_EXT[ext] : null;
+}
 
 const blank = (s) => s.replace(/[^\n]/g, ' ');
 

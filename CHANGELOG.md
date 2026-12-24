@@ -1,5 +1,36 @@
 # Changelog
 
+## 8.5.0
+A grade of a well-known project was checked by hand, claim by claim, and by two more graders who didn't know the result. Every claim was true and the letter was right, but the score was about 10 points too low, and two of the three graders had missed the worst problems. This fixes what led to that.
+
+**Finds more**
+- **New command, `poke`:** it sends about 50 odd requests to a server you started on your own machine, and says which of them stopped it, at which line, and what the replies give away. It works for a server in any language, and it refuses to go to any other machine.
+- **New check, `stays-up`** (5 points in `overall`, `security` and `launch`): does it keep running when one request, message or job goes wrong? Before, a server that anybody could stop with one request lost 2 points at most, since no check asked for it. A service can get a lower grade than before because of this.
+- **Programs without a file ending are read:** a script like `bin/serve` says on its first line what it's written in. Before, it was missing from the reading list, the line count, the hints and the `tests` command, and in some projects that is the main program. The website reads them too.
+- Graders are asked to try every documented option once, and to make keys the way the docs say and see who can read them.
+
+**Fairer**
+- **`tests` tries up to 40 mistakes instead of 12,** for 8 minutes at most. Twelve were too few: two graders got 3 of 8 and 3 of 9 and called it a fail, while a sample of 74 showed a bit more than half. With fewer than 20, a fail now takes less than a third.
+- **Unreliable tests are found out.** `tests` also runs your command with nothing changed in between. When that fails, some mistakes only seemed to be noticed, and it says so.
+- **`deps-safe` fails only when a hole can be reached** in a version that its users run. A hole that nothing leads to, or one that only developers or a container image get, is a `part`. Whoever installs a published package gets newer versions than its lock file says. `run` drafts a `part` and says what to look at.
+- **`boundaries`** fails when most of the main files do several jobs, instead of three or more of them, whatever the size of the project.
+
+**Safer to act on**
+- **`run` starts one plain test command and nothing else.** It takes that command from the project's own documents. Before, a README that said `npm test && something-else` had both of them run. What is more than one plain command that stays inside the project is now shown and not run. `npx` uses what is installed and fetches nothing.
+- **Somebody else's code is only read,** unless whoever asks says that running it is fine, or the agent works in a throwaway environment. The brief says so, and asks to install packages without their install scripts first. For your own code nothing changes.
+- **Findings say how the grader knows:** "saw it happen", with the way to see it, or "only read in the code". On an answer line that is a last part, `| saw: how to see it` or `| read`. Older answers without it count as before.
+- **"Fix" is now "Suggested fix",** and advice to run, download or install something is marked "Look before you run this".
+- **The list for your agent** consists of findings to check, not orders. The agent may fix something another way, leaves what isn't a real problem, and asks before it runs a command from the list, adds a package or changes anything outside the project.
+- **A sheet from a link or from the repo itself says so,** since somebody else may have written it.
+
+**Fixed**
+- `run` no longer says that no tests ran when the version of an npm project ends in 0 (`shop@1.2.0 test`), or when one of several Go folders has none. It does say so when `make test` is "up to date" because of a folder with that name.
+- When the command that the project names for its tests fails or runs none, `run` tries the usual one for the language and tells about both.
+- `tests` leaves out files for another operating system, such as `pid_windows.go`, and when it's stopped early it still tells what it had found.
+- Files of bundled packages (`vendor/`) no longer count as the project's own style settings or documents.
+- An option that is given twice is refused, or added up where that makes sense (`--env`, `--kind`, `--at`). Before, the last one won without a word.
+- `run` finds a linter that is set up but that no script or CI job names, and no longer takes the name of a CI job (`lint:`) for a command.
+
 ## 8.4.0
 Code does more of the work, and shows how much.
 

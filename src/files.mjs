@@ -9,7 +9,7 @@ const TEST_PATH =
   /(^|\/)(tests?|test-d|__tests__|specs?|e2e|testdata|fixtures?|testing|features\/(steps|support|step_definitions))\/|(^|\/)[\w.-]*Tests?\/|(_test|_spec|\.test|\.spec|\.cy|-test|\.test-d)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
 const ASIDE_FOLDER = /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|profiling|demos?)\//i;
 const ASIDE_FILE =
-  /(^|\/)migrations\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|\wBench(marks?)?\.(php|java|kt|cs|scala|swift)$/;
+  /(^|\/)migrations\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|(^|\/)(gradlew|mvnw|configure|config\.(guess|sub)|install-sh|ltmain\.sh|depcomp|missing|test-driver)$|^millw?$|\wBench(marks?)?\.(php|java|kt|cs|scala|swift)$/;
 
 /** Whether a file is the project's own: not installed, built or generated. */
 export const isOwn = (path) => !IGNORED.test(path) && !GENERATED.test(path);
@@ -55,7 +55,7 @@ function splitInlineTests(file) {
 export function readCode(files) {
   const code = files
     .filter((f) => f.text && worthReading(f.path))
-    .map((f) => ({ ...f, lang: languageOf(f.path), role: isTest(f.path) ? 'test' : isAside(f.path) ? 'aside' : 'source' }))
+    .map((f) => ({ ...f, lang: languageOf(f.path, f.text), role: isTest(f.path) ? 'test' : isAside(f.path) ? 'aside' : 'source' }))
     .filter((f) => f.lang);
   const isAllAside = !code.some((f) => f.role === 'source'); // a project of examples: they are what there is to grade
   return code
@@ -76,7 +76,7 @@ const LEAVE_ALONE = /\b(do not|don't) (edit|modify|change)\b/i;
 
 /** Whether a tool wrote this file: its code has very long lines throughout, or its first lines say so. A comment that only talks about generating doesn't count. */
 export function isGenerated({ path, text }) {
-  if (languageOf(path) && text.length > 5000 && text.length / text.split('\n').length > 250) return true;
+  if (languageOf(path, text) && text.length > 5000 && text.length / text.split('\n').length > 250) return true;
   return text
     .split('\n', 5)
     .filter((line) => COMMENT.test(line))

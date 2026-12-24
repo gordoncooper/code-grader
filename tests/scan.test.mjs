@@ -117,6 +117,31 @@ test('what there is nothing of is not judged', () => {
   assert.notEqual(fact({ 'src/app.py': 'import torch\n', 'requirements.txt': '# later\n' }, 'locked-deps'), 'pass', 'an empty list locks nothing');
 });
 
+test('a program without a file ending is part of the source, and a script that came with a tool is not', () => {
+  const serve = '#!/usr/bin/env node\nfunction serve(port) {\n  if (port < 1) throw new Error("no");\n  return port;\n}\n';
+  const { read, size } = scan([
+    { path: 'bin/serve', text: serve },
+    { path: 'gradlew', text: '#!/bin/sh\necho gradle\n' },
+    { path: 'LICENSE', text: 'MIT\n' },
+    { path: 'src/a.js', text: 'export const a = 1;\n' },
+  ]);
+  assert.deepEqual(read.map((f) => f.path).sort(), ['bin/serve', 'src/a.js']);
+  assert.equal(size.files, 2);
+});
+
+test('what came with a package says nothing about the project', () => {
+  const { facts, testCommands } = scan([
+    { path: 'src/a.go', text: 'package a\n' },
+    { path: 'vendor/x/.golangci.yml', text: 'a: 1\n' },
+    { path: 'vendor/x/README.md', text: 'Run `make check-all test`.\n' },
+    { path: 'src/a_test.go', text: 'package a\n' },
+    { path: 'go.mod', text: 'module a\n' },
+  ]);
+  assert.equal(facts['one-style'].verdict, 'fail');
+  assert.equal(facts['dev-setup'].verdict, 'fail');
+  assert.deepEqual(testCommands, ['go test ./...']);
+});
+
 test('code that a tool has pressed together is not graded', () => {
   const pressed = `var a=1;${'b(a);'.repeat(1200)}`;
   const { generated, size } = project({ 'src/app.js': 'go();\n', 'src/packed.js': pressed, 'src/long.js': pressed.replaceAll(';', ';\n') });

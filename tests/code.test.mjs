@@ -179,3 +179,21 @@ test('copied blocks are found across files, ignoring spacing, comments and impor
   assert.deepEqual([found.pairs[0].a, found.pairs[0].b, found.pairs[0].lines], ['a.py:2', 'b.py:2', 10]);
   assert.equal(copies([a, { path: 'c.py', code: block.slice(0, 7).join('\n') }]).lines, 0, 'seven lines are not a block');
 });
+
+test('a program without a file ending says on its first line what it is written in', () => {
+  const says = (line, path = 'bin/serve') => languageOf(path, `${line}\nx\n`)?.name;
+  assert.equal(says('#!/usr/bin/env node'), 'JavaScript');
+  assert.equal(says('#! /usr/bin/env -S deno run --allow-net'), 'JavaScript');
+  assert.equal(says('#!/usr/bin/env -S PYTHONUTF8=1 python3.12 -u'), 'Python');
+  assert.equal(says('#!/usr/local/bin/python'), 'Python');
+  assert.equal(says('#!/bin/sh -e'), 'Shell');
+  assert.equal(says('#!/usr/bin/env bash\r'), 'Shell');
+  assert.equal(says('#!/usr/bin/ruby'), 'Ruby');
+  assert.equal(says('#!/usr/bin/perl'), undefined, 'a language that it cannot read');
+  assert.equal(says('#!/usr/bin/env'), undefined);
+  assert.equal(says('All rights reserved'), undefined);
+  assert.equal(says('#!/usr/bin/env node', 'notes.txt'), undefined, 'an ending comes first');
+  assert.equal(says('#!/bin/sh', '.husky/pre-commit'), 'Shell');
+  assert.equal(languageOf('go'), null, 'a file called go is no Go');
+  assert.equal(languageOf('LICENSE'), null);
+});

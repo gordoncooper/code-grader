@@ -10,15 +10,15 @@ Another question? [Is this good code?](https://gordoncooper.github.io/code-grade
 
 1. **Pick the kind:** service, web, library, cli, ml. A project can be several, or none.
 2. **Read** all the source if it's under 3,000 lines. Otherwise about that much, starting with the biggest files that others depend on. Then the README and the tests.
-3. **Run** the tests and the README's first steps, if you can. Look at how it's built. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format or one more field, and list every spot they touch. Which steps are written out more than once?
-4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it`. One line for a check with none: `id pass file | what you did and saw`.
+3. **Run** the tests and the README's first steps, if you can. Whose code is it? Running it means running whatever its author wrote. If it belongs to whoever asked you, or they already run it, go ahead. If it's somebody else's, only read it, unless they said that's fine or you work in a throwaway environment, such as a container with nothing of value in it; what needs running is then `skip | not run: somebody else's code`. Can't tell? Ask once. Look at how it's built. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format or one more field, and list every spot they touch. Which steps are written out more than once?
+4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it | how you know`. One line for a check with none: `id pass file | what you did and saw`.
 
 ```
 repo: NAME @ COMMIT
 rubric: takeover
 kind: KINDS
-boundaries fail upkeep src/orders.py:10-95 | Prices are worked out inside the page handlers | Move them to a module of their own
-readable part upkeep src/cart.py:20 | save() also sends an email | Rename it or split it
+boundaries fail upkeep src/orders.py:10-95 | Prices are worked out inside the page handlers | Move them to a module of their own | read
+readable part upkeep src/cart.py:20 | save() also sends an email | Rename it or split it | read
 readable note src/cart.py:9 | `qty` is spelled `quantity` in one place | Use one of them
 dev-setup pass README.md | Ran the 3 setup commands in a new environment, then the tests; all passed
 ```
@@ -31,6 +31,8 @@ dev-setup pass README.md | Ran the 3 setup commands in a new environment, then t
 - `na`: it has nothing to apply to; say why, unless the check lists the reason. `skip`: you couldn't check it; say what stopped you.
 
 `note` or `part`? Go by how often it's met, not by how long you looked. Where a check has its own "Part:", use that.
+
+End a problem's line with how you know: `saw:` and what to do to see it happen, or `read` if you only read it in the code. Then whoever gets the report knows what to check first. A fix says in words what to change, and not which command to run.
 
 After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or a secret they'd miss), `users` (fail or mislead whoever uses it) or `upkeep` (make changes harder: tangled code, missing tests). Fixes go in that order.
 
@@ -54,17 +56,17 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 - **runs** ⛔ (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
 
 **Secure**
-- **deps-safe** (2) Are the dependencies and the runtime supported and free of known serious holes? *Fail:* A version in use has a known high-severity hole, or everything it says it runs on is past end of life. *How:* Run the ecosystem's audit command once. Development tools don't count. With no dependencies, judge the runtime alone. Support for old versions, next to current ones, is fine.
+- **deps-safe** (2) Are the dependencies and the runtime supported and free of known serious holes? *Fail:* Its users run a version with a known serious hole that something here leads to, or everything it says it runs on is past end of life. (Part: nothing leads to the hole, or only developers or an image get that version.) *How:* Run the ecosystem's audit command once. Development tools don't count. Who installs a published package gets newer versions than its lock file says. With no dependencies, judge the runtime alone. Support for old versions, next to current ones, is fine.
 
 **Tested**
 - **has-tests** (5) Is there a real amount of test code? *Fail:* No tests. (Part: less than 1 line of test for every 4 lines of source.)
-- **tests-bite** (5) Would the tests catch a break in the core? *Fail:* Fewer than half of the small mistakes put into the core make a test fail, or there are no tests. (Part: fewer than three quarters.) *How:* In a copy, break 5 core functions one at a time and run the tests; the `tests` command does it for you. Leave out mistakes that make no difference.
+- **tests-bite** (5) Would the tests catch a break in the core? *Fail:* Fewer than half of the small mistakes put into the core make a test fail, or there are no tests. (Part: fewer than three quarters. A fail with fewer than 20 tried takes less than a third.) *How:* In a copy, break core functions one at a time and run the tests; the `tests` command does it for you. Leave out mistakes that make no difference.
 - **tests-steady** (2) Do the tests give the same result every time? *Fail:* They depend on the real clock, sleeps, a live network, order or leftovers from other tests. *How:* Doesn't apply when: no tests.
 
 **Clear**
 - **readable** (5, judgment) Can a newcomer follow a main flow the first time? *Fail:* In one flow you had to stop and go back three times or more: a name that says something else, a hidden step, a tricky part with no reason given. (Part: once or twice.) *How:* Follow one main flow from start to end, and write down each stop.
 - **comments** (2, judgment) Do comments say what the code can't? *Fail:* They repeat the code or are out of date, or a tricky part has none.
-- **boundaries** (5, judgment) Does each module have one job, with dependencies pointing one way? *Fail:* Core rules can't run without the network, the database or the screen, modules import each other in a circle, or main files do several jobs. (Part: one or two files do.) *How:* Say the job of each main file and class in one sentence. An "and" between things that change for different reasons means two jobs.
+- **boundaries** (5, judgment) Does each module have one job, with dependencies pointing one way? *Fail:* Core rules can't run without the network, the database or the screen, modules import each other in a circle, or most of the main files do several jobs. (Part: some of them do.) *How:* Say the job of each main file and class in one sentence. An "and" between things that change for different reasons means two jobs.
 - **big-picture** (5, judgment) Is there a map of how it fits together? *Fail:* Nothing explains what the main parts are, how data moves between them, or why the odd choices were made.
 - **easy-to-change** (5, judgment) Can a likely change be made in one place? *Fail:* It takes matching edits in more than three places, and nothing tells you when you missed one. *How:* For a small, likely feature, list every place you would edit, and what would warn you.
 - **consistent** (2, judgment) Is the same thing done the same way throughout? *Fail:* Two libraries, patterns or error formats do the same job in different places.

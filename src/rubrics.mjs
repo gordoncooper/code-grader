@@ -4,7 +4,7 @@
 // fails, the grade is a C at most. A `!` makes it a blocker: a confirmed fail there makes the whole grade an F. Checks for another kind of project are left out by themselves.
 import { AREAS, CHECKS, KINDS } from './checks.mjs';
 
-export const VERSION = '8.4.0';
+export const VERSION = '8.5.0';
 export const WEIGHTS = [1, 2, 5];
 export const WORDS = { A: 'Yes', B: 'Mostly', C: 'Partly', D: 'Barely', F: 'No' };
 
@@ -19,7 +19,7 @@ export const RUBRICS = {
     checks: `
       runs 5!  main-paths 5  edge-cases 2  data-safe 5!  races 2  grows 2  honest-eval 5
       secrets 5!  keeps-secrets 5!  injection 5!  access 5!  sign-in 5!  safe-defaults 2  limits 2  deps-safe 2
-      errors-surface 5  bad-input 2  outside-calls 2  recovers 2  api-errors 2  ui-states 2  good-guest 1  exit-codes 2  data-checked 2
+      stays-up 5  errors-surface 5  bad-input 2  outside-calls 2  recovers 2  api-errors 2  ui-states 2  good-guest 1  exit-codes 2  data-checked 2
       has-tests 5  tests-bite 5  tests-failures 2
       readable 5  boundaries 5  easy-to-change 5  small-units 2  one-home 2  no-dead-weight 2  small-surface 2  one-style 1
       quickstart 2  docs-true 2  keyboard 2  page-weight 1  help 1  pipes 1
@@ -35,7 +35,7 @@ export const RUBRICS = {
     about: 'Who can get in, what they can reach, and whether you would notice. Covers the OWASP Top 10 of 2025.',
     checks: `
       access 5!  sign-in 5!  injection 5!  secrets 5!  keeps-secrets 5!  server-decides 5  fails-closed 5  memory-safe 5
-      safe-defaults 2  crypto 2  server-fetch 2  browser-guards 2  private-data 2  limits 2  prompt-safe 2
+      stays-up 5  safe-defaults 2  crypto 2  server-fetch 2  browser-guards 2  private-data 2  limits 2  prompt-safe 2
       build-trust 2  deps-safe 2  locked-deps 2  audit-trail 2  bad-input 2  tests-guard 2  report-holes 1`,
   },
   launch: {
@@ -44,7 +44,7 @@ export const RUBRICS = {
     checks: `
       runs 5!  main-paths 5  data-safe 5!  races 2  data-access 2  grows 2
       secrets 5!  keeps-secrets 5!  access 5!  sign-in 5!  injection 5!  private-data 2  limits 2  deps-safe 2
-      errors-surface 5  outside-calls 2  recovers 2  degrades 2  api-errors 2  ui-states 2
+      stays-up 5  errors-surface 5  outside-calls 2  recovers 2  degrades 2  api-errors 2  ui-states 2
       has-tests 2  tests-bite 2  keyboard 2  page-weight 2
       watched 5  way-back 5  backups 5  deployable 5  runbook 2  traceable 2  settings 2  ci 2  locked-deps 2`,
   },
@@ -73,7 +73,7 @@ export const RUBRICS = {
     checks: `
       runs 5!  for-real 5!  real-parts 5  main-paths 5  edge-cases 2  races 2  data-access 2  grows 2
       secrets 5!  keeps-secrets 5!  access 5!  sign-in 5!  injection 5!  server-decides 5  limits 2  prompt-safe 2  deps-safe 2
-      errors-surface 5  outside-calls 2
+      stays-up 2  errors-surface 5  outside-calls 2
       has-tests 2  tests-bite 5  tests-honest 2
       boundaries 2  one-home 2  no-dead-weight 2  consistent 2  docs-true 2  locked-deps 2`,
   },

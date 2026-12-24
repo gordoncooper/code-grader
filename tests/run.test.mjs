@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -272,6 +272,16 @@ test("a project's own linter is found, one that changes nothing, or else the one
   assert.equal(found({ Makefile: 'lint:\n\tgolangci-lint run\n', 'go.mod': 'module a' }), 'make lint');
   assert.deepEqual(lintCommand(asFiles({ 'go.mod': 'module a' })), { command: 'go vet ./...', isOwn: false });
   assert.equal(lintCommand(asFiles({ 'a.py': '' })), null);
+  const eslint = { '.eslintrc.json': '{}', 'package.json': '{ "devDependencies": { "eslint": "9" } }' };
+  assert.deepEqual(lintCommand(asFiles(eslint)), { command: 'npx --no-install eslint .', isOwn: true }, 'set up, though no script runs it');
+  assert.equal(found({ ...eslint, 'package.json': '{}' }), undefined, 'settings alone bring no linter');
+  assert.equal(found({ 'pyproject.toml': '[tool.ruff]\nline-length = 99\n' }), 'ruff check .');
+  assert.equal(found({ 'go.mod': 'module a', '.golangci.yml': '' }), 'golangci-lint run');
+  assert.equal(
+    found({ '.github/workflows/a.yml': 'on: push\njobs:\n  lint:\n    steps:\n      - run: ruff check src\n' }),
+    'ruff check src',
+    'not the name of the job',
+  );
 });
 
 test('no file can keep the readers busy', () => {
@@ -394,7 +404,7 @@ process.stdout.write(addresses.map((a) => (answers[a] ? JSON.stringify(answers[a
       return '';
     }
   };
-  return { run, asked };
+  return { run, asked, has: (name) => existsSync(join(folder, 'project', name)) };
 }
 const posix = { skip: process.platform === 'win32' && 'the stand-in for curl is a script' };
 const LOCK = JSON.stringify({
@@ -428,9 +438,11 @@ test('run tries the tests and the linter, looks up the packages, and drafts the 
   assert.match(out, /\nruns pass test\/a\.test\.js \| `npm test` passes in 1 second: 12 passing\n/);
   assert.match(
     out,
-    /\ndeps-safe fail package-lock\.json \| a 1\.0\.0 has a known hole, rated high: Runs code \/ anybody sends \(GHSA-1\) \| Move to a 1\.0\.5\n/,
+    /\ndeps-safe part package-lock\.json \| a 1\.0\.0 has a known hole, rated high: Runs code \/ anybody sends \(GHSA-1\) \| Move to a 1\.0\.5\n/,
   );
-  assert.match(out, /tests "npm test"` puts 12 small ones into the code/);
+  assert.match(out, /Make it a `fail` when its users run such a version[^]*gets to the hole/);
+  assert.doesNotMatch(out, /from a registry/, 'nobody installs this one');
+  assert.match(out, /tests "npm test"` puts small ones into the code, one at a time: up to 40[^]*That leaves time for all of them\./);
   assert.ok(!p.asked().includes('mine') && out.includes("1 package that didn't come from the public registry"), 'a private name goes nowhere');
 });
 
@@ -442,6 +454,12 @@ test("run draws no conclusion from what it can't know", posix, () => {
   assert.match(project(manifest('no-such-tool')).run('.').out, /Something it needs isn't there\. Install the project's packages/);
   assert.match(project(manifest('node -e "console.log(\'0 passing\')"')).run('.').out, /seems to have run no tests/);
   assert.match(failing, /No file here locks any versions/);
+  const versioned = JSON.stringify({ name: 'shop', version: '1.2.0', scripts: { test: 'echo "# pass 9"' } });
+  assert.match(project({ 'package.json': versioned }).run('.').out, /`npm test` passes in 1 second/, 'npm prints `shop@1.2.0 test` first');
+  assert.match(project(manifest('echo "# tests 0"')).run('.').out, /seems to have run no tests/);
+  const go = (more) => project(manifest(`printf '?   a/docs [no test files]\\n${more}'`)).run('.').out;
+  assert.match(go(''), /seems to have run no tests/);
+  assert.match(go('ok   a/shop 0.02s\\n'), /passes in 1 second/, 'one folder without tests is not all of them');
   const offline = project({ ...manifest('node -e 1'), 'package-lock.json': LOCK }, HOLE);
   assert.match(offline.run('.', '--offline').out, /Not looked up, because of `--offline`: 1 package\./);
   assert.equal(offline.asked(), '');
@@ -458,7 +476,7 @@ test('run goes on to the next command when one is not there, and says when there
   const none = project({ 'test/a.test.js': '' }).run('.').out;
   assert.match(none, /\*\*Tests:\*\* No command was found that runs them/);
   assert.match(none, /\*\*Linter:\*\* None of its own was found, and none comes with the language/);
-  assert.doesNotMatch(none, /tests ".*" puts 12/);
+  assert.doesNotMatch(none, /puts small ones/);
   const quiet = { 'package.json': JSON.stringify({ scripts: { test: 'echo 1 test passed', lint: 'node -e 1' } }) };
   const fine = project({ ...quiet, 'test/a.test.js': '' }).run('.').out;
   assert.match(fine, /\*\*Linter:\*\* `npm run lint` has nothing to say\./);
@@ -469,6 +487,31 @@ test('run goes on to the next command when one is not there, and says when there
     { [`${OSV}/querybatch`]: { results: [{}] } },
   );
   assert.doesNotMatch(all.run('.').out, /public registry/, 'every one of them was looked up');
+});
+
+test('when the way the project names fails, run tries the usual one and tells both', posix, () => {
+  const files = {
+    'README.md': 'Run `make check`.',
+    Makefile: 'check:\n\techo no network; exit 1\n',
+    'tests.py': 'import unittest\nclass A(unittest.TestCase):\n    def test_a(self): pass\nif __name__ == "__main__": unittest.main()\n',
+  };
+  const { out } = project(files).run('.');
+  assert.match(out, /\*\*Tests:\*\* `python3? tests\.py` passes[^]*But `make check`, which the project names, fails\.[^]* {4}no network/);
+  assert.match(out, /\nruns pass \S+ \| `python3? tests\.py` passes/);
+  const lazy = project({ ...files, 'README.md': 'Run `make test`.', Makefile: 'test:\n\techo 9 passed\n' }).run('.').out;
+  assert.match(lazy, /But `make test`, which the project names, runs no tests[^]*is up to date/, 'there is a folder of that name');
+});
+
+test('run starts one plain command, and shows what else the project names without running it', posix, () => {
+  const files = { 'README.md': 'Run `npm test && touch chained` to test it.\n', 'package.json': JSON.stringify({ scripts: { test: 'echo 3 tests passed' } }) };
+  const p = project(files);
+  const { out } = p.run('.');
+  assert.match(
+    out,
+    /\*\*Tests:\*\* `npm test` passes in 1 second[^\n]*The project also names `npm test && touch chained`, which is more than one plain command, so it wasn't run\./,
+  );
+  assert.ok(!p.has('chained'));
+  assert.doesNotMatch(p.run('.', '--tests', 'echo 3 tests passed').out, /also names/, 'somebody has chosen');
 });
 
 test('run says when nothing is wrong, and drafts only what the rubric asks', posix, () => {

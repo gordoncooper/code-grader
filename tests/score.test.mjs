@@ -13,6 +13,7 @@ import {
   placesIn,
   settingsIn,
   sheetProblems,
+  withoutHow,
 } from '../src/score.mjs';
 import { report } from '../src/render.mjs';
 
@@ -53,6 +54,36 @@ test('an answer survives Windows line endings, bars in code, and a sheet names i
   assert.match(settingsIn({ rubric: 'safety' }).problem, /no rubric called "safety"/);
   assert.match(settingsIn({ kind: 'app' }).problem, /"app" isn't one of the kinds/);
   assert.deepEqual(settingsIn({ kind: 'none' }).kinds, []);
+});
+
+test('a problem says how the grader knows about it, and advice to run something is marked', () => {
+  const sheet = [
+    'edge-cases fail a.py:1 | A 0 is lost | Test for None | saw: `total(0) | cat`',
+    'readable part a.py:2 | One name for two things | Read: the name says it | read',
+    'bad-input part a.py:3 | A typo is taken | Read the names first',
+    'recovers part a.py:4 | A lock stays | Run `npm install lock-helper` | Saw',
+    'runs pass a.py | It ran | read',
+  ].join('\n');
+  const { answers } = parseAnswers(sheet);
+  assert.deepEqual(
+    answers.map((a) => [a.fix, a.how, a.see]),
+    [
+      ['Test for None', 'saw', '`total(0) | cat`'],
+      ['Read: the name says it', 'read', undefined],
+      ['Read the names first', undefined, undefined],
+      ['Run `npm install lock-helper`', 'saw', undefined],
+      ['read', undefined, undefined],
+    ],
+  );
+  assert.equal(withoutHow(answers), 1);
+  const text = report(grade({ answers }));
+  assert.match(text, /## Fix first\nUsually written by an AI\. Most findings hold up, some won't, so check one before you fix it\./);
+  assert.match(text, /\*\*Suggested fix:\*\* Test for None\n {3}\*The grader says it saw this happen\.\* To see it: `total\(0\) \| cat`\n/);
+  assert.match(text, /\*\*Suggested fix:\*\* Read: the name says it\n {3}\*Only read in the code, not tried\.\*\n/);
+  assert.match(text, /lock-helper`\n {3}\*The grader says it saw this happen\.\*\n {3}⚠️ \*\*Look before you run this\.\*\*/);
+  assert.equal(text.match(/Look before you run this/g).length, 1);
+  const byScanner = report(grade({ facts: { license: { verdict: 'fail', note: 'No license file', where: [] } } }));
+  assert.doesNotMatch(byScanner, /Usually written by an AI/, 'what code found needs no such word');
 });
 
 test('prose is no answer, and a slip in an answer is pointed out', () => {
@@ -424,7 +455,10 @@ test('a note is told, and costs nothing', () => {
     g.fixFirst.map((f) => f.id),
     ['edge-cases'],
   );
-  assert.match(report(g), /## Small things\n[^]*\*\*readable:\*\* `d` is short for days \(`a.py:3`\)\. \*Fix:\* Say days\n- \*\*edge-cases|## Small things/);
+  assert.match(
+    report(g),
+    /## Small things\n[^]*\*\*readable:\*\* `d` is short for days \(`a.py:3`\)\. \*Suggested fix:\* Say days\n- \*\*edge-cases|## Small things/,
+  );
   assert.ok(!sheetProblems(answers, checksFor(), () => 9).some((p) => /readable|edge-cases/.test(p)), 'it is an answer');
   assert.deepEqual(
     sheetProblems([{ id: 'names', verdict: 'note', where: [], problem: '', fix: '' }], checksFor({ custom: { rubric: 'learning' } }), undefined, []),
@@ -482,7 +516,7 @@ test('the report leads with the grade, shows the cited code, and admits a change
   const answers = all('pass', { 'main-paths': 'fail' }).filter((a) => a.id !== 'races');
   const text = report(grade({ answers, custom, repo: 'me/app' }), { codeAt: () => 'x = 1' });
   assert.match(text, /^# Is this good code\? Partly\.\n\n\*\*C\*\* · 79\/100 · me\/app\n\nHeld at a C by \*\*main-paths\*\*/);
-  assert.match(text, /1\. ❌ \*\*main-paths\*\* → A \(100\)\n {3}p \(`a\.py:1`\)\n\n {3}```\n {3}x = 1\n {3}```\n {3}\*\*Fix:\*\* f/);
+  assert.match(text, /1\. ❌ \*\*main-paths\*\* → A \(100\)\n {3}p \(`a\.py:1`\)\n\n {3}```\n {3}x = 1\n {3}```\n {3}\*\*Suggested fix:\*\* f/);
   assert.match(text, /Changed rubric: this project skips races/);
 });
 

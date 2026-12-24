@@ -10,15 +10,15 @@ Another question? [Is this good code?](https://gordoncooper.github.io/code-grade
 
 1. **Pick the kind:** service, web, library, cli, ml. A project can be several, or none.
 2. **Read** all the source if it's under 3,000 lines. Otherwise about that much, starting with the biggest files that others depend on. Then the README and the tests.
-3. **Run** the tests and the README's first steps, if you can. Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Settle each doubt with a short script. Write down everything, small things too.
-4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it`. One line for a check with none: `id pass file | what you did and saw`.
+3. **Run** the tests and the README's first steps, if you can. Whose code is it? Running it means running whatever its author wrote. If it belongs to whoever asked you, or they already run it, go ahead. If it's somebody else's, only read it, unless they said that's fine or you work in a throwaway environment, such as a container with nothing of value in it; what needs running is then `skip | not run: somebody else's code`. Can't tell? Ask once. Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Does every documented option do something at all? Settle each doubt with a short script. Write down everything, small things too.
+4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it | how you know`. One line for a check with none: `id pass file | what you did and saw`.
 
 ```
 repo: NAME @ COMMIT
 rubric: adopt
 kind: KINDS
-errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller
-edge-cases part users src/cart.py:88 | A quantity of 0 is priced as 1 | Test for None instead of falsy
+errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller | saw: pay with a card that is refused
+edge-cases part users src/cart.py:88 | A quantity of 0 is priced as 1 | Test for None instead of falsy | saw: price(item, 0)
 edge-cases note src/cart.py:102 | A name of 300 letters pushes the total off the receipt | Cut it at 60
 main-paths pass src/pay.py | Traced checkout and refund by hand; both totals match the README
 ```
@@ -31,6 +31,8 @@ main-paths pass src/pay.py | Traced checkout and refund by hand; both totals mat
 - `na`: it has nothing to apply to; say why, unless the check lists the reason. `skip`: you couldn't check it; say what stopped you.
 
 `note` or `part`? Go by how often it's met, not by how long you looked. Where a check has its own "Part:", use that.
+
+End a problem's line with how you know: `saw:` and what to do to see it happen, or `read` if you only read it in the code. Then whoever gets the report knows what to check first. A fix says in words what to change, and not which command to run.
 
 After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or a secret they'd miss), `users` (fail or mislead whoever uses it) or `upkeep` (make changes harder: tangled code, missing tests). Fixes go in that order.
 
@@ -57,18 +59,18 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 - **grows** (2) Does the work stay in proportion to what it is given? *Fail:* An ordinary use reads or holds everything there is, repeats a slow step or a query for every item, looks things up with no index, or takes far more than twice as long for twice as much. *How:* Time the core with 1,000 items and with 10,000.
 
 **Secure**
-- **keeps-secrets** ⛔ (5) Does it keep its users' passwords, keys and tokens to itself? *Fail:* One ends up where others can read it: a log, an error, a command line, an open file, a repository, or another service. *How:* Use every command or route that takes a secret, with one you would recognize. Then search all it printed, wrote and sent. Doesn't apply when: it handles no secrets of its users.
+- **keeps-secrets** ⛔ (5) Does it keep its users' passwords, keys and tokens to itself? *Fail:* One ends up where others can read it: a log, an error, a command line, an open file, a repository, or another service. (Part: only in a setup that few use.) *How:* Use every command or route that takes a secret, with one you would recognize. Then search all it printed, wrote and sent. Make keys the way the docs say: who can read that file? Doesn't apply when: it handles no secrets of its users.
 - **injection** ⛔ (5) Is outside input kept from running as code? *Fail:* An outsider's input reaches SQL, a shell, HTML, a file path, eval or a deserializer unescaped. *How:* Follow each outside input to the line that uses it. Try a quote, `; id`, `../` and `<b>`. Doesn't apply when: it takes no input from outsiders.
 - **no-surprises** ⛔ (5) Does it do only what it says? *Fail:* It sends data home without asking, hides what its code does, or touches files and accounts that have nothing to do with its job. *How:* List every network call, every install script and every write outside its own folders.
 - **memory-safe** (2) Is memory handled safely? *Fail:* A size or index from input is used without a limit, memory is used after it is freed, or an unsafe block gives no reason why it holds. *How:* Doesn't apply when: no C, C++ or unsafe code.
-- **deps-safe** (2) Are the dependencies and the runtime supported and free of known serious holes? *Fail:* A version in use has a known high-severity hole, or everything it says it runs on is past end of life. *How:* Run the ecosystem's audit command once. Development tools don't count. With no dependencies, judge the runtime alone. Support for old versions, next to current ones, is fine.
+- **deps-safe** (2) Are the dependencies and the runtime supported and free of known serious holes? *Fail:* Its users run a version with a known serious hole that something here leads to, or everything it says it runs on is past end of life. (Part: nothing leads to the hole, or only developers or an image get that version.) *How:* Run the ecosystem's audit command once. Development tools don't count. Who installs a published package gets newer versions than its lock file says. With no dependencies, judge the runtime alone. Support for old versions, next to current ones, is fine.
 
 **Robust**
 - **errors-surface** (2) Are failures reported instead of swallowed? *Fail:* An error on a main path is ignored, hidden behind a normal-looking result, or shown without its cause. *How:* Make what it relies on fail: a missing file, a folder it can't write to, a refused connection, a senseless reply. Does it say what failed?
 
 **Tested**
 - **has-tests** (2) Is there a real amount of test code? *Fail:* No tests. (Part: less than 1 line of test for every 4 lines of source.)
-- **tests-bite** (2) Would the tests catch a break in the core? *Fail:* Fewer than half of the small mistakes put into the core make a test fail, or there are no tests. (Part: fewer than three quarters.) *How:* In a copy, break 5 core functions one at a time and run the tests; the `tests` command does it for you. Leave out mistakes that make no difference.
+- **tests-bite** (2) Would the tests catch a break in the core? *Fail:* Fewer than half of the small mistakes put into the core make a test fail, or there are no tests. (Part: fewer than three quarters. A fail with fewer than 20 tried takes less than a third.) *How:* In a copy, break core functions one at a time and run the tests; the `tests` command does it for you. Leave out mistakes that make no difference.
 
 **Clear**
 - **readable** (2, judgment) Can a newcomer follow a main flow the first time? *Fail:* In one flow you had to stop and go back three times or more: a name that says something else, a hidden step, a tricky part with no reason given. (Part: once or twice.) *How:* Follow one main flow from start to end, and write down each stop.

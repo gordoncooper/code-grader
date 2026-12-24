@@ -10,6 +10,8 @@ const HARMLESS =
 const PRIVATE = /TOKEN|SECRET|PASS|KEY|CREDENTIAL|AUTH/i;
 const LEAST = 20_000; // milliseconds that a run gets at least
 const KEPT = 4000; // characters of output to look at
+const BETWEEN = 10; // mistakes between two runs with nothing changed
+const SMALL_SAMPLE = 20; // mistakes: with fewer than this, luck decides too much to call it a fail near the limit
 const LAST_WORDS = 500; // milliseconds for output that is still on its way when the command has ended
 
 /** What the project's code may see of an environment: what is harmless, and what `wanted` names. */
@@ -72,36 +74,55 @@ const sayings = (output) =>
     .trim()
     .slice(-KEPT);
 
+/** Puts one mistake into the code, runs the tests and takes it out again: { result, said }, or { stuck } when that last step failed. */
+async function tryOne(mistake, { dir, swapper, node, run }) {
+  if (!swapper.put(node.path.join(dir, mistake.path), mistake)) return {};
+  let ran;
+  let stuck;
+  try {
+    ran = await run();
+  } finally {
+    stuck = swapper.undo();
+  }
+  if (stuck) return { stuck };
+  const result = ran.ok ? 'missed' : !ran.late && DIDNT_BUILD.test(ran.output) ? 'unbuilt' : 'caught';
+  return { result, said: result === 'caught' && !ran.late ? sayings(ran.output) : '' };
+}
+
 /**
- * Tries the mistakes one by one until `most` of them have counted or the time is up. Returns { first, tried }, where `first` is the run with nothing changed and each
- * one tried has `result`: caught, missed or unbuilt (the mistake didn't compile, so it says nothing about the tests). `stuck` is a
- * sentence about a line that couldn't be put back, because somebody edited the file at the same time.
+ * Tries the mistakes one by one until `most` of them have counted or the time is up. Returns { first, tried, unchanged }, where `first` is
+ * the run with nothing changed and each one tried has `result`: caught, missed or unbuilt (the mistake didn't compile, so it says nothing
+ * about the tests). `unchanged` says for each further run with nothing changed whether it passed: tests that fail by themselves now and
+ * then would seem to notice mistakes. `stuck` is a sentence about a line that couldn't be put back, because somebody edited the file at
+ * the same time.
  */
 export async function tryMistakes({ command, dir, mistakes, most, minutes, swapper, node, say, running, wanted }) {
   const until = Date.now() + minutes * 60_000;
   const first = await runTests(command, dir, minutes * 60_000, node, running, wanted);
-  const tried = [];
-  if (!first.ok) return { first, tried };
-  const limit = Math.max(LEAST, first.ms * 3);
+  const out = { first, tried: [], unchanged: [] };
+  if (!first.ok) return out;
   say(`Unchanged, the tests pass in ${seconds(first.ms)}.`);
+  const { tried, unchanged } = out;
+  const run = () => runTests(command, dir, Math.max(LEAST, first.ms * 3), node, running, wanted);
+  const runUnchanged = async () => {
+    const { ok } = await run();
+    if (running.isOver) return;
+    unchanged.push(ok);
+    if (!ok) say('Unchanged, the tests failed this time.');
+  };
+  const isTime = () => Date.now() + first.ms * 2 <= until && !running.isOver; // for one more, and for the last run with nothing changed
   for (const mistake of mistakes) {
-    const counted = tried.filter((t) => t.result !== 'unbuilt').length;
-    if (counted === most || Date.now() + first.ms > until || running.isOver) break;
-    if (!swapper.put(node.path.join(dir, mistake.path), mistake)) continue;
-    let run;
-    let stuck;
-    try {
-      run = await runTests(command, dir, limit, node, running, wanted);
-    } finally {
-      stuck = swapper.undo();
-    }
-    if (stuck) return { first, tried, stuck };
+    if (!isTime() || tried.filter((t) => t.result !== 'unbuilt').length === most) break;
+    const { result, said, stuck } = await tryOne(mistake, { dir, swapper, node, run });
+    if (stuck) return { ...out, stuck };
     if (running.isOver) break;
-    const result = run.ok ? 'missed' : !run.late && DIDNT_BUILD.test(run.output) ? 'unbuilt' : 'caught';
-    tried.push({ ...mistake, result, said: result === 'caught' && !run.late ? sayings(run.output) : '' });
+    if (!result) continue;
+    tried.push({ ...mistake, result, said });
     say(`${tried.length} ${result}: ${mistake.path}:${mistake.n}`);
+    if (tried.length % BETWEEN === 0) await runUnchanged();
   }
-  return { first, tried };
+  if (tried.length % BETWEEN && !running.isOver) await runUnchanged();
+  return out;
 }
 
 export const seconds = (ms) => (ms < 90_000 ? count(Math.max(1, Math.round(ms / 1000)), 'second') : `${Math.round(ms / 60_000)} minutes`);
@@ -122,29 +143,41 @@ function sameWords(caught) {
   return `**Careful:** ${times} of them made the command say exactly the same: \`${last.trim().slice(0, 160)}\`. If that's a check that something is up to date (a build, a lock file, the formatting), any change at all sets it off, and the tests never ran. Then try again with a command that only runs the tests.`;
 }
 
+/** What the numbers say, with the limits of the check. A small sample misleads, so there it takes more to call it a fail. */
+export function biteOf(caught, all) {
+  const share = caught / all;
+  return share < (all < SMALL_SAMPLE ? 1 / 3 : 1 / 2) ? 'fail' : share < 3 / 4 ? 'part' : 'pass';
+}
+
 /** What came out, in words, with a line for the answer sheet. */
-export function trialReport({ tried, command, ms, unsaved, after = 0 }) {
+export function trialReport({ tried, unchanged = [], command, ms, unsaved, after = 0 }) {
   const [missed, caught, unbuilt] = ['missed', 'caught', 'unbuilt'].map((r) => tried.filter((t) => t.result === r));
   const all = missed.length + caught.length;
   if (!all)
     return '# Do the tests notice a mistake?\n\nNothing to say: no small mistake could be tried in the time there was. Give it a quicker test command, or more --minutes.\n';
   const alike = sameWords(caught);
   const missedAt = missed.length ? `; not noticed: ${missed.map((t) => `${t.path}:${t.n}`).join(', ')}` : '';
-  const share = caught.length / all;
-  const answer = `tests-bite ${share < 0.5 ? 'fail' : share < 0.75 ? 'part' : 'pass'} ${(missed[0] ?? caught[0]).path}`; // the limits are those of the check
+  const answer = `tests-bite ${biteOf(caught.length, all)} ${(missed[0] ?? caught[0]).path}`;
+  const failedAlone = unchanged.filter((ok) => !ok).length;
   const parts = [
     '# Do the tests notice a mistake?',
     `**${caught.length} of ${all}** small mistakes were noticed. Each was put into the code on its own, then \`${command}\` ran, then it was taken out again (${seconds(ms)} in all).`,
+    unsaved.length && `**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}`,
     !caught.length && 'None was caught. Before you believe that, make sure these tests run this folder, and not a copy of the project installed elsewhere.',
     alike,
+    failedAlone &&
+      `**Careful:** with nothing changed, the tests failed ${failedAlone} of ${unchanged.length + 1} times. So some of those that were "noticed" may be luck. Find out which test does that (it is a \`part\` of \`runs\` when the code or the test is to blame, and not this machine), then try again without it.`,
     missed.length &&
       `## Not noticed\nLook at each one. It isn't a hole in the tests when the change makes no difference to anybody, or when another command tests that file.\n\n${missed.map(change).join('\n')}`,
     caught.length && `**Noticed:** ${caught.map((t) => `${t.path}:${t.n}`).join(', ')}`,
-    unbuilt.length && `**Not counted,** since the code no longer compiled: ${unbuilt.length}`,
-    unsaved.length && `**Left alone,** because they have changes that aren't committed: ${unsaved.join(', ')}`,
+    unbuilt.length && `**Not counted,** since the code no longer compiled: ${unbuilt.map((t) => `${t.path}:${t.n}`).join(', ')}`,
     !alike &&
+      !failedAlone &&
       `For the answer sheet, once you've left out those that make no difference${after ? ' and added the runs before this one' : ''}: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\``,
-    `For other mistakes than these, add \`--after ${after + tried.length}\`. Runs add up: 9 of 12 and 5 of 12 make 14 of 24.`,
+    all < SMALL_SAMPLE &&
+      caught.length &&
+      `That's a small sample: with fewer than ${SMALL_SAMPLE}, chance decides a lot, so a \`fail\` takes less than a third here instead of less than half. More make it surer.`,
+    `To try others than these, run it again with \`--after ${after + tried.length}\`, and add up what both say: 25 of 40 and 30 of 40 make 55 of 80.`,
   ];
   return `${parts.filter(Boolean).join('\n\n')}\n`;
 }

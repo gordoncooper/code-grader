@@ -1,5 +1,6 @@
 // What CI runs on its own: tests, and a formatter or linter.
-import { isTest, verdict } from './files.mjs';
+import { isOwn, isTest, verdict } from './files.mjs';
+import { isPlainCommand, withoutFetching } from './safe.mjs';
 
 export const CI_FILE =
   /^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^\.circleci\/config\.yml$|^azure-pipelines\.yml$|^Jenkinsfile$|^\.travis\.yml$|^bitbucket-pipelines\.yml$/;
@@ -144,7 +145,7 @@ const FOR_CONTRIBUTORS = /(^|\/)(README|CONTRIBUTING|AGENTS|CLAUDE|DEVELOPMENT|D
 /** What a command that runs tests starts with: a tool, or a script by its path. */
 const A_RUNNER =
   /^(python3?|py\.?test|tox|nox|uvx?|poetry|pipenv|pdm|hatch|npm|npx|pnpm|yarn|bun|deno|node|make|just|task|go|cargo|bundle|rake|rspec|composer|phpunit|mvn|gradle|dotnet|swift|flutter|dart|mix|sbt|mill|ctest|bash|sh|\.{0,2}[\w.-]*\/[\w./-]+)( |$)/;
-const NOT_THE_TESTS = /\$|[|<>]|\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint|format)\b/i;
+const NOT_THE_TESTS = /\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint|format)\b/i;
 /** What people type when a project doesn't say, for the file that shows what it is written in. */
 const USUAL = [
   [/(^|\/)go\.mod$/, 'go test ./...'],
@@ -162,11 +163,23 @@ const USUAL = [
   [/(^|\/)Package\.swift$/, 'swift test'],
 ];
 
-/** The commands that run the tests, as somebody would type them: from the documents, the task files, the package scripts and CI, in that order. */
-export function testCommands(all) {
+/** The commands that usually run the tests of a project like this one. */
+export const usualTests = (all) => {
+  const commands = USUAL.flatMap(([file, command]) => {
+    const there = all.find((f) => file.test(f.path) && isOwn(f.path));
+    return there ? [command.replace('tests.py', there.path)] : [];
+  });
+  return [...new Set(commands)];
+};
+
+/**
+ * The commands that a project names for its tests, as somebody would type them: from the documents, the task files, the package scripts and
+ * CI, in that order. Anybody can write anything there, so those that are more than one plain command are kept apart (`odd`).
+ */
+function namedTests(all) {
   const files = all.filter((f) => f.text);
   const docs = files
-    .filter((f) => FOR_CONTRIBUTORS.test(f.path) && f.path.split('/').length <= 3)
+    .filter((f) => FOR_CONTRIBUTORS.test(f.path) && isOwn(f.path) && f.path.split('/').length <= 3)
     .sort((a, b) => a.path.split('/').length - b.path.split('/').length);
   const written = docs.flatMap((f) => [...f.text.matchAll(/`([^`\n]{3,120})`|^(?: {4}|\t)?(?:\$ )?([\w./]+ [^`\n]{2,100})$/gm)].map((m) => m[1] ?? m[2]));
   const tasks = files.flatMap((f) => {
@@ -188,12 +201,17 @@ export function testCommands(all) {
   const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
     .filter((c) => isCommand(c) && isTest(c))
     .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
-  const usual = USUAL.flatMap(([file, command]) => {
-    const there = all.find((f) => file.test(f.path));
-    return there ? [command.replace('tests.py', there.path)] : [];
-  });
-  return (found.length ? found : [...new Set(usual)]).slice(0, 3);
+  return { plain: found.filter(isPlainCommand).map(withoutFetching), odd: found.filter((c) => !isPlainCommand(c)) };
 }
+
+/** The commands to run the tests with: those that the project names, or else the usual ones for its language. */
+export function testCommands(all) {
+  const { plain } = namedTests(all);
+  return (plain.length ? plain : usualTests(all)).slice(0, 3);
+}
+
+/** What the project names for its tests that does more than run them, for a person to look at. */
+export const oddTestCommands = (all) => namedTests(all).odd.slice(0, 2);
 
 /** The checkers that come with a language, for a project that has none of its own. */
 const COMES_WITH_IT = [
@@ -206,6 +224,28 @@ const IS_LINTER =
   /^((npx|bunx|uvx|uv run|poetry run|pipx run|bundle exec|composer|python3? -m|yarn|pnpm|bun run|npm run) )?(eslint|biome (check|lint|ci)|ruff check|flake8|pylint|mypy|pyright|golangci-lint run|go vet|staticcheck|cargo clippy|rubocop|standardrb|phpcs|phpstan|psalm|detekt|ktlint|swiftlint|dart analyze|flutter analyze|mix credo|tsc|lint|typecheck|vendor\/bin\/(phpcs|phpstan|psalm))\b/;
 const LINT_SCRIPT = /^(lint|typecheck|type-check|check-types|tsc|check:?(lint|types?|style|format))$/;
 
+/** A linter that is set up, though no script or CI job names it: its settings, what brings it along, and how to start it. */
+const SET_UP = [
+  [/^(\.eslintrc(\.\w+)?|eslint\.config\.\w+)$/, /"eslint"\s*:/, 'npx --no-install eslint .'],
+  [/^biome\.jsonc?$/, /"@biomejs\/biome"\s*:/, 'npx --no-install biome check .'],
+  [/^\.?ruff\.toml$/, null, 'ruff check .'],
+  [/^\.flake8$/, null, 'flake8'],
+  [/^\.golangci\.(ya?ml|toml|json)$/, null, 'golangci-lint run'],
+  [/^\.rubocop\.yml$/, /\brubocop\b/, 'bundle exec rubocop'],
+  [/^phpstan(\.dist)?\.neon(\.dist)?$/, /phpstan\/phpstan/, 'vendor/bin/phpstan'],
+];
+
+/** The command for a linter that has its settings here, when its own files say how to start none. */
+function linterSetUp(files) {
+  const manifests = files
+    .filter((f) => /^(package\.json|Gemfile|composer\.json)$/.test(f.path))
+    .map((f) => f.text ?? '')
+    .join('\n');
+  const isSetUp = ([settings, brought]) => files.some((f) => settings.test(f.path)) && (!brought || brought.test(manifests));
+  const usesRuff = files.some((f) => f.path === 'pyproject.toml' && /^\[tool\.ruff\b/m.test(f.text ?? ''));
+  return SET_UP.find(isSetUp)?.[2] ?? (usesRuff ? 'ruff check .' : null);
+}
+
 /** A command that lints without changing anything: { command, isOwn }. The project's own, or else one that comes with the language. */
 export function lintCommand(files) {
   const manifest = files.find((f) => f.path === 'package.json')?.text;
@@ -216,9 +256,11 @@ export function lintCommand(files) {
   const inCI = files
     .filter((f) => CI_FILE.test(f.path) && f.text)
     .flatMap((f) => workLines(f.text.replace(triggerOf(f.text), '')).map((l) => l.replace(/^[\s-]*(run|script|command):\s*(?![|>])/, '').trim()));
-  const linter = inCI.find((c) => IS_LINTER.test(c) && !CHANGES_FILES.test(c) && !/\$|[|<>\\]|&&/.test(c));
-  if (linter) return { command: linter, isOwn: true };
+  const linter = inCI.find((c) => IS_LINTER.test(c) && !CHANGES_FILES.test(c) && isPlainCommand(c) && !c.endsWith(':')); // `lint:` is the name of a job
+  if (linter) return { command: withoutFetching(linter), isOwn: true };
   if (/^lint\s*:/m.test(makefile ?? '')) return { command: 'make lint', isOwn: true };
+  const waiting = linterSetUp(files);
+  if (waiting) return { command: waiting, isOwn: true };
   const usual = COMES_WITH_IT.find(([file]) => files.some((f) => file.test(f.path)));
   return usual ? { command: usual[1], isOwn: false } : null;
 }
@@ -245,10 +287,11 @@ const STYLE_COMMAND =
 
 export function styleKept(files) {
   const config =
-    files.find((f) => STYLE_FILE.test(f.path)) ??
+    files.find((f) => STYLE_FILE.test(f.path) && isOwn(f.path)) ??
     files.find(
       (f) =>
         /(^|\/)(pyproject\.toml|setup\.cfg|tox\.ini|package\.json)$/.test(f.path) &&
+        isOwn(f.path) &&
         /\[tool\.(ruff|black)|flake8|"(prettier|eslint|@biomejs\/biome)"/.test(f.text ?? ''),
     );
   const hooks = files.filter((f) => /(^|\/)(\.pre-commit-config\.yaml|\.husky\/[^/]+)$/.test(f.path)).map((f) => ({ path: f.path, runs: f.text ?? '' }));
@@ -297,7 +340,7 @@ function mayTellHow({ path, text }) {
 
 /** How to work on it: settled only when no document says anything about it. Whether the commands are right takes running them. */
 export function setupTold(files) {
-  const docs = files.filter((f) => f.text && TELLS_HOW.test(f.path) && !TELLS_WHAT_WAS.test(f.path) && !isTest(f.path));
+  const docs = files.filter((f) => f.text && TELLS_HOW.test(f.path) && !TELLS_WHAT_WAS.test(f.path) && !isTest(f.path) && isOwn(f.path));
   if (docs.some(mayTellHow)) return null;
   const note = docs.length ? 'No document has a command that sets it up, builds it or tests it' : 'No document says how to set it up or test it';
   return verdict(
