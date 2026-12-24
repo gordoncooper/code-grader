@@ -10,8 +10,8 @@ Another question? [Is this good code?](https://gordoncooper.github.io/code-grade
 
 1. **Pick the kind:** service, web, library, cli, ml. A project can be several, or none.
 2. **Read** all the source if it's under 3,000 lines. Otherwise about that much, starting with the biggest files that others depend on. Then the README and the tests.
-3. **Run** the tests and the README's first steps, if you can. Whose code is it? Running it means running whatever its author wrote. If it belongs to whoever asked you, or they already run it, go ahead. If it's somebody else's, only read it, unless they said that's fine or you work in a throwaway environment, such as a container with nothing of value in it; what needs running is then `skip | not run: somebody else's code`. Can't tell? Ask once. Look at how it's built. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format or one more field, and list every spot they touch. Which steps are written out more than once?
-4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it | how you know`. One line for a check with none: `id pass file | what you did and saw`.
+3. **Run** the tests and the README's first steps, if you can. Whose code is it? Running it means running whatever its author wrote. If it belongs to whoever asked you, or they already run it, go ahead. If it's somebody else's, only read it, unless they said that's fine or you work in a throwaway environment, such as a container with nothing of value in it; what needs running is then `skip | not run: somebody else's code`. Can't tell? Ask once. What is the job of each main file and class? What does each long function do, step by step? Pick two likely changes, such as another format or one more field, and list every spot they touch. Which steps are written out more than once?
+4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it | how you know`. One line for a check with none: `id pass file | what you ran or traced, and what came out`.
 
 ```
 repo: NAME @ COMMIT
@@ -25,14 +25,14 @@ dev-setup pass README.md | Ran the 3 setup commands in a new environment, then t
 
 **Answers**
 - `pass`: it holds up, and you can show it: name the file, what you ran or traced, and what came out. "Looks fine" isn't an answer: check, or answer `skip`.
-- `note`: true but small. It takes an unusual setup to meet it, or it costs people a moment. It goes in the report and the check still passes. A wrong result without a warning, lost data or a security hole is never a note.
+- `note`: true but small. It takes an unusual setup, or costs people a moment. It's reported, and the check still passes. A wrong result without a warning, lost data or a security hole is never a note.
 - `part`: it breaks in one or two places away from the main path, and somebody will run into it: a wrong result, lost time, a way around it.
 - `fail`: ordinary use leads to it, it breaks in many places, or it's missing. Each check's *Fail* line says what the problem looks like; how often it's met decides between `part` and `fail`, for a blocker too.
 - `na`: it has nothing to apply to; say why, unless the check lists the reason. `skip`: you couldn't check it; say what stopped you.
 
 `note` or `part`? Go by how often it's met, not by how long you looked. Where a check has its own "Part:", use that.
 
-End a problem's line with how you know: `saw:` and what to do to see it happen, or `read` if you only read it in the code. Then whoever gets the report knows what to check first. A fix says in words what to change, and not which command to run.
+End a problem's line with how you know: `saw:` and what to do to see it happen, or `read` if you only read it in the code. A fix says in words what to change, and not which command to run.
 
 After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or a secret they'd miss), `users` (fail or mislead whoever uses it) or `upkeep` (make changes harder: tangled code, missing tests). Fixes go in that order.
 

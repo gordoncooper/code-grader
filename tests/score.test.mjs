@@ -4,17 +4,17 @@ import { checksFor } from '../src/rubrics.mjs';
 import {
   answerProblems,
   emptyPlaces,
-  holdsPlace,
   excerpt,
-  grade,
-  letterFor,
+  finder,
   lineCounter,
+  lossElsewhere,
   parseAnswers,
   placesIn,
   settingsIn,
   sheetProblems,
   withoutHow,
-} from '../src/score.mjs';
+} from '../src/answers.mjs';
+import { grade, letterFor } from '../src/score.mjs';
 import { report } from '../src/render.mjs';
 
 const all = (verdict, changes = {}, custom = {}) =>
@@ -96,6 +96,65 @@ test('prose is no answer, and a slip in an answer is pointed out', () => {
   assert.deepEqual(problems('readable fail in a.py:1 | x | y'), []);
 });
 
+test('a line that can only mean one thing is taken as meant, however it is written', () => {
+  const files = new Map(['ledger/book.py', 'ledger/cli.py', 'app/(shop)/page.tsx', 'tests/cli.py', 'README.md'].map((name) => [name, 'x\n'.repeat(60)]));
+  const read = (line) => {
+    const [a, ...others] = parseAnswers(line, finder(files)).answers;
+    assert.equal(others.length, 0, line);
+    return [a.id, a.verdict, a.harm, a.where.join(' '), a.problem, a.fix, a.how].join(' ; ');
+  };
+  const finding = 'main-paths ; fail ; loss ; ledger/book.py:38 ; Drops rows ; Keep them ; read';
+  for (const line of [
+    'main-paths fail loss ledger/book.py:38 | Drops rows | Keep them | read',
+    'main-paths fail loss ledger/book.py:38| Drops rows|Keep them | read',
+    'main-paths fail | loss | ledger/book.py:38 | Drops rows | Keep them | read',
+    'main-paths fail loss | ledger/book.py:38 | Drops rows | Keep them | read',
+    'main-paths fail ledger/book.py:38 loss | Drops rows | Keep them | read',
+    'main-paths fail loss ledger/book.py line 38 | Drops rows | Keep them | read',
+    'main-paths fail loss ledger/book.py#L38 | Drops rows | Keep them | read',
+    'main-paths fail loss `book.py:38:12` | Drops rows | Keep them | read',
+    '| main-paths | fail | loss | ledger/book.py:38 | Drops rows | Keep them | read |',
+    '2. **main-paths**: `fail` (loss) ledger/book.py:38 | Drops rows | Keep them | read',
+  ])
+    assert.equal(read(line), finding, line);
+  const pass = 'main-paths ; pass ;  ; ledger/book.py ; Traced the totals; dt.timedelta is right ;  ; ';
+  for (const between of [' | ', '| ', ' |', ' ', ' - ', ': '])
+    assert.equal(read(`main-paths pass ledger/book.py${between}Traced the totals; dt.timedelta is right`), pass, between);
+  const cites = (text) => parseAnswers(`main-paths ${text}`, finder(files)).answers[0].where;
+  assert.deepEqual(cites('fail ledger/book.py:3-5, 9, 12-14 | x'), ['ledger/book.py:3-5', 'ledger/book.py:9', 'ledger/book.py:12-14']);
+  assert.deepEqual(cites('fail ledger/book.py lines 3–5 | x'), ['ledger/book.py:3-5']);
+  assert.deepEqual(cites('fail app/(shop)/page.tsx:3 | x'), ['app/(shop)/page.tsx:3']);
+  assert.deepEqual(cites('fail cli.py:3 | x'), ['cli.py:3'], 'two files have that name, so nobody knows which');
+  assert.deepEqual(cites('pass | Traced ledger/book.py; dt.timedelta is right'), ['ledger/book.py'], 'the file that a proof names');
+  assert.deepEqual(cites('pass | Ran the tests'), [], 'a proof still names one');
+  assert.deepEqual(cites('fail | Users in ledger/book.py lose rows | Keep them'), [], 'a problem may name other files than its own');
+  assert.equal(read('main-paths fail | Users lose rows | Keep them'), 'main-paths ; fail ;  ;  ; Users lose rows ; Keep them ; ');
+  assert.equal(read('runs skip needs node 18.2'), 'runs ; skip ;  ;  ; needs node 18.2 ;  ; ');
+  assert.equal(read('races na - nothing overlaps'), 'races ; na ;  ;  ; nothing overlaps ;  ; ');
+  assert.deepEqual(parseAnswers('| part | note | what it is |\n| Tests | pass |').answers, [], 'other tables are no answers');
+});
+
+test('no line takes long to read, whoever wrote it', () => {
+  const find = finder(new Map([['a.py', 'x']]));
+  const began = Date.now();
+  for (const piece of [' ', '(', ')', '|', '| ', '*', '`', ',', ';', '.', ':1', 'a.b ', ' lines 3', '-'])
+    for (const start of ['', 'main-paths fail loss ', 'main-paths pass ', 'main-paths na ', '| main-paths | fail | '])
+      parseAnswers(`${start}${piece.repeat(20000)}a x`, find);
+  assert.ok(Date.now() - began < 5000, `${Date.now() - began} ms`);
+});
+
+test('a loss that is filed away from the check for lost data is asked about', () => {
+  const asked = (sheet, custom = {}) => lossElsewhere(parseAnswers(sheet).answers, checksFor({ custom }));
+  const lost = 'main-paths fail loss a.py:1 | Drops rows | Keep them';
+  assert.deepEqual(asked(`${lost}\ndata-safe pass a.py | Saved it twice`), ['main-paths']);
+  assert.deepEqual(asked(`${lost}\ndata-safe part a.py:3 | Overwrites`), [], 'one is there already');
+  assert.deepEqual(asked(`${lost}\ndata-safe na`), [], 'it keeps no data, so this is about money or a secret');
+  assert.deepEqual(asked(lost), [], 'not answered yet, which is said anyway');
+  assert.deepEqual(asked('access fail a.py:1 | Reads notes of others\ndata-safe pass a.py | Saved it twice'), []);
+  assert.deepEqual(asked('races fail loss a.py:1 | The last one wins\ndata-safe pass a.py | Saved it twice'), [], 'a loss is what races usually cost');
+  assert.deepEqual(asked(`${lost}\ndata-safe pass a.py | Saved it twice`, { rubric: 'takeover' }), [], 'only where the check is a blocker');
+});
+
 test('while a sheet has no grade yet, neither have its fixes', () => {
   const text = report(grade({ answers: [{ id: 'readable', verdict: 'fail', where: ['a.py:1'], problem: 'x', fix: '' }] }));
   assert.match(text, /→ \d+\/100 so far/);
@@ -104,14 +163,14 @@ test('while a sheet has no grade yet, neither have its fixes', () => {
 
 test('any file can be cited, whatever its name', () => {
   const texts = new Map(Object.entries({ 'my file.py': 'a\nb', deploy: 'x', 'src/big.bin': null }));
-  const places = (text) => placesIn(text, (name) => texts.has(name));
+  const places = (text) => placesIn(text, finder(texts));
   assert.deepEqual(places('my file.py:1, deploy:2, `./src/a.py:3-4`'), ['my file.py:1', 'deploy:2', 'src/a.py:3-4']);
   assert.deepEqual(places('src/a.py:1 and b.py'), ['src/a.py:1', 'b.py'], 'words around the names are dropped');
   assert.deepEqual(places('Ran it all'), []);
   assert.deepEqual(
     placesIn(
       'tests, docs',
-      holdsPlace(
+      finder(
         new Map([
           ['tests/a.py', 'x'],
           ['tests_old.py', 'x'],

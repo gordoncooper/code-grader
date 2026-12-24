@@ -62,6 +62,8 @@ Where the picks come from:
 
 **An experiment has to work before it counts.** A refusal because of a mistyped option looks just like the refusal a grader hopes for. One nearly became a pass, and now the brief says so.
 
+**Asked for strictly, read kindly.** The brief shows one form for an answer line. What graders write is often a little different, and a finding must not get lost over a missing space. So the parser takes whatever can only mean one thing. Where it could mean two, it says what's wrong instead of guessing.
+
 **The tool quotes the code.** Graders cite `file:line`, and the report fetches the lines, hiding anything that looks like a secret. Nobody copies code out, so a quote can't be mistyped, and a line that doesn't exist or has nothing on it goes back to the grader. Of 525 findings in earlier sheets, 21 cited an empty line, nearly always one or two off. Comparing the words of a finding with the code around the line was tried too, and dropped: not one of the 17 alarms that we looked into was right. For saved answers, it fetches the lines from the commit that was graded.
 
 **One plain script.** `site/grader.js` is a classic script with no dependencies. The browser, Node and GitHub Actions all already have what runs it. It's built from `src/` by joining the modules, and a test keeps it current.

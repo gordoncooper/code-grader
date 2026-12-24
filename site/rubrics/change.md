@@ -10,14 +10,14 @@ Another question? [Is this good code?](https://gordoncooper.github.io/code-grade
 
 1. **Pick the kind:** service, web, library, cli, ml. A project can be several, or none.
 2. **Read** the change first, then the code around it. Leave out problems that were there before.
-3. **Run** the tests, if you can. Whose code is it? Running it means running whatever its author wrote. If it belongs to whoever asked you, or they already run it, go ahead. If it's somebody else's, only read it, unless they said that's fine or you work in a throwaway environment, such as a container with nothing of value in it; what needs running is then `skip | not run: somebody else's code`. Can't tell? Ask once. Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Does every documented option do something at all? Settle each doubt with a short script. Write down everything, small things too.
-4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it | how you know`. One line for a check with none: `id pass file | what you did and saw`.
+3. **Run** the tests, if you can. Whose code is it? Running it means running whatever its author wrote. If it belongs to whoever asked you, or they already run it, go ahead. If it's somebody else's, only read it, unless they said that's fine or you work in a throwaway environment, such as a container with nothing of value in it; what needs running is then `skip | not run: somebody else's code`. Can't tell? Ask once. Then try to break it, before you look at the checks. Take each function, option and route in turn: what if a value is exactly at the limit, missing, of the wrong type, huge or a duplicate? What if two options are used together, or it's called twice or out of order? What if the caller stops halfway, or two arrive at once? Does every documented option do something at all? Settle each doubt with a short script. Write everything down, however small.
+4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it | how you know`. One line for a check with none: `id pass file | what you ran or traced, and what came out`.
 
 ```
 repo: NAME @ COMMIT
 rubric: change
 kind: KINDS
-errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller | saw: pay with a card that is refused
+data-safe fail loss src/photos.py:41 | Two photos with one name: the second upload replaces the first | Give each file a name of its own | saw: upload two called a.jpg
 edge-cases part users src/cart.py:88 | A quantity of 0 is priced as 1 | Test for None instead of falsy | saw: price(item, 0)
 edge-cases note src/cart.py:102 | A name of 300 letters pushes the total off the receipt | Cut it at 60
 injection pass src/search.py | Followed the search text to the query; it is a parameter, and a quote in it did no harm
@@ -26,14 +26,14 @@ races na
 
 **Answers**
 - `pass`: it holds up, and you can show it: name the file, what you ran or traced, and what came out. "Looks fine" isn't an answer: check, or answer `skip`.
-- `note`: true but small. It takes an unusual setup to meet it, or it costs people a moment. It goes in the report and the check still passes. A wrong result without a warning, lost data or a security hole is never a note.
+- `note`: true but small. It takes an unusual setup, or costs people a moment. It's reported, and the check still passes. A wrong result without a warning, lost data or a security hole is never a note.
 - `part`: it breaks in one or two places away from the main path, and somebody will run into it: a wrong result, lost time, a way around it.
 - `fail`: ordinary use leads to it, it breaks in many places, or it's missing. Each check's *Fail* line says what the problem looks like; how often it's met decides between `part` and `fail`, for a blocker too.
 - `na`: it has nothing to apply to; say why, unless the check lists the reason. `skip`: you couldn't check it; say what stopped you.
 
 `note` or `part`? Go by how often it's met, not by how long you looked. Where a check has its own "Part:", use that.
 
-End a problem's line with how you know: `saw:` and what to do to see it happen, or `read` if you only read it in the code. Then whoever gets the report knows what to check first. A fix says in words what to change, and not which command to run.
+End a problem's line with how you know: `saw:` and what to do to see it happen, or `read` if you only read it in the code. A fix says in words what to change, and not which command to run.
 
 After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or a secret they'd miss), `users` (fail or mislead whoever uses it) or `upkeep` (make changes harder: tangled code, missing tests). Fixes go in that order.
 
@@ -58,7 +58,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 - **as-described** (5) Does the change do what it says? *Fail:* The description and the code disagree, or a case it should cover is missed. *How:* Read the description or commit messages first. Write down what must be true afterwards, then check each one.
 - **breaks-nothing** ⛔ (5) Does everything that relied on the old behavior still work? *Fail:* A caller, saved data, a setting or a client that worked before now breaks, and nothing says so. *How:* Search for every use of each function, field, option, route or file format that changed.
 - **edge-cases** (2) Does unusual but legal input work: zero, negative, empty, one, huge, Unicode, duplicates, time zones and clock changes? *Fail:* One of these gives a wrong answer, a hang or a crash in a core function. *How:* Try them on every core function with a short script, and both clock changes if it handles local time.
-- **data-safe** ⛔ (5) Does it keep the data people trust it with? *Fail:* A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word. (Part: only in an unusual setup. Doing the change that was asked for wrongly is a wrong result, not lost data.) *How:* Find every write and delete: what does it replace, and what happens on a second run? Try it with each option left out, and empty. Doesn't apply when: it keeps no data.
+- **data-safe** ⛔ (5) Does it keep the data people trust it with? *Fail:* Data it was given to keep (records, files, saved state such as checkpoints) is lost, overwritten, duplicated or corrupted in a supported use or by a default, and nothing says so. Losing it on the way in counts too. (Part: only in an unusual setup. Doing the change that was asked for wrongly is a wrong result, not lost data.) *How:* Find every write and delete: what does it replace, and what happens on a second run? Compare what goes in with what is kept. Try it with each option left out, and empty. Doesn't apply when: it keeps no data.
 - **races** (2) Can things overlap without breaking each other? *Fail:* Shared state is checked and then written with no lock, constraint or transaction, or a slow reply overwrites a newer one. *How:* Start it twice at once on the same files or rows. Look for temporary names that never change, and for a check with the write some lines later. Doesn't apply when: nothing runs at the same time, or the docs say plainly that it mustn't.
 
 **Secure**

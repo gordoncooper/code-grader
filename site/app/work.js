@@ -11,9 +11,9 @@ const {
   commitIn,
   customProblems,
   excerpt,
+  finder,
   grade,
   hasProblem,
-  holdsPlace,
   lineCounter,
   linkTo,
   parseAnswers,
@@ -179,18 +179,18 @@ export class Work {
 
   write(id, field, value) {
     const answer = this.answers.find((a) => a.id === id);
-    answer[field] = field === 'where' ? placesIn(value, this.#isFile) : value;
+    answer[field] = field === 'where' ? placesIn(value, this.#find) : value;
     this.keep();
   }
 
-  #isFile = (name) => holdsPlace(this.#texts)(name);
+  #find = (name) => finder(this.#texts)(name);
 
   /**
    * Takes in an answer sheet, with the kind and the rubric it names. An answer that doesn't hold up (no proof for a pass, a file
    * that isn't there) is left out, the way the command line refuses it. Says how many checks it marked, and what was wrong.
    */
   mark(text) {
-    const { head, answers } = parseAnswers(text, this.#isFile);
+    const { head, answers } = parseAnswers(text, this.#find);
     const { problem, kinds = this.kinds, rubric } = settingsIn(head);
     if (problem) return { problem, marked: 0, wrong: [] };
     const custom = rubric ? withRubric(this.custom, rubric) : this.custom;

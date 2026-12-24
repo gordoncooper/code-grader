@@ -61,6 +61,16 @@ December 2026. A well-known command-line server got an F (38) with 8.4, which se
 
 The three runs also found flaws in the commands themselves, all fixed: `run` took `shop@1.2.0 test` for "0 tests", and a Go folder without tests for no tests at all; the settings of a linter inside a bundled package counted as the project's own; `tests` put mistakes into code for another system.
 
+### The same find in the same place
+
+Version 8.5.1. Two graders of `ledger` had found the same lost data and filed it differently, which made a D and an F. That had happened before, with the same small model in version 7. The check for lost data now says that losing it on the way in counts, and `score` asks when a loss is filed elsewhere. The parser of answer sheets also takes lines that differ from the form we ask for, when they can only mean one thing.
+
+- **Two fresh Haiku agents on `ledger`, bugs planted:** both an F, and both a C (76) without the blocker. Both filed the dropped rows and the merged payments under `data-safe`. They found 8 of 8 and 7 of 8; the second missed what makes one test weak.
+- **Rounds with `score`:** one and two. The second round was for a check that had been forgotten, and none was about how a line looks.
+- **On 1,811 different answer lines from 89 earlier sheets,** 12 are read differently now. A reason is kept that used to get lost, a stray colon is gone, or an answer in a numbered list is seen.
+- **The question about lost data** would have come up for 4 of 27 earlier sheets that say what a problem can do. For those the answer is a quick no, since they were about money, secrets or a wrong message.
+- **What this doesn't show:** two runs, one project, one model. The agents may have done as well without the question, which neither of them got to see.
+
 ### Acting on a report
 
 A report can be wrong, and anybody can write a link that opens as one. So the list for an agent became findings to check instead of orders, and somebody else's code is only read unless running it is fine. Four fresh agents tried that:

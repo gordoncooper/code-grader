@@ -11,13 +11,13 @@ Another question? [Is this good code?](https://gordoncooper.github.io/code-grade
 1. **Pick the kind:** service, web, library, cli, ml. A project can be several, or none.
 2. **Read** all the source if it's under 3,000 lines. Otherwise about that much, starting with the biggest files that others depend on. Then the README and the tests.
 3. **Run** the tests and the README's first steps, if you can. Whose code is it? Running it means running whatever its author wrote. If it belongs to whoever asked you, or they already run it, go ahead. If it's somebody else's, only read it, unless they said that's fine or you work in a throwaway environment, such as a container with nothing of value in it; what needs running is then `skip | not run: somebody else's code`. Can't tell? Ask once.
-4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it | how you know`. One line for a check with none: `id pass file | what you did and saw`.
+4. **Answer** every check. One line per problem: `id answer harm file:line | what's wrong | how to fix it | how you know`. One line for a check with none: `id pass file | what you ran or traced, and what came out`.
 
 ```
 repo: NAME @ COMMIT
 rubric: quick
 kind: KINDS
-errors-surface fail loss src/pay.py:41 | A failed charge is logged and then reported as paid | Return the error to the caller | saw: pay with a card that is refused
+data-safe fail loss src/photos.py:41 | Two photos with one name: the second upload replaces the first | Give each file a name of its own | saw: upload two called a.jpg
 readable part upkeep src/cart.py:20 | save() also sends an email | Rename it or split it | read
 readable note src/cart.py:9 | `qty` is spelled `quantity` in one place | Use one of them
 main-paths pass src/pay.py | Traced checkout and refund by hand; both totals match the README
@@ -25,14 +25,14 @@ main-paths pass src/pay.py | Traced checkout and refund by hand; both totals mat
 
 **Answers**
 - `pass`: it holds up, and you can show it: name the file, what you ran or traced, and what came out. "Looks fine" isn't an answer: check, or answer `skip`.
-- `note`: true but small. It takes an unusual setup to meet it, or it costs people a moment. It goes in the report and the check still passes. A wrong result without a warning, lost data or a security hole is never a note.
+- `note`: true but small. It takes an unusual setup, or costs people a moment. It's reported, and the check still passes. A wrong result without a warning, lost data or a security hole is never a note.
 - `part`: it breaks in one or two places away from the main path, and somebody will run into it: a wrong result, lost time, a way around it.
 - `fail`: ordinary use leads to it, it breaks in many places, or it's missing. Each check's *Fail* line says what the problem looks like; how often it's met decides between `part` and `fail`, for a blocker too.
 - `na`: it has nothing to apply to; say why, unless the check lists the reason. `skip`: you couldn't check it; say what stopped you.
 
 `note` or `part`? Go by how often it's met, not by how long you looked. Where a check has its own "Part:", use that.
 
-End a problem's line with how you know: `saw:` and what to do to see it happen, or `read` if you only read it in the code. Then whoever gets the report knows what to check first. A fix says in words what to change, and not which command to run.
+End a problem's line with how you know: `saw:` and what to do to see it happen, or `read` if you only read it in the code. A fix says in words what to change, and not which command to run.
 
 After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or a secret they'd miss), `users` (fail or mislead whoever uses it) or `upkeep` (make changes harder: tangled code, missing tests). Fixes go in that order.
 
@@ -55,7 +55,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 **Works**
 - **runs** ⛔ (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
 - **main-paths** (5) Do the main things it does give the right result? *Fail:* An ordinary, documented use gives a wrong result. (Part: only with unusual input.) *How:* Trace the 2-3 main flows line by line. Write down what should come out before you run one, then compare. Check any table of constants against the standard it names.
-- **data-safe** ⛔ (5) Does it keep the data people trust it with? *Fail:* A supported use overwrites, drops, duplicates or corrupts kept data (records, files, saved state such as checkpoints), or a default does it without a word. (Part: only in an unusual setup. Doing the change that was asked for wrongly is a wrong result, not lost data.) *How:* Find every write and delete: what does it replace, and what happens on a second run? Try it with each option left out, and empty. Doesn't apply when: it keeps no data.
+- **data-safe** ⛔ (5) Does it keep the data people trust it with? *Fail:* Data it was given to keep (records, files, saved state such as checkpoints) is lost, overwritten, duplicated or corrupted in a supported use or by a default, and nothing says so. Losing it on the way in counts too. (Part: only in an unusual setup. Doing the change that was asked for wrongly is a wrong result, not lost data.) *How:* Find every write and delete: what does it replace, and what happens on a second run? Compare what goes in with what is kept. Try it with each option left out, and empty. Doesn't apply when: it keeps no data.
 
 **Secure**
 - **secrets** ⛔ (5) Is it free of working credentials? *Fail:* A real key, password or token is committed or sent to the browser, or a secret has a built-in value that a real deployment would use. *How:* A key that opens nothing outside the tests isn't one.

@@ -1,170 +1,12 @@
-// Turns answers into a grade. A grader writes one line per check, the scanner supplies the facts, and this does the rest.
-//
-//   check-id  fail|part  loss|users|upkeep  file:line, file:line  |  what's wrong  |  how to fix it
-//   check-id  note  file:line  |  what's wrong  |  how to fix it
-//   check-id  pass  file  |  what was done to check it, and what came out
-//   check-id  na|skip  |  why
-//
-// `loss`, `users` or `upkeep` is what the problem can do (HARM). Without it, what a problem with that check usually does.
-// The bars that split a line have a space on each side and aren't inside backticks, so `a | b` can be quoted.
-//
-// Two lines for the same check mean two problems, and the worse answer counts. A note is true but small: the check still passes.
-import { AREAS, CHECKS, HARM, KINDS, harmOf, isJudgment } from './checks.mjs';
-import { checksFor, isGentle, partsOf, questionOf, readRubric, rubricName, wordFor } from './rubrics.mjs';
+// Turns answers into a grade: the answers come from a sheet (answers.mjs), the scanner supplies the facts, and this does the rest.
+// Two answers for the same check mean two problems, and the worse one counts. A note is true but small: the check still passes.
+import { AREAS, HARM, harmOf, isJudgment } from './checks.mjs';
+import { checksFor, isGentle, partsOf, questionOf, rubricName, wordFor } from './rubrics.mjs';
+import { hasProblem, isBad, parsePlace } from './answers.mjs';
 import { factFor } from './facts.mjs';
 
 const RANK = { fail: 5, part: 4, pass: 3, note: 2, skip: 1, na: 0 };
-const LINE = /^[\s>*-]*[`*]*([a-z][a-z0-9-]*)[`*:]*\s+(pass|note|part|fail|na|n\/a|skip)\b[`*]*\s*(.*)$/i;
-const HARMS = new RegExp(`^[([\`*]*(${Object.keys(HARM).join('|')})[)\\]\`*]*[,:]?(?=\\s|$)\\s*`, 'i');
-const PLACE = /^(.+?)(?::(\d+)(?:-(\d+))?)?$/; // a file, a folder (src/ or .), or file:12-20
-const LIKE_A_PATH = /^[^\s:|]*[./][^\s:|]*$|^\w+file$/;
 const NEEDED = 0.75; // the share of points that must be answered before a letter means anything
-
-export function parsePlace(place) {
-  const m = PLACE.exec(place);
-  return m && { path: m[1], start: Number(m[2] ?? 0), end: Number(m[3] ?? m[2] ?? 0) };
-}
-
-/** The places named in `text`. A word counts when it looks like a path. When `isFile` knows it, any name counts, spaces and all. */
-export function placesIn(text, isFile = () => false) {
-  const known = (name) => isFile(parsePlace(name).path);
-  return text
-    .replace(/`/g, '')
-    .split(',')
-    .map((part) => part.trim().replace(/^\.\/(?=.)/, ''))
-    .filter(Boolean)
-    .flatMap((part) =>
-      known(part) ? [part] : part.split(/\s+/).filter((word) => known(word) || LIKE_A_PATH.test(parsePlace(word).path) || /\w:\d+$/.test(word)),
-    )
-    .map((place) => place.replace(/^\.\/(?=.)/, ''));
-}
-
-/** The parts of a line between its bars. A bar in code, as in `report | head -1`, is part of the code. */
-function partsIn(line) {
-  const hide = line.replace(/`[^`]*`/g, (code) => code.replace(/\|/g, '\0'));
-  return hide.split(/(?:^|\s)\|(?=\s|$)/).map((part) => part.replace(/\0/g, '|').trim());
-}
-
-/** How a grader knows about a problem, at the end of its line: `saw: what to do to see it`, or `read` for what is only read in the code. */
-const KNOWS = /^(saw|read)(?:$|:\s*)([^]*)$/i;
-
-export const hasProblem = (verdict) => ['fail', 'part', 'note'].includes(verdict);
-
-const IDS = new Set(CHECKS.map((c) => c.id));
-/** "The part about money" is prose. An answer names a check, or at least looks like one. */
-const isAnswer = (id, verdict, rest) => IDS.has(id) || id.includes('-') || /(^|\s)\|(\s|$)/.test(rest) || (verdict === 'na' && !rest);
-
-/** A word where the harm belongs, meant as one but not one: `lose`, `user`. */
-const nearlyHarm = (rest) => /^(lo|us|up)[a-z-]*(?=\s+\S*[./:])/i.exec(rest)?.[0];
-
-/** Read an answer sheet. Lines that aren't answers are ignored, so prose around it does no harm. `isFile` says which names are files. */
-export function parseAnswers(text, isFile) {
-  const head = {};
-  const answers = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const h = /^\s*(repo|kinds?|rubric)\s*:\s*(.+?)\s*$/i.exec(raw);
-    if (h) {
-      head[h[1].toLowerCase().replace('kinds', 'kind')] = h[2];
-      continue;
-    }
-    const m = LINE.exec(raw);
-    if (!m) continue;
-    const [id, verdict] = [m[1].toLowerCase(), m[2].toLowerCase().replace('n/a', 'na')];
-    if (!isAnswer(id, verdict, m[3])) continue;
-    const harm = hasProblem(verdict) && HARMS.exec(m[3]);
-    const [where = '', problem = '', ...rest] = partsIn(harm ? m[3].slice(harm[0].length) : m[3]);
-    const knows = hasProblem(verdict) ? KNOWS.exec(rest.at(-1) ?? '') : null;
-    const fix = (knows ? rest.slice(0, -1) : rest).join(' | ');
-    const how = knows && { how: knows[1].toLowerCase(), ...(knows[2] && { see: knows[2] }) };
-    const cited = placesIn(where, isFile);
-    const prose = cited.length === 0 && where && where !== '-' ? where : '';
-    const odd = hasProblem(verdict) && !harm && nearlyHarm(m[3]);
-    answers.push({ id, verdict, ...(harm && { harm: harm[1].toLowerCase() }), ...(odd && { odd }), where: cited, problem: problem || prose, fix, ...how });
-  }
-  return { head, answers };
-}
-
-/** The commit an answer sheet says it graded, if it does. */
-export const commitIn = (head) => /@\s*([0-9a-f]{7,64})\b/.exec(head.repo ?? '')?.[1];
-
-/** The kinds and the rubric an answer sheet names, or a sentence saying what's wrong with them. A rubric of the project's own is left out. */
-export function settingsIn(head) {
-  const kinds = head.kind?.split(/[,\s+]+/).filter((k) => k && k !== 'none');
-  const badKind = kinds?.find((k) => !Object.hasOwn(KINDS, k));
-  if (badKind) return { problem: `"${badKind}" isn't one of the kinds: ${Object.keys(KINDS).join(', ')}.` };
-  if (!head.rubric || /^own\b/.test(head.rubric)) return { kinds };
-  const { custom, problem } = readRubric(head.rubric);
-  return problem ? { problem } : { kinds, rubric: custom };
-}
-
-/** The cited lines, five at most, without the indent they share. */
-export function excerpt(lines, { start, end }) {
-  const cited = lines.slice(start - 1, Math.min(end, start + 4)).map((l) => l.slice(0, 160).trimEnd());
-  const indent = Math.min(...cited.filter(Boolean).map((l) => l.search(/\S/)));
-  return cited
-    .map((l) => l.slice(indent))
-    .join('\n')
-    .trimEnd();
-}
-
-/** Whether a name is a file or a folder with one in it. */
-export const holdsPlace = (texts) => (name) => texts.has(name) || (name !== '' && [...texts.keys()].some((f) => f.startsWith(`${name}/`)));
-
-/** Looks up a cited name in `texts` (path to text): its number of lines, Infinity for a folder or a file nobody read, null when there is none. */
-export const lineCounter = (texts) => (name) => {
-  if (texts.has(name)) return texts.get(name)?.split('\n').length ?? Infinity;
-  const folder = name.replace(/\/?$/, '/');
-  return name === '.' || [...texts.keys()].some((f) => f.startsWith(folder)) ? Infinity : null;
-};
-
-/** What is still wrong with one answer. */
-export function answerProblems({ id, verdict, where, problem, odd }, checks, lineCount) {
-  const check = checks.find((c) => c.id === id);
-  if (!check) {
-    return [`${id}: not a check for this project; ${hasProblem(verdict) ? 'move its problem to one that is, or it goes untold' : 'remove it'}`];
-  }
-  const wrong = {
-    "say why it doesn't apply": verdict === 'na' && !check.na && !problem,
-    'say what stopped you': verdict === 'skip' && !problem,
-    'say what is wrong': hasProblem(verdict) && !problem,
-    'name a file you checked': verdict === 'pass' && !where.length,
-    'a pass needs proof; after a |, say what you ran or traced and what came out': verdict === 'pass' && check.weight > 1 && problem.length < 15,
-    'a blocker needs the exact place it happens': check.blocker && verdict === 'fail' && !where.length,
-    [`"${odd}" isn't one of ${Object.keys(HARM).join(', ')}`]: Boolean(odd),
-  };
-  const misplaced = (lineCount ? where : []).flatMap((place) => {
-    const { path, end } = parsePlace(place);
-    const lines = lineCount(path);
-    if (lines === null) return [`no file called ${path}`];
-    return end > lines ? [`${path} has only ${lines} lines, not ${end}`] : [];
-  });
-  return [...Object.keys(wrong).filter((what) => wrong[what]), ...misplaced].map((what) => `${id}: ${what}`);
-}
-
-const NOTHING = /^[\s{}()[\];,]*$/;
-/** Findings that cite a line with nothing on it. That is how a line number that's off by one or two shows. */
-export const emptyPlaces = (answers, lineCount, codeAt) =>
-  answers
-    .filter((a) => hasProblem(a.verdict))
-    .flatMap(({ id, where }) => where.map((place) => ({ id, place, ...parsePlace(place) })))
-    .filter(({ place, path, start, end }) => start && Number.isFinite(lineCount(path)) && end <= lineCount(path) && NOTHING.test(codeAt(place)))
-    .map(({ id, place }) => `${id}: ${place} is an empty line; cite the one it's about, or only the file`);
-
-/** How many problems don't say how the grader knows about them. */
-export const withoutHow = (answers) => answers.filter((a) => ['fail', 'part'].includes(a.verdict) && !a.how).length;
-
-/** The checks a grader answers: all but those the scanner settled. */
-export const askedOf = (checks, facts, kinds) => checks.filter((c) => c.by !== 'scan' || !factFor(facts, c.id, kinds));
-
-/** What a grader still has to fix before the sheet can be trusted. `asked` are the checks that need an answer. */
-export function sheetProblems(answers, checks, lineCount, asked = askedOf(checks, {}, [])) {
-  const out = answers.flatMap((a) => answerProblems(a, checks, lineCount));
-  const lost = out.filter((p) => p.includes('no file called')).length;
-  if (lost > 5) out.unshift("most of the cited files aren't here: is this the project's folder?");
-  const missing = asked.filter((c) => !answers.some((a) => a.id === c.id)).map((c) => c.id);
-  if (missing.length) out.push(`not answered yet: ${missing.join(', ')}`);
-  return out;
-}
 
 /** The letters, best first, and the score that each one starts at. */
 export const RUNGS = [
@@ -191,7 +33,6 @@ function percent(results, strict, fixed = []) {
   return Math.round((100 * counted.reduce((n, r) => n + r.weight * (fixed.includes(r) ? 1 : worth(r.verdict, strict)), 0)) / points(counted));
 }
 
-const isBad = ({ verdict }) => verdict === 'fail' || verdict === 'part';
 const NEAR = 20; // lines that the code may have moved before a finding that was on purpose is asked about again
 
 /**
