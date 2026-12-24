@@ -231,7 +231,8 @@ test('the leads that matter most are shown, and the others are named', () => {
 
 test('the commands that run the tests are found where people look for them', () => {
   const found = (files) => project({ 'src/app.py': 'x = 1\n', 'tests/test_app.py': 'x = 1\n', ...files }).testCommands;
-  assert.deepEqual(found({}), ['python -m pytest'], 'what is usual, when nothing says');
+  assert.deepEqual(found({}), ['python -m pytest', 'python3 -m unittest'], 'what is usual, when nothing says');
+  assert.deepEqual(project({ 'app.py': 'x = 1\n', 'tests.py': 'x = 1\n' }).testCommands, ['python tests.py', 'python3 tests.py']);
   assert.deepEqual(
     found({ 'CONTRIBUTING.md': 'Run `.venv/bin/pytest tests/<file>` and `ci/all`. The word `pytest` is a tool.\n', 'ci/all': '#!/bin/sh\nmake\n' }),
     ['.venv/bin/pytest', 'pytest'],

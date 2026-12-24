@@ -6,9 +6,10 @@ import { textOfBytes } from './rubrics.mjs';
 export function sheetState({ repo, sha, change = null, kinds, custom, scanned, answers }) {
   const answered = new Set(answers.map((a) => a.id));
   const leads = Object.fromEntries(Object.entries(scanned.leads).filter(([id]) => !answered.has(id)));
+  const hinted = [...new Set([...(scanned.hinted ?? []), ...Object.keys(scanned.leads)])]; // for which checks there were leads at all
   const read = [...toRead(scanned.read), ...alsoRead(scanned.read)].map(({ path, lines, fixes, reaches }) => ({ path, lines, fixes, reaches }));
   const isCut = scanned.isCut || Object.keys(leads).length < Object.keys(scanned.leads).length;
-  return { repo, sha, change, kinds, custom, scanned: { ...scanned, leads, read, isCut }, answers };
+  return { repo, sha, change, kinds, custom, scanned: { ...scanned, leads, hinted, read, isCut }, answers };
 }
 
 export const through = async (stream, bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());

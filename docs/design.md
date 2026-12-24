@@ -42,7 +42,13 @@ Where the picks come from:
 
 **A pass has to be shown.** In testing, a small model gave a library an A because it passed checks it hadn't done. Now a pass must say what was run or traced. Without that, not looking is the best way to a good grade.
 
-**Look first, then answer.** A checklist narrows what a grader looks at. Tested on bugs that maintainers fixed later, graders with the checklist found fewer than an agent that was just told to review the code. So the brief now sends them to break the code before they see the checks, and then to file what they found.
+**Whatever can be run is run by a command.** Every grader ran the tests, looked for an audit tool and wrote down what came out, each in its own way. Two of them graded a web app without such a tool, and judged its dependencies from memory. The `run` command does those steps the same way for everybody. It reads the lock files of 11 ecosystems itself and asks osv.dev, which collects the lists of all of them, so no audit tool is needed. Many agents work in a sandbox that only lets the package registries through, so it asks those when osv.dev can't be reached. It drafts an answer only when it's plain: the tests pass, or something the project runs on has a hole that is rated high. A test that fails may be the machine's fault, so that is left to the grader. Packages from a private registry aren't looked up when the lock file says where they come from, because their names are nobody's business. Where the file doesn't say, there is `--offline`.
+
+**No linter inside.** Each language needs its own, most have to be downloaded, and hundreds of remarks about style would bury what matters. The project's own linter runs, or else the one that comes with the language, and its remarks are only hints.
+
+**Everybody can see who did the work.** On the site, a dot on each check is full when code answers it by itself, half when code settles a part or drafts the answer, a quarter when it only gives hints, and empty when an AI has to read. Of the 92 checks, 9 are full and 42 are empty. In six gradings of three projects, the graders reported 149 problems, and 8 of those were where the scanner had pointed for that check. So most of the work is reading, and saying otherwise would sell the scanner as more than it is.
+
+**Look first, then answer. A checklist narrows what a grader looks at. Tested on bugs that maintainers fixed later, graders with the checklist found fewer than an agent that was just told to review the code. So the brief now sends them to break the code before they see the checks, and then to file what they found.
 
 **Structure is looked for with names, imports, indents and history,** because every language has those. Nothing depends on one framework's way of doing things. A find is always a place to look, never a verdict: files that change together may be right to, and code that nothing names may be what a library is for.
 

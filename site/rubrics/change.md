@@ -52,7 +52,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 ## Checks (points in brackets)
 
 **Works**
-- **runs** ⛔ (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
+- **runs** ⛔ (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
 - **as-described** (5) Does the change do what it says? *Fail:* The description and the code disagree, or a case it should cover is missed. *How:* Read the description or commit messages first. Write down what must be true afterwards, then check each one.
 - **breaks-nothing** ⛔ (5) Does everything that relied on the old behavior still work? *Fail:* A caller, saved data, a setting or a client that worked before now breaks, and nothing says so. *How:* Search for every use of each function, field, option, route or file format that changed.
 - **edge-cases** (2) Does unusual but legal input work: zero, negative, empty, one, huge, Unicode, duplicates, time zones and clock changes? *Fail:* One of these gives a wrong answer, a hang or a crash in a core function. *How:* Try them on every core function with a short script, and both clock changes if it handles local time.

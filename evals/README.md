@@ -39,6 +39,22 @@ Version 8, December 2026. Each number is one fresh Sonnet agent. "Plain review" 
 - **A third of the bugs still get past any one grader.** Nobody found an option that breaks when it's `undefined`, a callback called twice, or a text treated as a list. For code that matters, run it twice.
 - **What this doesn't show:** the brief was changed after seeing the first round on these same projects, so new ones may go a little worse. The agents were told not to look anything up, but a model may remember some later fixes; that would help all three columns alike.
 
+## Version 8.4: what a command can take over
+
+December 2026. The `run` command runs the tests and the linter, looks up the dependencies and drafts those answers. One fresh Sonnet agent graded microblog in a hurry with it, the same task as the quick one below:
+
+| | Without `run` (8.3) | With it (8.4) |
+|---|:-:|:-:|
+| Steps | 17 | 12 |
+| Minutes | 4.1 | 2.4 |
+| Tokens, above what every agent starts with | 56k | 59k |
+| Grade | F | F |
+| Dependencies | failed from memory, "no audit tool was available" | failed on what the list says |
+
+- **It saves steps and time, not tokens.** Most of the reading is still the agent's. One run each, so take the numbers as a hint.
+- **It found two flaws of ours,** both fixed: `run` didn't see that a `tests.py` in the top folder holds the tests, and the checks didn't say where a container image belongs that can't be built. Two agents had failed the build for it, which is a blocker, and one the deployment.
+- **What code can settle is little.** Of the 149 problems that the six graders below reported, 8 were at a line that the scanner had pointed to for that check.
+
 ## Version 8.3: how much a `part` costs
 
 December 2026. A grade fell with the time somebody spent on it: two graders gave one project of 10,000 lines 83 and 76, and the one who looked for longer gave the 76. So `part` and `note` now go by how often people meet a problem, and `part` earns three quarters instead of half. The same answers, with both ways of counting:

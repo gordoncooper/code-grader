@@ -72,8 +72,9 @@ const works = [
   {
     id: 'runs',
     name: 'Builds and runs',
+    by: 'run',
     ask: 'Does it build or start, and do its own tests pass?',
-    fail: 'The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.)',
+    fail: "The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.)",
     look: "Run the documented build and test commands once. Can't run code? Answer skip.",
   },
   {
@@ -299,6 +300,7 @@ const secure = [
   {
     id: 'deps-safe',
     name: 'Safe dependencies',
+    by: 'run',
     ask: 'Are the dependencies and the runtime supported and free of known serious holes?',
     fail: 'A version in use has a known high-severity hole, or everything it says it runs on is past end of life.',
     look: "Run the ecosystem's audit command once. Development tools don't count. With no dependencies, judge the runtime alone. Support for old versions, next to current ones, is fine.",
@@ -401,6 +403,7 @@ const tested = [
   {
     id: 'tests-bite',
     name: 'Tests that catch breaks',
+    by: 'run',
     ask: 'Would the tests catch a break in the core?',
     fail: 'Fewer than half of the small mistakes put into the core make a test fail, or there are no tests. (Part: fewer than three quarters.)',
     look: 'In a copy, break 5 core functions one at a time and run the tests; the `tests` command does it for you. Leave out mistakes that make no difference.',
@@ -627,6 +630,7 @@ const kept = [
   {
     id: 'dev-setup',
     name: 'Setup for contributors',
+    by: 'scan',
     ask: 'Can a contributor, human or agent, set up and test it with documented commands?',
     fail: "The commands aren't written down, or one of them fails.",
     look: "Run them in a fresh environment on a current version of the language, with nothing in it that the docs don't mention.",
@@ -636,7 +640,7 @@ const kept = [
     name: 'Repeatable deploys',
     kinds: ['service', 'web'],
     ask: 'Can it be deployed by written or automated steps?',
-    fail: 'The steps are missing, or one of them fails.',
+    fail: "The steps are missing, or one of them fails, such as a container image that can't be built.",
   },
   {
     id: 'watched',

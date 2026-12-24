@@ -1,9 +1,10 @@
 // All rubrics: what each is for, and side by side, which one checks what.
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { RUBRIC, count } from './words.js';
+import { whoBar, whoMark } from './who.js';
+import { RUBRIC, WHO, asButtons, count } from './words.js';
 
-const { AREAS, CHECKS, RUBRICS, picksOf } = codeGrader;
+const { AREAS, CHECKS, RUBRICS, picksOf, whoAnswers, workShares } = codeGrader;
 const MEANS = { 5: 'Counts a lot', 2: 'Counts', 1: 'Counts a little' };
 
 export function tableView() {
@@ -23,9 +24,7 @@ export function tableView() {
       { class: 'shelf' },
       names.map((name) => shelfView(name, picks[name].size)),
     ),
-    h('h2', {}, 'Which rubric checks what'),
-    legend(),
-    h('div', { class: 'scroll', tabIndex: 0, role: 'region', 'aria-label': 'Table of rubrics' }, compareTable(names, picks)),
+    libraryView(names, picks),
   );
 }
 
@@ -57,7 +56,39 @@ function legend() {
   );
 }
 
-function compareTable(names, picks) {
+/** Every check there is: who answers it, and which rubrics ask it. Picking somebody shows only theirs. */
+function libraryView(names, picks) {
+  const shares = workShares(CHECKS);
+  const table = h('div', { class: 'scroll', tabIndex: 0, role: 'region', 'aria-label': 'Table of checks' });
+  const show = (who) => table.replaceChildren(compareTable(names, picks, who ? CHECKS.filter((c) => whoAnswers(c).who === who) : CHECKS));
+  const pick = (who, label, n) =>
+    h('label', {}, h('input', { type: 'radio', name: 'who', checked: !who, onchange: () => show(who) }), h('span', {}, `${label} `, h('b', {}, String(n))));
+  show();
+  return h(
+    'section',
+    { class: 'library' },
+    h('h2', {}, `All ${CHECKS.length} checks`),
+    h('p', {}, 'Code does what it can by itself, in about a second. An AI, or you, does what takes reading. The dot on each check shows who does the work.'),
+    whoBar(shares, Object.fromEntries(Object.entries(WHO).map(([who, { means }]) => [who, means]))),
+    h(
+      'fieldset',
+      { class: 'filter', 'aria-label': 'Whose checks to show' },
+      pick('', 'All', CHECKS.length),
+      Object.entries(shares).map(([who, n]) => pick(who, WHO[who].word, n)),
+    ),
+    legend(),
+    table,
+  );
+}
+
+/** What code does for a check, in words. */
+export function codeDoes(check) {
+  const { does, points } = whoAnswers(check);
+  const hints = points.length ? `Code points at lines that fit ${points.length > 1 ? 'one of these' : 'this'}: ${points.map((p) => `"${p}"`).join(', ')}.` : '';
+  return [...does, hints].filter(Boolean).join(' ') || 'Code has nothing to go on here: it takes reading.';
+}
+
+function compareTable(names, picks, checks) {
   const cell = (name, id) => {
     const pick = picks[name].get(id);
     if (!pick) return h('td');
@@ -68,13 +99,23 @@ function compareTable(names, picks) {
     h(
       'tr',
       {},
-      h('th', { scope: 'row' }, c.ask),
+      h(
+        'th',
+        { scope: 'row', 'aria-label': c.ask }, // a fold-out says nothing for itself
+        h(
+          'details',
+          {},
+          h('summary', {}, h('span', {}, c.ask), whoMark(whoAnswers(c).who)),
+          h('p', {}, codeDoes(c)),
+          h('p', {}, `It fails if: ${asButtons(c.fail)}`),
+        ),
+      ),
       names.map((name) => cell(name, c.id)),
     );
-  const area = ([id, name]) => [
-    h('tr', { class: 'area-row' }, h('th', { scope: 'rowgroup', colSpan: names.length + 1 }, name)),
-    ...CHECKS.filter((c) => c.area === id).map(row),
-  ];
+  const area = ([id, name]) => {
+    const rows = checks.filter((c) => c.area === id).map(row);
+    return rows.length ? [h('tr', { class: 'area-row' }, h('th', { scope: 'rowgroup', colSpan: names.length + 1 }, name)), ...rows] : [];
+  };
   const column = (name) => h('th', { scope: 'col' }, h('a', { href: `#r=${name}`, title: RUBRICS[name].asks }, icon(RUBRIC[name].icon), RUBRIC[name].name));
   return h(
     'table',

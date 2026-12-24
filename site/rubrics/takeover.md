@@ -51,7 +51,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 ## Checks (points in brackets)
 
 **Works**
-- **runs** ⛔ (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
+- **runs** ⛔ (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
 
 **Secure**
 - **deps-safe** (2) Are the dependencies and the runtime supported and free of known serious holes? *Fail:* A version in use has a known high-severity hole, or everything it says it runs on is past end of life. *How:* Run the ecosystem's audit command once. Development tools don't count. With no dependencies, judge the runtime alone. Support for old versions, next to current ones, is fine.

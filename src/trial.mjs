@@ -1,4 +1,6 @@
 // Tests a project's tests: puts one small mistake into the code, runs the tests, takes it out again, and says which ones got past.
+import { count } from './facts.mjs';
+
 const DIDNT_BUILD =
   /error\[E\d+\]|\bTS\d{4}:|\berror CS\d+|\berror: (cannot find symbol|incompatible types|variable .* might not)|could(n't| not) compile|compilation (failed|error)|\bSyntaxError\b|\[build failed\]|^e: .*\.kts?:|error: .*\bexpected\b.*\bbefore\b/im;
 // What the project's code gets to see of the environment: the names that say where things are and in which language. Leaving out what looks
@@ -102,7 +104,7 @@ export async function tryMistakes({ command, dir, mistakes, most, minutes, swapp
   return { first, tried };
 }
 
-export const seconds = (ms) => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} seconds` : `${Math.round(ms / 60_000)} minutes`);
+export const seconds = (ms) => (ms < 90_000 ? count(Math.max(1, Math.round(ms / 1000)), 'second') : `${Math.round(ms / 60_000)} minutes`);
 
 const change = ({ path, n, unit, was, now }) => `- \`${path}:${n}\` in ${unit.name}\n  - was: \`${was.trim()}\`\n  - now: \`${now.trim()}\``;
 

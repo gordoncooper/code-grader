@@ -1,5 +1,12 @@
 # Changelog
 
+## 8.4.0
+Code does more of the work, and shows how much.
+
+- **New command, `run`:** it runs the project's tests and its linter, looks its dependencies up in a list of known security holes, and drafts the answers that follow. Before, every grader did that by hand, and without an audit tool some judged the dependencies from memory. It reads the lock files of npm, Yarn, pnpm, Bun, Python, Rust, Go, Ruby, PHP, .NET, Dart, Java, Swift and Elixir, and needs no audit tool. The names and versions of the packages go to osv.dev, or to npm's and Python's registries where that can't be reached. Packages that a lock file says come from somewhere else are left out. Some files, such as `go.mod` and `requirements.txt`, don't say where a package comes from; then its name is sent too. `--offline` sends nothing.
+- **See who does the work.** Every check has a mark: code by itself, code and an AI, an AI with hints from code, or an AI alone. The rubrics page has a library of all 92 checks with what code does for each, and a graded sheet shows how many of its answers came from code.
+- **Setup steps are settled by code** when no document of the project says how to build or test it.
+
 ## 8.3.0
 Code Grader graded itself and got a C. This fixes what it found, in the tool and in its own instructions.
 

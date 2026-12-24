@@ -1,4 +1,4 @@
-// Code Grader 8.3.0. Built from src/ by build.mjs; don't edit. MIT license.
+// Code Grader 8.4.0. Built from src/ by build.mjs; don't edit. MIT license.
 // Node:    curl -fsSL https://gordoncooper.github.io/code-grader/grader.js | node - scan .
 // Browser: <script src="grader.js"></script>, then codeGrader.scan(files)
 (() => {
@@ -78,8 +78,9 @@ const works = [
   {
     id: 'runs',
     name: 'Builds and runs',
+    by: 'run',
     ask: 'Does it build or start, and do its own tests pass?',
-    fail: 'The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.)',
+    fail: "The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.)",
     look: "Run the documented build and test commands once. Can't run code? Answer skip.",
   },
   {
@@ -305,6 +306,7 @@ const secure = [
   {
     id: 'deps-safe',
     name: 'Safe dependencies',
+    by: 'run',
     ask: 'Are the dependencies and the runtime supported and free of known serious holes?',
     fail: 'A version in use has a known high-severity hole, or everything it says it runs on is past end of life.',
     look: "Run the ecosystem's audit command once. Development tools don't count. With no dependencies, judge the runtime alone. Support for old versions, next to current ones, is fine.",
@@ -407,6 +409,7 @@ const tested = [
   {
     id: 'tests-bite',
     name: 'Tests that catch breaks',
+    by: 'run',
     ask: 'Would the tests catch a break in the core?',
     fail: 'Fewer than half of the small mistakes put into the core make a test fail, or there are no tests. (Part: fewer than three quarters.)',
     look: 'In a copy, break 5 core functions one at a time and run the tests; the `tests` command does it for you. Leave out mistakes that make no difference.',
@@ -633,6 +636,7 @@ const kept = [
   {
     id: 'dev-setup',
     name: 'Setup for contributors',
+    by: 'scan',
     ask: 'Can a contributor, human or agent, set up and test it with documented commands?',
     fail: "The commands aren't written down, or one of them fails.",
     look: "Run them in a fresh environment on a current version of the language, with nothing in it that the docs don't mention.",
@@ -642,7 +646,7 @@ const kept = [
     name: 'Repeatable deploys',
     kinds: ['service', 'web'],
     ask: 'Can it be deployed by written or automated steps?',
-    fail: 'The steps are missing, or one of them fails.',
+    fail: "The steps are missing, or one of them fails, such as a container image that can't be built.",
   },
   {
     id: 'watched',
@@ -749,7 +753,7 @@ const CHECKS = [
 // `checks` lists them with their points: 5 for what decides the answer, 2 for what matters, 1 for polish. When one of the 5s
 // fails, the grade is a C at most. A `!` makes it a blocker: a confirmed fail there makes the whole grade an F. Checks for another kind of project are left out by themselves.
 
-const VERSION = '8.3.0';
+const VERSION = '8.4.0';
 const WEIGHTS = [1, 2, 5];
 const WORDS = { A: 'Yes', B: 'Mostly', C: 'Partly', D: 'Barely', F: 'No' };
 
@@ -2684,6 +2688,9 @@ const USUAL = [
   [/(^|\/)Cargo\.toml$/, 'cargo test'],
   [/(^|\/)(pytest\.ini|conftest\.py)$/, 'python -m pytest'],
   [/(^|\/)test_\w+\.py$/, 'python -m pytest'],
+  [/(^|\/)test_\w+\.py$/, 'python3 -m unittest'], // for who has no pytest, or no `python`
+  [/^tests?\.py$/, 'python tests.py'],
+  [/^tests?\.py$/, 'python3 tests.py'],
   [/(^|\/)\w+_spec\.rb$/, 'bundle exec rspec'],
   [/(^|\/)phpunit\.xml(\.dist)?$/, 'vendor/bin/phpunit'],
   [/(^|\/)gradlew$/, './gradlew test'],
@@ -2718,8 +2725,39 @@ function testCommands(all) {
   const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
     .filter((c) => isCommand(c) && isTest(c))
     .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
-  const usual = USUAL.filter(([file]) => all.some((f) => file.test(f.path))).map(([, command]) => command);
+  const usual = USUAL.flatMap(([file, command]) => {
+    const there = all.find((f) => file.test(f.path));
+    return there ? [command.replace('tests.py', there.path)] : [];
+  });
   return (found.length ? found : [...new Set(usual)]).slice(0, 3);
+}
+
+/** The checkers that come with a language, for a project that has none of its own. */
+const COMES_WITH_IT = [
+  [/(^|\/)go\.mod$/, 'go vet ./...'],
+  [/(^|\/)Cargo\.toml$/, 'cargo clippy --quiet'],
+  [/(^|\/)tsconfig\.json$/, 'npx --no-install tsc --noEmit'],
+];
+const CHANGES_FILES = /--(fix|write|apply|in-place|unsafe-fixes)\b|(?<![\w-])-w\b|\bfix\b/;
+const IS_LINTER =
+  /^((npx|bunx|uvx|uv run|poetry run|pipx run|bundle exec|composer|python3? -m|yarn|pnpm|bun run|npm run) )?(eslint|biome (check|lint|ci)|ruff check|flake8|pylint|mypy|pyright|golangci-lint run|go vet|staticcheck|cargo clippy|rubocop|standardrb|phpcs|phpstan|psalm|detekt|ktlint|swiftlint|dart analyze|flutter analyze|mix credo|tsc|lint|typecheck|vendor\/bin\/(phpcs|phpstan|psalm))\b/;
+const LINT_SCRIPT = /^(lint|typecheck|type-check|check-types|tsc|check:?(lint|types?|style|format))$/;
+
+/** A command that lints without changing anything: { command, isOwn }. The project's own, or else one that comes with the language. */
+function lintCommand(files) {
+  const manifest = files.find((f) => f.path === 'package.json')?.text;
+  const scripts = [...(/"scripts"\s*:\s*\{([^]*?)\}/.exec(manifest ?? '')?.[1] ?? '').matchAll(/"([\w:-]+)"\s*:\s*"((?:[^"\\]|\\.)*)"/g)];
+  const script = scripts.find(([, name, does]) => LINT_SCRIPT.test(name) && !CHANGES_FILES.test(does));
+  if (script) return { command: `npm run ${script[1]}`, isOwn: true };
+  const makefile = files.find((f) => /^(GNU)?[Mm]akefile$/.test(f.path))?.text;
+  const inCI = files
+    .filter((f) => CI_FILE.test(f.path) && f.text)
+    .flatMap((f) => workLines(f.text.replace(triggerOf(f.text), '')).map((l) => l.replace(/^[\s-]*(run|script|command):\s*(?![|>])/, '').trim()));
+  const linter = inCI.find((c) => IS_LINTER.test(c) && !CHANGES_FILES.test(c) && !/\$|[|<>\\]|&&/.test(c));
+  if (linter) return { command: linter, isOwn: true };
+  if (/^lint\s*:/m.test(makefile ?? '')) return { command: 'make lint', isOwn: true };
+  const usual = COMES_WITH_IT.find(([file]) => files.some((f) => file.test(f.path)));
+  return usual ? { command: usual[1], isOwn: false } : null;
 }
 
 /** Whether a CI file leaves work to a workflow in another repo, which nobody can read from here. */
@@ -2760,6 +2798,50 @@ function styleKept(files) {
   return (config ?? inBuild)
     ? verdict('part', "A formatter or linter is set up, but CI doesn't seem to run it", [(config ?? inBuild).path])
     : verdict('fail', 'No formatter or linter is set up');
+}
+
+const TELLS_HOW = /\.(md|mdx|markdown|rst|txt|adoc|org|textile|rdoc)$|(^|\/)(README|CONTRIBUTING|INSTALL|HACKING|DEVELOPMENT)$/i;
+const TELLS_WHAT_WAS = /(^|\/)(change(log|s)?|history|news|releases?|requirements|licen[cs]e|authors)[^/]*$/i;
+/** Commands that set up a clone of a project, start it or build it. `npm install NAME` isn't one: that is how others use it. */
+const SETS_UP_CLONE = new RegExp(
+  [
+    /\b(npm|pnpm|yarn|bun) (ci|install|i)(\s+-\S+)*\s*($|[`"'&;)#])|^\s*(\$ )?yarn\s*$|\b(npm|pnpm|yarn|bun)( run)? (start|dev|build|develop)\b/,
+    /\bpip3? install\b.*\s(-e|-r|\.(\s|$))|\bsetup\.py\b|\b(uv|poetry|pdm|pipenv|hatch|bundle|composer|mix|flutter|dart|stack|cabal) (sync|install|run|env|exec|deps\.get|pub get|compile|build)\b/,
+    /\b(cargo|go|dotnet|swift|zig|sbt|mill|mvnw?|gradlew?) (build|run|compile|package|assemble|clean|restore)\b|\bcargo install --path\b|\b(mvnw?|gradlew?) install\b/,
+    /\b(cmake|meson|bazel|ninja|autoreconf)\b|\.\/configure\b|^\s*(\$ )?make\b|`make\b|\bdocker(-| )compose\b|\bdocker (build|run)\b/,
+    /\bflask (run|db|--)|\brails (s|server|db)\b|\bmanage\.py \w|\bartisan \w|\bgit clone\b|\bdevcontainer\b|\bnix(-shell| develop)\b|(^|[`\s])(\.\/)?(bin|scripts?|tools)\/[\w-]+/,
+  ]
+    .map((r) => r.source)
+    .join('|'),
+);
+/** A heading of a part for people who work on the project. What it says may be fine; only a reader can tell. */
+const FOR_CONTRIBUTORS_BELOW = /\b(contribut|develop(ment|ing)|hacking|build(ing)?\b|test(s|ing)\b|set.?up)/i;
+const LINKS = /!?\[(?:[^\][]|\[[^\][]*\])*\](?:\(([^)\s]*)[^)]*\)|\[[^\][]*\])/g; // [text](place) and [text][name], also around a picture
+const LONGEST = 300; // characters of a line to look at
+
+/** Whether a document may tell how to work on the project. Badges, and commands that are only the words of a link, say nothing. */
+function mayTellHow({ path, text }) {
+  if (/(^|\/)(contributing|development|developing|hacking)[^/]*$/i.test(path)) return true;
+  // A line at a time, and not all of a long one: these patterns take forever on a file that was made for it.
+  const lines = text.split('\n').flatMap((l) => (l.trim() ? [l.slice(0, LONGEST)] : []));
+  return lines.some((line, i) => {
+    const leadsThere = [...line.matchAll(LINKS)].some(([link, to = '']) => !link.startsWith('!') && /contribut|develop|hacking/i.test(to));
+    const said = line.replace(LINKS, '');
+    const isHeading = /^(#+|=+)\s/.test(said) || /^(={3,}|-{3,}|~{3,})\s*$/.test(lines[i + 1] ?? '');
+    return leadsThere || SETS_UP_CLONE.test(said) || runsTests(said) || (isHeading && FOR_CONTRIBUTORS_BELOW.test(said));
+  });
+}
+
+/** How to work on it: settled only when no document says anything about it. Whether the commands are right takes running them. */
+function setupTold(files) {
+  const docs = files.filter((f) => f.text && TELLS_HOW.test(f.path) && !TELLS_WHAT_WAS.test(f.path) && !isTest(f.path));
+  if (docs.some(mayTellHow)) return null;
+  const note = docs.length ? 'No document has a command that sets it up, builds it or tests it' : 'No document says how to set it up or test it';
+  return verdict(
+    'fail',
+    note,
+    docs.slice(0, 1).map((f) => f.path),
+  );
 }
 
 // ---------- src/facts.mjs ----------
@@ -2928,6 +3010,7 @@ function factsOf({ files, code, source, commits, now }) {
     'one-home': duplication(source),
     'one-style': styleKept(files),
     ci: continuousTests(files),
+    'dev-setup': setupTold(files),
     'locked-deps': lockedVersions(files, code),
     license: licensed(files),
     'report-holes': holesReportable(files),
@@ -3348,6 +3431,68 @@ function spread(all, n) {
     for (const g of groups.values()) if (g[round] && picked.length < n) picked.push(g[round]);
   }
   return picked;
+}
+
+// ---------- src/who.mjs ----------
+// Who answers a check: code by itself, code and an AI together, an AI with hints from code, or an AI alone. The website shows it, so
+// everybody can see where the work is.
+
+/** What code does to settle a check by itself. */
+const SETTLES = {
+  'has-tests': 'counts the lines of tests and of source',
+  'small-units': 'measures every function',
+  'one-style': 'looks for a formatter or linter, and for CI that runs it',
+  ci: 'reads what CI runs, and when',
+  'locked-deps': 'looks for files that lock the versions',
+  license: 'looks for a license file',
+  alive: 'reads the dates of the commits',
+  shared: 'counts who made the commits',
+  'report-holes': 'looks for a security policy',
+};
+/** What it settles in clear cases only. */
+const SETTLES_WHEN_CLEAR = {
+  'one-home': 'fails this when more than 4% of the lines are copies',
+  'dev-setup': 'fails this when no document says how to build or test it',
+};
+/** What the commands `run` and `tests` find out. */
+const RUNS = {
+  runs: 'runs the tests and drafts the answer',
+  'deps-safe': 'looks every locked version up in a list of known security holes',
+  'tests-bite': 'puts small mistakes into the code and counts how many the tests notice',
+};
+/** What the scanner points at by looking at more than a line: in shape.mjs, drift.mjs and reach.mjs, and for versioning in git. */
+const POINTS_AT = {
+  boundaries: ['files that import each other', 'very large files', 'files with many others on both sides', 'pages that ask the database'],
+  readable: ['conditions and loops deep inside each other'],
+  flow: ['conditions and loops deep inside each other'],
+  'one-home': ['functions with the same steps under other names', 'helpers written again in another file'],
+  consistent: ['names in two styles'],
+  'easy-to-change': ['files that keep changing together'],
+  'no-dead-weight': ['files and functions that nothing uses'],
+  'tests-bite': ['files that no test names'],
+  'docs-true': ["files and options in the documents that aren't there"],
+  'dev-setup': ["commands in the documents that aren't there"],
+  settings: ['settings that no document mentions'],
+  versioning: ['public names that the latest release took away'],
+};
+
+/**
+ * { who, does, points }. `who` is `code`, `both` (code settles a part of it or drafts the answer), `hints` (code only points at lines that
+ * may matter) or `ai`. `does` says what code does, in a sentence each, and `points` names what it points at.
+ */
+function whoAnswers({ id }) {
+  const own = (all) => (Object.hasOwn(all, id) ? [all[id]].flat() : []);
+  const does = [SETTLES, SETTLES_WHEN_CLEAR, RUNS].flatMap(own).map((what) => `Code ${what}.`);
+  const points = [...new Set([...LEADS.filter((l) => l.check === id).map((l) => l.means), ...own(POINTS_AT)])];
+  const who = own(SETTLES).length ? 'code' : does.length ? 'both' : points.length ? 'hints' : 'ai';
+  return { who, does, points };
+}
+
+/** How many checks each of them answers: { code, both, hints, ai }. */
+function workShares(checks) {
+  const shares = { code: 0, both: 0, hints: 0, ai: 0 };
+  for (const check of checks) shares[whoAnswers(check).who] += 1;
+  return shares;
 }
 
 // ---------- src/scan.mjs ----------
@@ -4079,6 +4224,7 @@ function brief(
     change = null,
     isChosen = false,
     scoreCommand = `${COMMAND} score answers.txt`,
+    runCommand = `${COMMAND} run .`,
     testsCommand = `${COMMAND} tests "COMMAND"`,
     leadsCommand = `${COMMAND} scan . --leads ID`,
   } = {},
@@ -4130,7 +4276,7 @@ ${change ? 'Read the diff first, then only what you need around it.' : readingLi
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
 
 ## 2. Run
-Run the tests once${commandsIn(scanned)}, and the README's first steps. Work in a copy, and keep your own tokens and keys out of what you run: \`env -i HOME="$HOME" PATH="$PATH" COMMAND\` does that. If something fails for want of a setting, add that one back, unless it's a key.${canTryTests ? `\n\nDo the tests notice a mistake? In the copy, run \`${testsCommand}\` with the quickest command that runs the tests and nothing else: a check that a build is up to date, or a linter, fails on any change. It puts up to 12 small mistakes into the code, one at a time, and says which got past. That takes 12 test runs, without your keys; \`--minutes N\` stops it sooner. In a big project, take one core part at a time: only the tests for that part, and \`--in\` with its folder or file. Add up what the runs say: 9 of 12 and 5 of 12 make 14 of 24.` : ''}${hunt.length ? `\n\n${hunt.join('\n\n')}` : ' When a check hangs on a doubt, settle it with a five-line script.'}
+Work in a copy, with the project's packages installed. There, \`${runCommand}\` runs the tests${commandsIn(scanned)} and a linter, looks the dependencies up in a public list of known security holes (that sends their names and versions; \`--offline\` doesn't), and drafts the answers that follow. The project's code sees none of your keys that way. For what you run yourself, leave them out too: \`env -i HOME="$HOME" PATH="$PATH" COMMAND\`, and add a setting back if something fails for want of it, unless it's a key. Then try the README's first steps.${canTryTests ? `\n\nDo the tests notice a mistake? In the copy, run \`${testsCommand}\` with the quickest command that runs the tests and nothing else: a check that a build is up to date, or a linter, fails on any change. It puts up to 12 small mistakes into the code, one at a time, and says which got past. That takes 12 test runs, without your keys; \`--minutes N\` stops it sooner. In a big project, take one core part at a time: only the tests for that part, and \`--in\` with its folder or file. Add up what the runs say: 9 of 12 and 5 of 12 make 14 of 24.` : ''}${hunt.length ? `\n\n${hunt.join('\n\n')}` : ' When a check hangs on a doubt, settle it with a five-line script.'}
 
 ## 3. Answer
 ${hunt.length ? 'First put each problem on your list under the check it fits, then answer the checks that are left. ' : ''}One line per problem: \`id answer${gentle ? '' : ' harm'} file:line | what's wrong | how to fix it\`. One line for a check with none: \`id pass file | what you did and saw\`. Save it as a text file, outside the project if you can:
@@ -4234,6 +4380,11 @@ function chosenPart({ chosen, idleChoices }) {
   return lines.length || idle.length ? `\n## On purpose\n${intro}${[...lines, ...idle].join('\n')}\n\n` : '';
 }
 
+const byCode = ({ results }) => {
+  const settled = results.filter((r) => r.by === 'scan').length;
+  return settled ? `${settled} of ${results.length} checks answered by code · ` : '';
+};
+
 /** The report, as Markdown. `codeAt(place, check)` returns the cited lines, so nobody has to copy them out. */
 function report(g, { codeAt = () => '' } = {}) {
   const byId = new Map(g.results.map((r) => [r.id, r]));
@@ -4276,7 +4427,7 @@ ${g.areas.map((a) => `| ${a.name} | ${bar(a.score)} |`).join('\n')}
 
 ${(RUBRICS[g.rubric].praiseFirst ? [heldUp, toFix] : [toFix, heldUp]).join('\n\n')}
 ${small.length ? `\n## Small things\nTrue, but they cost no points.\n\n${small.join('\n')}\n` : ''}
-${chosenPart(g)}${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · [how grades work](${SITE}${pageOf(g.rubric)})*
+${chosenPart(g)}${aside.length ? `**Not checked:** ${aside.join(', ')}\n\n` : ''}${na.length ? `**Doesn't apply:** ${na.join(', ')}\n\n` : ''}*Code Grader ${VERSION} · ${g.rubric} rubric${g.strict ? ', strict' : ''} · ${g.kinds.join(', ') || 'any kind'} · ${g.answered}% of points answered · ${byCode(g)}[how grades work](${SITE}${pageOf(g.rubric)})*
 `;
 }
 
@@ -4357,9 +4508,10 @@ const rubricList = () =>
 function sheetState({ repo, sha, change = null, kinds, custom, scanned, answers }) {
   const answered = new Set(answers.map((a) => a.id));
   const leads = Object.fromEntries(Object.entries(scanned.leads).filter(([id]) => !answered.has(id)));
+  const hinted = [...new Set([...(scanned.hinted ?? []), ...Object.keys(scanned.leads)])]; // for which checks there were leads at all
   const read = [...toRead(scanned.read), ...alsoRead(scanned.read)].map(({ path, lines, fixes, reaches }) => ({ path, lines, fixes, reaches }));
   const isCut = scanned.isCut || Object.keys(leads).length < Object.keys(scanned.leads).length;
-  return { repo, sha, change, kinds, custom, scanned: { ...scanned, leads, read, isCut }, answers };
+  return { repo, sha, change, kinds, custom, scanned: { ...scanned, leads, hinted, read, isCut }, answers };
 }
 
 const through = async (stream, bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
@@ -4643,6 +4795,7 @@ class Swapper {
 
 // ---------- src/trial.mjs ----------
 // Tests a project's tests: puts one small mistake into the code, runs the tests, takes it out again, and says which ones got past.
+
 const DIDNT_BUILD =
   /error\[E\d+\]|\bTS\d{4}:|\berror CS\d+|\berror: (cannot find symbol|incompatible types|variable .* might not)|could(n't| not) compile|compilation (failed|error)|\bSyntaxError\b|\[build failed\]|^e: .*\.kts?:|error: .*\bexpected\b.*\bbefore\b/im;
 // What the project's code gets to see of the environment: the names that say where things are and in which language. Leaving out what looks
@@ -4746,7 +4899,7 @@ async function tryMistakes({ command, dir, mistakes, most, minutes, swapper, nod
   return { first, tried };
 }
 
-const seconds = (ms) => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} seconds` : `${Math.round(ms / 60_000)} minutes`);
+const seconds = (ms) => (ms < 90_000 ? count(Math.max(1, Math.round(ms / 1000)), 'second') : `${Math.round(ms / 60_000)} minutes`);
 
 const change = ({ path, n, unit, was, now }) => `- \`${path}:${n}\` in ${unit.name}\n  - was: \`${was.trim()}\`\n  - now: \`${now.trim()}\``;
 
@@ -4789,6 +4942,571 @@ function trialReport({ tried, command, ms, unsaved, after = 0 }) {
     `For other mistakes than these, add \`--after ${after + tried.length}\`. Runs add up: 9 of 12 and 5 of 12 make 14 of 24.`,
   ];
   return `${parts.filter(Boolean).join('\n\n')}\n`;
+}
+
+// ---------- src/deps.mjs ----------
+// What a project depends on, read from the files that lock its versions, for every ecosystem that has such a file. Each reader gives
+// { name, version, isDev, isPrivate }. `isDev` is true for what only development needs, false for what it runs on, and undefined when the
+// file doesn't say. `isPrivate` is for packages that the file says aren't from the public registry: their names are nobody else's
+// business. go.mod, pom.xml, gradle.lockfile and the files of .NET don't say, and nor does requirements.txt without an index of its own.
+
+const json = (text) => JSON.parse(text);
+const all = (text, pattern) => [...text.matchAll(pattern)];
+const isFrom = (address, ...hosts) =>
+  !address || hosts.some((host) => new RegExp(`^[a-z+]*https?://(?:[\\w-]+\\.)*${host.replaceAll('.', '\\.')}[/:]`).test(address));
+const FROM_NPM = ['npmjs.org', 'yarnpkg.com', 'npmmirror.com'];
+
+function packageLock(text) {
+  const { packages, dependencies } = json(text);
+  if (packages)
+    return Object.entries(packages)
+      .filter(([at, p]) => at.includes('node_modules/') && !p.link)
+      .map(([at, p]) => ({
+        name: p.name ?? at.split('node_modules/').pop(),
+        version: p.version,
+        isDev: Boolean(p.dev || p.devOptional),
+        isPrivate: !isFrom(p.resolved, ...FROM_NPM),
+      }));
+  const nested = (deps) =>
+    Object.entries(deps ?? {}).flatMap(([name, d]) => [
+      { name, version: d.version, isDev: Boolean(d.dev), isPrivate: !isFrom(d.resolved, ...FROM_NPM) },
+      ...nested(d.dependencies),
+    ]);
+  return nested(dependencies);
+}
+
+const yarnLock = (text) =>
+  text
+    .split(/\n(?=\S)/)
+    .map((block) => ({
+      name: /^"?(@?[^@"\s]+)@/.exec(block)?.[1],
+      version: /^ {2}version:? "?([^"\s]+)"?$/m.exec(block)?.[1],
+      isPrivate: !isFrom(/^ {2}resolved "([^"]+)"/m.exec(block)?.[1], ...FROM_NPM) || /@(workspace|patch|link|file|portal):/.test(block.split('\n')[0]),
+    }))
+    .filter((p) => p.version !== '0.0.0-use.local');
+
+/** The files with [[package]] blocks: Cargo, Poetry, uv and PDM. */
+const tomlLock = (registry) => (text) =>
+  text
+    .split(/^\[\[package\]\]\s*$/m)
+    .slice(1)
+    .map((block) => {
+      const said = (key) => new RegExp(`^${key}\\s*=\\s*"([^"]*)"`, 'm').exec(block)?.[1];
+      const groups = said('category') ?? /^groups\s*=\s*\[([^\]]*)\]/m.exec(block)?.[1];
+      const source = /^source\s*=\s*(.+)$/m.exec(block)?.[1] ?? /^\[package\.source\]\s*([^[]*)/m.exec(block)?.[1];
+      return {
+        name: said('name'),
+        version: said('version'),
+        isDev: groups === undefined ? undefined : !/main|default/.test(groups),
+        isPrivate: registry ? !source?.includes(registry) : Boolean(source) && !source.includes('pypi.org'),
+      };
+    });
+
+const requirements = (text, path) =>
+  all(text, /^[ \t]*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*==\s*([\w.!+-]*\w)(?![\w.*])/gm).map(([, name, version]) => ({
+    name,
+    version,
+    isDev: /dev|test|lint|doc/i.test(path.split('/').pop()),
+    isPrivate: /^[ \t]*--(extra-)?index-url\s+(?!https:\/\/pypi\.org)/m.test(text),
+  }));
+
+const pnpmLock = (text) =>
+  all(text, /^ {2}['"]?\/?(@?[^@\s'"]+)[@/](\d[^:('"\s]*)(?:\([^:]*\))?['"]?:(?:\n(?: {4}.*)?)*/gm).map(([block, name, version]) => ({
+    name,
+    version,
+    isDev: /^ {4}dev: true/m.test(block) || undefined,
+    isPrivate: !isFrom(/tarball: ([^,}\s]+)/.exec(block)?.[1], ...FROM_NPM),
+  }));
+
+const bunLock = (text) =>
+  all(text, /^ {4}"[^"]+": \["(@?[^@"]+)@(\d[^"]*)"(?:, "([^"]*)")?/gm).map(([, name, version, address]) => ({
+    name,
+    version,
+    isPrivate: !isFrom(address, ...FROM_NPM),
+  }));
+
+/** One part for each place that gems come from. */
+const gemLock = (text) =>
+  all(text, /^GEM\n([^]*?)(?=\n\S|$(?![^]))/gm).flatMap(([, part]) => {
+    const isPrivate = !isFrom(/^ {2}remote: (\S+)/m.exec(part)?.[1], 'rubygems.org');
+    return all(part, /^ {4}([\w.-]+) \((\d[\w.]*)[^)]*\)$/gm).map(([, name, version]) => ({ name, version, isPrivate }));
+  });
+
+/** Files that lock versions, by the name that osv.dev has for the ecosystem. */
+const LOCKS = [
+  ['npm', /(^|\/)\.?(package-lock|npm-shrinkwrap)\.json$/, packageLock],
+  ['npm', /(^|\/)yarn\.lock$/, yarnLock],
+  ['npm', /(^|\/)pnpm-lock\.yaml$/, pnpmLock],
+  ['npm', /(^|\/)bun\.lock$/, bunLock],
+  ['PyPI', /(^|\/)requirements[^/]*\.(txt|lock)$/, requirements],
+  ['PyPI', /(^|\/)(poetry|uv|pdm)\.lock$|(^|\/)pylock[^/]*\.toml$/, tomlLock()],
+  [
+    'PyPI',
+    /(^|\/)Pipfile\.lock$/,
+    (text) =>
+      ['default', 'develop'].flatMap((group) =>
+        Object.entries(json(text)[group] ?? {}).map(([name, p]) => ({ name, version: p.version?.replace(/^==/, ''), isDev: group === 'develop' })),
+      ),
+  ],
+  ['crates.io', /(^|\/)Cargo\.lock$/, tomlLock('github.com/rust-lang/crates.io-index')],
+  [
+    'Go',
+    /(^|\/)go\.mod$/,
+    (text) =>
+      all(text.replace(/^[ \t]*(replace|exclude|retract)\b[^(\n]*(\([^)]*\))?.*$/gm, ''), /^[ \t]*(?:require\s+)?([\w.-]+\.[\w-]+\/\S+)\s+v(\S+)/gm).map(
+        ([, name, version]) => ({ name, version, isDev: false }),
+      ),
+  ],
+  ['RubyGems', /(^|\/)Gemfile\.lock$/, gemLock],
+  [
+    'Packagist',
+    /(^|\/)composer\.lock$/,
+    (text) =>
+      ['packages', 'packages-dev'].flatMap((group) =>
+        (json(text)[group] ?? []).map((p) => ({
+          name: p.name,
+          version: p.version?.replace(/^v/, ''),
+          isDev: group === 'packages-dev',
+          isPrivate: !isFrom(p['notification-url'], 'packagist.org'),
+        })),
+      ),
+  ],
+  [
+    'NuGet',
+    /(^|\/)packages\.lock\.json$/,
+    (text) =>
+      Object.values(json(text).dependencies ?? {}).flatMap((deps) =>
+        Object.entries(deps)
+          .filter(([, d]) => d.type !== 'Project')
+          .map(([name, d]) => ({ name, version: d.resolved })),
+      ),
+  ],
+  [
+    'NuGet',
+    /\.(cs|fs|vb)proj$/,
+    (text) => all(text, /<PackageReference\s+Include="([^"]+)"\s+Version="(\d[^"*]*)"/g).map(([, name, version]) => ({ name, version, isDev: false })),
+  ],
+  [
+    'Pub',
+    /(^|\/)pubspec\.lock$/,
+    (text) =>
+      all(text, /^ {2}(\w+):\n((?: {4}.*\n)*)/gm).map(([, name, block]) => ({
+        name,
+        version: /^ {4}version: "?([^"\s]+)/m.exec(block)?.[1],
+        isDev: /dependency: "direct dev"/.test(block) || undefined,
+        isPrivate: !/source: hosted/.test(block) || !/url: "https:\/\/pub\.(dev|dartlang\.org)"/.test(block),
+      })),
+  ],
+  [
+    'Maven',
+    /(^|\/)gradle\.lockfile$/,
+    (text) =>
+      all(text, /^([\w.-]+:[\w.-]+):([^=\s]+)=(.*)$/gm).map(([, name, version, used]) => ({
+        name,
+        version,
+        isDev: !/(^|,)(compile|runtime)Classpath/.test(used),
+      })),
+  ],
+  [
+    'Maven',
+    /(^|\/)pom\.xml$/,
+    (text) =>
+      all(text, /<dependency>((?:(?!<dependency>)[^])*?)<\/dependency>/g).map(([, block]) => {
+        const said = (tag) => new RegExp(`<${tag}>\\s*([^<$]+?)\\s*</${tag}>`).exec(block)?.[1];
+        return { name: `${said('groupId')}:${said('artifactId')}`, version: said('version'), isDev: said('scope') === 'test' };
+      }),
+  ],
+  [
+    'SwiftURL',
+    /(^|\/)Package\.resolved$/,
+    (text) =>
+      (json(text).pins ?? json(text).object?.pins ?? []).map((p) => ({
+        name: (p.location ?? p.repositoryURL).replace(/^https?:\/\/|\.git$/g, ''),
+        version: p.state.version,
+      })),
+  ],
+  ['Hex', /(^|\/)mix\.lock$/, (text) => all(text, /^[ \t]*"[^"]+": \{:hex, :(\w+), "([^"]+)"/gm).map(([, name, version]) => ({ name, version }))],
+];
+
+/** What a project itself says it runs on, for the ecosystems whose lock files don't always say what is only for development. */
+const NEEDED_IN = {
+  npm: [/(^|\/)package\.json$/, (text) => Object.keys({ ...json(text).dependencies, ...json(text).optionalDependencies, ...json(text).peerDependencies })],
+  PyPI: [
+    /(^|\/)pyproject\.toml$/,
+    (text) => {
+      const project = /^\[project\]\n((?:(?!\[[\w."-]+\]).*\n?)*)/m.exec(text)?.[1] ?? '';
+      const listed = /^dependencies\s*=\s*\[((?:[^\][]|\[[^\][]*\])*)\]/m.exec(project)?.[1] ?? '';
+      const poetry = /^\[tool\.poetry\.dependencies\]\n((?:(?!\[).*\n?)*)/m.exec(text)?.[1] ?? '';
+      return [...all(listed, /["']\s*([\w.-]+)/g), ...all(poetry, /^(?!python\b)([\w.-]+)\s*=/gm)].map((m) => m[1]);
+    },
+  ],
+  'crates.io': [
+    /(^|\/)Cargo\.toml$/,
+    (text) =>
+      all(text, /^\[(?:[\w.'()= "-]+\.)?dependencies\]\n((?:(?!\[).*\n?)*)/gm).flatMap(([, block]) => all(block, /^([\w-]+)\s*[.=]/gm).map((m) => m[1])),
+  ],
+};
+const sameName = (name) => name.toLowerCase().replace(/[_.]/g, '-');
+
+/** Files that lockedIn can use: those that lock versions, and those that say what the project needs. */
+const isAboutPackages = (path) =>
+  isOwn(path) && !isTest(path) && !isAside(path) && (LOCKS.some(([, file]) => file.test(path)) || Object.values(NEEDED_IN).some(([file]) => file.test(path)));
+
+/** The names a project says it needs, by ecosystem. Nothing for an ecosystem without such a file, or with one that can't be read. */
+function neededIn(files) {
+  const needed = {};
+  for (const [ecosystem, [file, read]] of Object.entries(NEEDED_IN)) {
+    const lists = files.filter((f) => file.test(f.path)).map((f) => tryTo(() => read(f.text.replaceAll('\r\n', '\n'))));
+    if (lists.length && !lists.includes(null)) needed[ecosystem] = new Set(lists.flat().map(sameName));
+  }
+  return needed;
+}
+
+function tryTo(read) {
+  try {
+    return read();
+  } catch {
+    return null; // damaged, or of a kind that isn't known yet
+  }
+}
+
+/** Every version that these files lock, once: [{ ecosystem, name, version, isDev, isPrivate, path }]. A file that can't be read is left out. */
+function lockedIn(files) {
+  const found = new Map();
+  const needed = neededIn(files);
+  /** When the lock file doesn't say: a project that needs nothing has only tools, and what it names itself it needs. */
+  const isTool = ({ name, isDev }, names) => isDev ?? (names && (names.size === 0 || (names.has(sameName(name)) ? false : undefined)));
+  for (const { path, text, cite = path } of files) {
+    for (const [ecosystem, file, read] of LOCKS) {
+      const packages = file.test(path) ? (tryTo(() => read(text.replaceAll('\r\n', '\n'), path)) ?? []) : [];
+      for (const p of packages) {
+        if (!p.name || !/^\d/.test(p.version ?? '')) continue;
+        const key = `${ecosystem} ${p.name} ${p.version}`;
+        const before = found.get(key);
+        const isDev = isTool(p, needed[ecosystem]);
+        found.set(key, {
+          ecosystem,
+          name: p.name,
+          version: p.version,
+          isPrivate: Boolean(p.isPrivate),
+          path: before?.path ?? cite,
+          isDev: before ? before.isDev && isDev : isDev,
+        }); // needed by one is needed
+      }
+    }
+  }
+  return [...found.values()];
+}
+
+// ---------- src/holes.mjs ----------
+// Which locked versions have a known security hole. osv.dev collects the lists of every ecosystem, so one address does for all of them.
+// Some sandboxes let nothing out but the package registries; two of those, npm's and Python's, have the same lists for their own packages.
+const OSV = 'https://api.osv.dev/v1';
+const NPM = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk';
+const BATCH = 500; // packages in one question
+const DETAILS = 300; // holes to read up on
+const ONE_BY_ONE = 150; // packages to ask PyPI about, which takes a question each
+
+const LEVELS = ['critical', 'high', 'moderate', 'low'];
+const levelOf = (word) => ({ medium: 'moderate' })[word?.toLowerCase()] ?? LEVELS.find((level) => level === word?.toLowerCase()) ?? null;
+const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+const nameFor = (ids) => ids.find((id) => id.startsWith('CVE-')) ?? ids.find((id) => id.startsWith('GHSA-')) ?? ids[0];
+
+/** One entry for each hole: lists copy from each other, so the same one comes under several names. What any of them knows is kept. */
+function merged(found) {
+  const holes = [];
+  for (const { ids, ...hole } of found) {
+    const same = holes.find((h) => h.pkg === hole.pkg && h.ids.some((id) => ids.includes(id)));
+    if (!same) holes.push({ ids: [...ids], ...hole });
+    else {
+      same.ids = [...new Set([...same.ids, ...ids])];
+      for (const key of ['level', 'title', 'fixedIn']) same[key] ||= hole[key];
+    }
+  }
+  return holes.map(({ ids, ...hole }) => ({ ...hole, id: nameFor(ids) }));
+}
+
+/** What osv.dev knows; null when it can't be reached. */
+function fromOsv(packages, ask) {
+  const hits = [];
+  for (const some of chunks(packages, BATCH)) {
+    const queries = some.map(({ ecosystem, name, version }) => ({ package: { ecosystem, name }, version }));
+    const [answer] = ask([`${OSV}/querybatch`], { queries });
+    if (!Array.isArray(answer?.results)) return null;
+    answer.results.forEach((r, i) => (r?.vulns ?? []).forEach(({ id }) => hits.push({ pkg: some[i], id })));
+  }
+  hits.sort((a, b) => Boolean(a.pkg.isDev) - Boolean(b.pkg.isDev)); // when there are too many to read up on, those that matter come first
+  const wanted = [...new Set(hits.map((h) => h.id))].slice(0, DETAILS);
+  const details = new Map(ask(wanted.map((id) => `${OSV}/vulns/${encodeURIComponent(id)}`)).flatMap((d) => (d?.id ? [[d.id, d]] : [])));
+  return hits.flatMap(({ pkg, id }) => {
+    const d = details.get(id) ?? {};
+    if (d.withdrawn) return [];
+    const events = (d.affected ?? []).filter((a) => a.package?.name === pkg.name).flatMap((a) => (a.ranges ?? []).flatMap((r) => r.events ?? []));
+    const fixes = events.map((e) => e.fixed).filter((v) => /^\d/.test(v ?? ''));
+    return [{ pkg, ids: [id, ...(d.aliases ?? [])], title: d.summary ?? '', level: levelOf(d.database_specific?.severity), fixedIn: fixes.join(' or ') }];
+  });
+}
+
+const numbers = (version) =>
+  version
+    .replace(/^[v=\s]+/, '')
+    .split(/[-+]/)[0]
+    .split('.')
+    .map(Number);
+function compare(a, b) {
+  const [x, y] = [numbers(a), numbers(b)];
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return b.includes('-') - a.includes('-'); // 2.0.0-beta comes before 2.0.0
+}
+/** The version of a package that has none of these holes any more, if the lists say. */
+function goodVersion({ version }, holes) {
+  const each = holes.map((h) =>
+    h.fixedIn
+      .split(' or ')
+      .filter((v) => v && compare(v, version) > 0)
+      .sort(compare)
+      .at(0),
+  );
+  return each.includes(undefined) ? '' : each.sort(compare).at(-1);
+}
+
+/** Whether a version is in a range as npm's list writes them: `>=1.0.0 <1.2.6 || =2.0.0`. */
+const isInRange = (version, range) =>
+  range.split('||').some((part) =>
+    [...part.matchAll(/(>=|<=|>|<|=)?\s*(\d[\w.+-]*)/g)].every(([, sign = '=', limit]) => {
+      const order = compare(version, limit);
+      return { '>=': order >= 0, '<=': order <= 0, '>': order > 0, '<': order < 0, '=': order === 0 }[sign];
+    }),
+  );
+
+function fromNpm(packages, ask) {
+  const versions = {};
+  for (const { name, version } of packages) (versions[name] ??= []).push(version);
+  const [answer] = ask([NPM], versions);
+  if (!answer || typeof answer !== 'object') return null;
+  return packages.flatMap((pkg) =>
+    (Object.hasOwn(answer, pkg.name) ? answer[pkg.name] : [])
+      .filter((a) => isInRange(pkg.version, a.vulnerable_versions))
+      .map((a) => ({
+        pkg,
+        ids: [a.url.split('/').pop()],
+        title: a.title,
+        level: levelOf(a.severity),
+        fixedIn: /<\s*(\d[\w.]*)\s*$/.exec(a.vulnerable_versions)?.[1] ?? '',
+      })),
+  );
+}
+
+const firstSentence = (text) =>
+  text
+    .replace(/^#+.*$/gm, '')
+    .trim()
+    .split(/(?<=\.)\s|\n\n/)[0];
+
+function fromPyPI(packages, ask) {
+  const some = packages.slice(0, ONE_BY_ONE);
+  const answers = ask(some.map(({ name, version }) => `https://pypi.org/pypi/${encodeURIComponent(name)}/${encodeURIComponent(version)}/json`));
+  if (!answers.some((a) => Array.isArray(a?.vulnerabilities))) return null;
+  return answers.flatMap((a, i) =>
+    (a?.vulnerabilities ?? [])
+      .filter((v) => !v.withdrawn)
+      .map((v) => ({
+        pkg: some[i],
+        ids: [v.id, ...v.aliases],
+        title: v.summary ?? firstSentence(v.details ?? ''),
+        level: null,
+        fixedIn: v.fixed_in.join(' or '),
+      })),
+  );
+}
+
+const REGISTRIES = { npm: fromNpm, PyPI: fromPyPI };
+
+/**
+ * Looks up packages: { holes, asked, from, missed }. A hole is { pkg, id, title, level, fixedIn }, the worst first, where `level` is null
+ * when the list has none. `asked` counts the packages looked up, `from` says where, and `missed` names the ecosystems nobody could be asked about.
+ * `ask(addresses, body)` returns what each address says as JSON, and null for one that didn't answer.
+ */
+function knownHoles(packages, ask) {
+  const order = (hole) => Number(Boolean(hole.pkg.isDev)) * 10 + (hole.level ? LEVELS.indexOf(hole.level) : 1.5);
+  const sorted = (found) => merged(found).sort((a, b) => order(a) - order(b));
+  const osv = fromOsv(packages, ask);
+  if (osv) return { holes: sorted(osv), asked: packages.length, from: ['osv.dev'], missed: [] };
+  const out = { found: [], asked: 0, from: [], missed: [] };
+  for (const ecosystem of new Set(packages.map((p) => p.ecosystem))) {
+    const mine = packages.filter((p) => p.ecosystem === ecosystem);
+    const found = REGISTRIES[ecosystem]?.(mine, ask);
+    if (!found) out.missed.push(ecosystem);
+    else {
+      out.found.push(...found);
+      out.asked += ecosystem === 'PyPI' ? Math.min(mine.length, ONE_BY_ONE) : mine.length;
+      out.from.push(`the ${ecosystem} registry`);
+    }
+  }
+  return { holes: sorted(out.found), asked: out.asked, from: out.from, missed: out.missed };
+}
+
+// ---------- src/run.mjs ----------
+// What running it says: the tests, a linter, and whether the dependencies have known security holes. It drafts the answers that follow
+// from that and leaves the rest open. The project's own code runs here, so it gets none of the caller's keys.
+
+const LINT_MINUTES = 5;
+const LAST_LINES = 12;
+const NOT_THERE =
+  /command not found|: not found|not recognized as an internal|cannot find (module|package)|no module named|could not determine executable|(is|are) not installed|no such (file or directory|command)|missing script|ERR_MODULE_NOT_FOUND/i;
+const NO_TESTS = /no tests? (ran|found|specified|collected)|no test files|\b0 (passing|passed|tests?|examples?|specs?)\b|ran 0 tests/i;
+const SAYS_HOW_MANY = /\b\d+\b.*\b(pass(ed|ing)?|ok|tests?|specs?|examples?|assertions?)\b|\b(pass(ed)?|tests?|ok)\b\W.*\b\d+\b/i;
+const SHOWN = 12; // packages to name
+
+const plainText = (output) => output.replace(/\x1b\[[\d;]*[A-Za-z]/g, '').trimEnd();
+const lastLines = (output) =>
+  plainText(output)
+    .split('\n')
+    .filter((l) => l.trim())
+    .slice(-LAST_LINES)
+    .map((l) => `    ${l.slice(0, 200)}`)
+    .join('\n');
+const howMany = (output) =>
+  plainText(output)
+    .split('\n')
+    .filter((l) => SAYS_HOW_MANY.test(l))
+    .pop()
+    ?.trim()
+    .slice(0, 120) ?? '';
+
+/** Runs the first of these commands that this machine can run: { command, ok, ms, late, output, isMissing }. When it can run none, the first says why. */
+async function firstThatRuns(commands, minutes, { dir, node, running, wanted }) {
+  let missing = null;
+  for (const command of commands) {
+    node.say(`Running ${command}`);
+    const run = await runTests(command, dir, minutes * 60_000, node, running, wanted);
+    const isMissing = !run.ok && !run.late && NOT_THERE.test(run.output);
+    if (!isMissing || running.isOver) return { command, ...run, isMissing };
+    missing ??= { command, ...run, isMissing };
+  }
+  return missing;
+}
+
+function testsSay(run, where) {
+  if (!run) return { text: 'No command was found that runs them. If you know one: `--tests "COMMAND"`.' };
+  const { command, ok, late, ms, output, isMissing } = run;
+  const words = howMany(output);
+  if (ok && NO_TESTS.test(output) && !/[1-9]\d* (passing|passed)/i.test(output))
+    return { text: `\`${command}\` ended well, but it seems to have run no tests:\n\n${lastLines(output)}` };
+  if (ok) {
+    const passed = `\`${command}\` passes in ${seconds(ms)}${words ? `: ${words}` : ''}`;
+    return { text: `${passed}.`, answer: `runs pass ${where} | ${oneLine(passed).replaceAll(' | ', ' / ')}` };
+  }
+  if (late)
+    return { text: `\`${command}\` was still running after ${seconds(ms)}. Give it more time with \`--minutes\`, or name a quicker one with \`--tests\`.` };
+  const why = isMissing
+    ? "Something it needs isn't there. Install the project's packages the way it says, then run this again."
+    : "Is that the code, or this machine? Only the code counts: then it's `runs fail`, with the file and line at fault.";
+  return { text: `\`${command}\` fails after ${seconds(ms)}. ${why}\n\n${lastLines(output)}` };
+}
+
+function linterSays(run, isOwn) {
+  if (!run) return 'None of its own was found, and none comes with the language.';
+  const whose = isOwn ? '' : ' No linter of its own was found, so this is the one that comes with the language.';
+  if (run.ok) return `\`${run.command}\` has nothing to say.${whose}`;
+  if (run.isMissing) return `\`${run.command}\` isn't installed here.`;
+  if (run.late) return `\`${run.command}\` was still running after ${seconds(run.ms)}.`;
+  return `\`${run.command}\` complains.${whose} None of this is a problem by itself; it may point at one:\n\n${lastLines(run.output)}`;
+}
+
+/** A title from somebody else's list, for one part of an answer line. */
+const titleOf = ({ title }) => oneLine(title).slice(0, 140).replaceAll(' | ', ' / ');
+const isSerious = ({ level }) => level === 'critical' || level === 'high';
+
+/** The holes by package, the worst package first. */
+function byPackage(holes) {
+  const groups = new Map();
+  for (const hole of holes) groups.set(hole.pkg, [...(groups.get(hole.pkg) ?? []), hole]);
+  return [...groups].map(([pkg, list]) => ({ pkg, list }));
+}
+
+function packageLine({ pkg, list }) {
+  const [worst, ...more] = list;
+  const use = { true: ', only for development', false: '', undefined: ', maybe only for development' }[pkg.isDev];
+  const good = goodVersion(pkg, list);
+  const others = more.length ? `, and ${more.length} more` : '';
+  return `- ${pkg.name} ${pkg.version}${use}: ${worst.level ?? 'not rated'}, ${titleOf(worst) || 'no title'} (${worst.id})${others}.${good ? ` Fixed in ${good}.` : ''}`;
+}
+
+/** The answer that follows from the holes when it's plain: a serious one in something it runs on, or none that could be. */
+function verdictOn(holes, looked, path) {
+  const serious = holes.filter((h) => isSerious(h) && h.pkg.isDev === false);
+  if (serious.length) {
+    const [{ pkg, list }, ...others] = byPackage(serious);
+    const names = others.slice(0, 3).map((g) => `${g.pkg.name} ${g.pkg.version}`);
+    const good = goodVersion(pkg, list);
+    const says = `${pkg.name} ${pkg.version} has a known hole, rated ${list[0].level}: ${titleOf(list[0])} (${list[0].id})${names.length ? `; also ${names.join(', ')}` : ''}`;
+    return `deps-safe fail ${pkg.path} | ${says} | ${good ? `Move to ${pkg.name} ${good}` : `Replace ${pkg.name}`}`;
+  }
+  const isHarmless = holes.every((h) => h.pkg.isDev || (h.level && !isSerious(h)));
+  return isHarmless ? `deps-safe pass ${path} | ${looked}: ${holes.length ? 'no serious known hole in anything it runs on' : 'none has a known hole'}` : '';
+}
+
+/** What the lists of known holes say about the locked versions, with an answer when it's plain. */
+function dependenciesSay(files, { isOffline, node }) {
+  const locked = lockedIn(files);
+  const open = locked.filter((p) => !p.isPrivate);
+  const runtime = 'Whether the language version it runs on is still supported is yours to check.';
+  if (!locked.length)
+    return {
+      text: `No file here locks any versions, so there is nothing to look up. With dependencies, install them and use the ecosystem's own audit command. ${runtime}`,
+    };
+  if (isOffline) return { text: `Not looked up, because of \`--offline\`: ${count(open.length, 'package')}.` };
+  const { holes, asked, from, missed } = knownHoles(open, node.ask);
+  const paths = [...new Set(open.map((p) => p.path))];
+  const left = [
+    missed.length && `Nobody could be asked about ${missed.join(' and ')}: osv.dev can't be reached from here. Use the ecosystem's own audit command.`,
+    locked.length > open.length &&
+      `${count(locked.length - open.length, 'package')} that didn't come from the public registry, such as its own, ${locked.length - open.length === 1 ? "wasn't" : "weren't"} looked up.`,
+  ].filter(Boolean);
+  if (!asked) return { text: left.join(' ') };
+  const looked = `${count(asked, 'package')} from ${paths.slice(0, 3).join(', ')}, looked up at ${from.join(' and ')}`;
+  const tail = [...left, runtime].join(' ');
+  const answer = missed.length ? '' : verdictOn(holes, looked, paths[0]);
+  if (!holes.length) return { text: `${looked}: none has a known hole. ${tail}`, answer };
+  const groups = byPackage(holes);
+  const more = groups.length > SHOWN ? `\n- And ${groups.length - SHOWN} more` : '';
+  const doubt = answer
+    ? ''
+    : ' Only a serious hole in something it runs on fails `deps-safe`. Which of these are only for development, and how bad are those that nobody rated here? osv.dev/vulnerability/ID says.';
+  return {
+    text: `${looked}. Known holes in ${groups.length} of them:\n${groups.slice(0, SHOWN).map(packageLine).join('\n')}${more}\n\n${tail}${doubt}`,
+    answer,
+  };
+}
+
+/**
+ * Runs all three and tells what came out. `scanned` is the scan, `files` the ones about packages, and `asked` the ids of the checks that
+ * need an answer. `tests` and `lint` are the commands to try.
+ */
+async function runReport({ dir, scanned, files, asked, tests, lint, minutes, wanted, isOffline, trialCommand }, node, running = {}) {
+  const at = { dir, node, running, wanted };
+  const testRun = await firstThatRuns(tests, minutes, at);
+  const lintRun = running.isOver ? null : await firstThatRuns(lint ? [lint.command] : [], LINT_MINUTES, at);
+  if (running.isOver) return null;
+  node.say('Looking up the dependencies');
+  const where = scanned.facts['has-tests']?.where[0] ?? scanned.read[0]?.path ?? '.';
+  const [ran, deps] = [testsSay(testRun, where), dependenciesSay(files, { isOffline, node })];
+  const drafts = [ran.answer, deps.answer].filter((a) => a && asked.has(a.split(' ')[0]));
+  const next =
+    testRun?.ok && asked.has('tests-bite') && scanned.size.testLines > 0
+      ? `Next, do the tests notice a mistake? \`${trialCommand.replace('COMMAND', testRun.command)}\` puts 12 small ones into the code, one at a time. That takes about ${seconds(Math.max(1000, testRun.ms) * 13)}.`
+      : '';
+  return [
+    '# What running it says',
+    `**Tests:** ${ran.text}`,
+    `**Linter:** ${linterSays(lintRun, lint?.isOwn)}`,
+    `**Dependencies:** ${deps.text}`,
+    drafts.length && `## For the answer sheet\nTake these over if you agree:\n\n${drafts.join('\n')}`,
+    next,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 // ---------- src/project.mjs ----------
@@ -4999,7 +5717,7 @@ function gitSays({ gitSays: words }) {
 // The command line: what each command takes, does and says. What touches git is in project.mjs; what the commands need from Node comes in
 // through nodeTools. The rest of the code is pure, but for the two modules behind `tests`.
 
-const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
+const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, and sends nothing anywhere but what "run" says.
 
   scan [DIR]            print the brief: what to read, what to answer, and what's already settled
       --since REF       grade only what this branch changed since it left REF (with the change rubric)
@@ -5012,6 +5730,12 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
       --page FILE       also write a small HTML page that opens the filled-in sheet on the website
   check [DIR]           for CI: score the saved answers against the code as it is now
       --min LETTER      exit 1 below this grade, or when there are no saved answers
+  run [DIR]             run the project's tests and linter, look its dependencies up in a list of known security holes, and draft
+                        those answers; it sends the names and versions of the packages to osv.dev or their public registry
+      --tests "COMMAND" run this instead of the test command it finds
+      --minutes N       stop the tests after this long (10 when left out)
+      --env A,B         let the project's code see these settings too; it gets the usual ones only, and none of your keys
+      --offline         look nothing up, so send nothing
   tests "COMMAND" [DIR] test the tests: break the code in small ways, one at a time, run COMMAND, and say which ones it missed
       --in PATH         only break this file or folder
       --minutes N       stop after this long (10 when left out)
@@ -5028,8 +5752,8 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
 
 Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, accept, skip, weights, add and checks.`;
 
-const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'after', 'env', 'minutes', 'page', 'leads'];
-const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'help', 'version'];
+const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'after', 'env', 'minutes', 'page', 'leads', 'tests'];
+const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'offline', 'help', 'version'];
 
 function parseArgs(argv) {
   const flags = {};
@@ -5170,7 +5894,8 @@ function runScan([dir = '.'], flags, node) {
       change: note,
       isChosen,
       scoreCommand: `${node.command} score answers.txt${where}`,
-      testsCommand: `${node.command} tests "COMMAND"`, // for the copy, and there it is the current folder
+      runCommand: `${node.command} run .${isTheirs || !changesRubric(custom) ? '' : ` --rubric ${rubricCode(custom)}`}`, // for the copy, and there it is the current folder
+      testsCommand: `${node.command} tests "COMMAND"`,
       leadsCommand: `${node.command} scan ${asWord(dir)} --leads ID`,
     }),
   };
@@ -5259,13 +5984,63 @@ function runCheck([dir = '.'], flags, node) {
   };
 }
 
+const minutesIn = (flags) => {
+  const minutes = Number(flags.minutes ?? 10);
+  return minutes > 0 ? minutes : refuse('--minutes takes a number above 0.');
+};
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+const TOO_BIG = 30_000_000; // bytes of a lock file
+
+/** The files that say what a project depends on. The scan leaves lock files out. Without one of npm's, what is installed says the same. */
+function aboutPackages(project, { fs, path }) {
+  const read = (name) => {
+    const full = path.join(project.dir, name);
+    return fs.existsSync(full) && fs.statSync(full).size < TOO_BIG ? fs.readFileSync(full, 'utf8') : null;
+  };
+  const files = project.files.filter((f) => isAboutPackages(f.path)).map((f) => ({ path: f.path, text: f.text ?? read(f.path) }));
+  const hasNpm = files.some((f) => /(lock|shrinkwrap)[^/]*$/.test(f.path) && /(package-lock|shrinkwrap|yarn|pnpm|bun)/.test(f.path));
+  const installed = !hasNpm && files.some((f) => f.path === 'package.json') && read('node_modules/.package-lock.json');
+  return [...files.filter((f) => f.text), ...(installed ? [{ path: 'node_modules/.package-lock.json', cite: 'package.json', text: installed }] : [])];
+}
+
+/** Runs the project's own tests and linter and looks its dependencies up: what a grader would otherwise do by hand. */
+async function runRun([dir = '.'], flags, node) {
+  const minutes = minutesIn(flags);
+  const project = openProject(dir, node);
+  const { custom, kinds } = settle(project, flags, node);
+  const scanned = scanProject(project, kinds, custom);
+  const running = {};
+  const stop = () => {
+    running.isOver = true;
+    running.stop?.();
+  };
+  SIGNALS.forEach((name) => process.on(name, stop));
+  try {
+    const about = {
+      dir,
+      scanned,
+      files: aboutPackages(project, node),
+      asked: new Set(askedOf(checksFor({ kinds: scanned.kinds, custom }), scanned.facts, scanned.kinds).map((c) => c.id)),
+      tests: flags.tests ? [flags.tests] : scanned.testCommands,
+      lint: lintCommand(project.files),
+      minutes,
+      wanted: flags.env?.split(',') ?? [],
+      isOffline: Boolean(flags.offline),
+      trialCommand: `${node.command} tests "COMMAND"${dir === '.' ? '' : ` ${asWord(dir)}`}`,
+    };
+    const text = await runReport(about, node, running);
+    return text ? { text } : { note: 'Stopped.\n', code: 1 };
+  } finally {
+    SIGNALS.forEach((name) => process.off(name, stop));
+  }
+}
+
 const MISTAKES = 12;
 
 /** Breaks the code in small ways to see whether the tests notice. The only command that changes files or runs the project's code. */
 async function runTrial([command, dir = '.'], flags, node) {
   if (!command) refuse('Which command runs the tests? For example: tests "npm test"');
-  const minutes = Number(flags.minutes ?? 10);
-  if (!(minutes > 0)) refuse('--minutes takes a number above 0.');
+  const minutes = minutesIn(flags);
   if (!/^\d+$/.test(flags.after ?? 0)) refuse('--after takes a whole number.');
   const root = openProject(dir, node).git('rev-parse', '--show-toplevel')?.trim() || node.fs.realpathSync(dir);
   const swapper = new Swapper(node, node.path.join(node.tmp, `code-grader-${node.hash('sha1', root).slice(0, 12)}.json`));
@@ -5281,8 +6056,7 @@ async function runTrial([command, dir = '.'], flags, node) {
     running.stuck = swapper.undo();
     swapper.end();
   };
-  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-  signals.forEach((name) => process.on(name, stop));
+  SIGNALS.forEach((name) => process.on(name, stop));
   try {
     if (stuck) refuse(`An earlier run was killed halfway. ${stuck}\nPut it right, then run this again.`);
     const { text = '', note = '', code = 0 } = await trial({ command, dir, minutes, flags, swapper, running }, node);
@@ -5293,7 +6067,7 @@ async function runTrial([command, dir = '.'], flags, node) {
   } finally {
     swapper.undo();
     swapper.end();
-    signals.forEach((name) => process.off(name, stop));
+    SIGNALS.forEach((name) => process.off(name, stop));
   }
 }
 
@@ -5337,6 +6111,7 @@ const COMMANDS = {
   scan: [runScan, 1, ['since', 'answers', 'leads', 'json', 'rubric', 'strict', 'kind']],
   score: [runScore, 2, ['json', 'save', 'page', 'rubric', 'strict', 'kind']],
   check: [runCheck, 1, ['min', 'rubric', 'strict', 'kind']],
+  run: [runRun, 1, ['tests', 'minutes', 'env', 'offline', 'rubric', 'strict', 'kind']],
   tests: [runTrial, 2, ['in', 'after', 'env', 'minutes']],
   rubric: [([name = 'overall']) => ({ text: Object.hasOwn(RUBRICS, name) ? handbook(name) : refuse(`${unknownRubric(name)}.`) }), 1, []],
   rubrics: [() => ({ text: rubricList() }), 0, []],
@@ -5382,6 +6157,27 @@ async function nodeTools() {
   const script = process.argv[1];
   // The full path, because its advice is also followed in a copy of the project.
   const command = !script || script === '-' ? COMMAND : `node ${asWord(path.resolve(script))}`;
+  /** What each address answers, as JSON; null for one that didn't. Through curl, since it knows this machine's proxy and certificates. */
+  const ask = (addresses, body) => {
+    if (!addresses.length) return [];
+    const end = '\x1e'; // between two answers
+    const send = body ? ['-H', 'content-type: application/json', '--data-binary', '@-'] : [];
+    const limits = ['--proto', '=https', '--proto-redir', '=https', '--connect-timeout', '10', '--max-time', '60'];
+    const r = spawnSync('curl', ['-sSL', ...limits, '-w', end, ...send, ...addresses], {
+      input: body ? JSON.stringify(body) : '',
+      encoding: 'utf8',
+      maxBuffer: 1 << 28,
+      cwd,
+    });
+    const answers = (r.stdout ?? '').split(end);
+    return addresses.map((_, i) => {
+      try {
+        return JSON.parse(answers[i]);
+      } catch {
+        return null;
+      }
+    });
+  };
   const say = (line) => process.stderr.isTTY && process.stderr.write(`${line}\n`);
   const isRunning = (pid) => {
     try {
@@ -5390,7 +6186,7 @@ async function nodeTools() {
       return error.code === 'EPERM'; // it's there, but it's somebody else's
     }
   };
-  return { fs, path, run, hash, command, spawn, say, isRunning, uid: process.getuid?.(), tmp: os.tmpdir(), platform: process.platform };
+  return { fs, path, run, ask, hash, command, spawn, say, isRunning, uid: process.getuid?.(), tmp: os.tmpdir(), platform: process.platform };
 }
 
 async function main(argv) {
@@ -5407,6 +6203,6 @@ async function main(argv) {
   if (summary && text && argv[0] === 'check') tools.fs.appendFileSync(summary, `${text}\n${note}`);
 }
 
-globalThis.codeGrader = { AREAS, KINDS, RUBRICS, WORDS, WEIGHTS, WHY_FIX, CAPS, DECIDES, PART, RUNGS, CHECKS, checksFor, customProblems, isGentle, picksOf, questionOf, readRubric, bytesOfText, rubricCode, rubricName, withRubric, pageOf, scan, isOwn, worthReading, grade, parseAnswers, parsePlace, excerpt, answerProblems, HARM, harmOf, isJudgment, commitIn, count, lineCounter, placesIn, letterFor, brief, report, afterBlockers, sayIdle, changeNote, hasProblem, holdsPlace, settingsIn, hideSecrets, SITE, linkTo, through };
+globalThis.codeGrader = { AREAS, KINDS, RUBRICS, WORDS, WEIGHTS, WHY_FIX, CAPS, DECIDES, PART, RUNGS, CHECKS, checksFor, customProblems, isGentle, picksOf, questionOf, readRubric, bytesOfText, rubricCode, rubricName, withRubric, pageOf, scan, isOwn, worthReading, grade, parseAnswers, parsePlace, excerpt, answerProblems, HARM, harmOf, isJudgment, whoAnswers, workShares, commitIn, count, lineCounter, placesIn, letterFor, brief, report, afterBlockers, sayIdle, changeNote, hasProblem, holdsPlace, settingsIn, hideSecrets, SITE, linkTo, through };
 if (typeof document === 'undefined' && typeof process !== 'undefined' && !globalThis.codeGraderNoMain) main(process.argv.slice(2));
 })();

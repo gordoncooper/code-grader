@@ -3,9 +3,12 @@ import { button, copy, copyBox, h, openDialog } from './dom.js';
 import { icon } from './icons.js';
 import { meanings } from './scale.js';
 import { agentPrompt } from './start.js';
+import { codeDoes } from './table.js';
+import { whoMark } from './who.js';
 import { AREA_ASKS, asButtons, count } from './words.js';
 
-const { AREAS, CHECKS, KINDS, PART, RUBRICS, WEIGHTS, checksFor, customProblems, isGentle, picksOf, questionOf, rubricCode, rubricName } = codeGrader;
+const { AREAS, CHECKS, KINDS, PART, RUBRICS, WEIGHTS, checksFor, customProblems, isGentle, picksOf, questionOf, rubricCode, rubricName, whoAnswers } =
+  codeGrader;
 const COUNTS = { 5: 'A lot (5 points)', 2: 'Normal (2)', 1: 'A little (1)' };
 const NO_REASON = 'Not needed here';
 
@@ -135,7 +138,14 @@ function ruleView(c, custom, { changed, redraw }) {
     h(
       'div',
       {},
-      h('p', { class: 'q' }, c.ask, c.blocker ? h('em', { title: 'A fail here makes the whole grade an F' }, 'Must pass') : null),
+      h(
+        'p',
+        { class: 'q' },
+        h('span', {}, c.ask),
+        c.blocker ? h('em', { title: 'A fail here makes the whole grade an F' }, 'Must pass') : null,
+        whoMark(whoAnswers(c).who),
+      ),
+      c.own ? null : h('p', { class: 'does' }, codeDoes(c)),
       h('p', {}, `Fails if: ${asButtons(c.fail)}`),
       c.kinds ? h('p', {}, `Only asked about a ${c.kinds.map((k) => KINDS[k].name).join(', or a ')}.`) : null,
       why,

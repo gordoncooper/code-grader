@@ -49,7 +49,7 @@ does-the-task pass src/main.py | Ran each of the 6 points of the assignment; all
 ## Checks (points in brackets)
 
 **Works**
-- **runs** (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
+- **runs** (5) Does it build or start, and do its own tests pass? *Fail:* The build breaks or a test fails because of the code. Not a test tool that needs a newer setup, a container image that can't be built (deployable), or a wrong command in the docs (dev-setup or quickstart). (Part: a test that fails now and then.) *How:* Run the documented build and test commands once. Can't run code? Answer skip.
 - **does-the-task** (5) Does it do everything that was asked? *Fail:* A required part is missing or gives a wrong result. *How:* Use the assignment if you have it, otherwise what the README says it should do. Check it point by point.
 - **edge-cases** (2) Does unusual but legal input work: zero, negative, empty, one, huge, Unicode, duplicates, time zones and clock changes? *Fail:* One of these gives a wrong answer, a hang or a crash in a core function. *How:* Try them on every core function with a short script, and both clock changes if it handles local time.
 

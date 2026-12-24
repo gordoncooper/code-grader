@@ -1,5 +1,5 @@
 // What CI runs on its own: tests, and a formatter or linter.
-import { verdict } from './files.mjs';
+import { isTest, verdict } from './files.mjs';
 
 export const CI_FILE =
   /^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^\.circleci\/config\.yml$|^azure-pipelines\.yml$|^Jenkinsfile$|^\.travis\.yml$|^bitbucket-pipelines\.yml$/;
@@ -151,6 +151,9 @@ const USUAL = [
   [/(^|\/)Cargo\.toml$/, 'cargo test'],
   [/(^|\/)(pytest\.ini|conftest\.py)$/, 'python -m pytest'],
   [/(^|\/)test_\w+\.py$/, 'python -m pytest'],
+  [/(^|\/)test_\w+\.py$/, 'python3 -m unittest'], // for who has no pytest, or no `python`
+  [/^tests?\.py$/, 'python tests.py'],
+  [/^tests?\.py$/, 'python3 tests.py'],
   [/(^|\/)\w+_spec\.rb$/, 'bundle exec rspec'],
   [/(^|\/)phpunit\.xml(\.dist)?$/, 'vendor/bin/phpunit'],
   [/(^|\/)gradlew$/, './gradlew test'],
@@ -185,8 +188,39 @@ export function testCommands(all) {
   const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
     .filter((c) => isCommand(c) && isTest(c))
     .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
-  const usual = USUAL.filter(([file]) => all.some((f) => file.test(f.path))).map(([, command]) => command);
+  const usual = USUAL.flatMap(([file, command]) => {
+    const there = all.find((f) => file.test(f.path));
+    return there ? [command.replace('tests.py', there.path)] : [];
+  });
   return (found.length ? found : [...new Set(usual)]).slice(0, 3);
+}
+
+/** The checkers that come with a language, for a project that has none of its own. */
+const COMES_WITH_IT = [
+  [/(^|\/)go\.mod$/, 'go vet ./...'],
+  [/(^|\/)Cargo\.toml$/, 'cargo clippy --quiet'],
+  [/(^|\/)tsconfig\.json$/, 'npx --no-install tsc --noEmit'],
+];
+const CHANGES_FILES = /--(fix|write|apply|in-place|unsafe-fixes)\b|(?<![\w-])-w\b|\bfix\b/;
+const IS_LINTER =
+  /^((npx|bunx|uvx|uv run|poetry run|pipx run|bundle exec|composer|python3? -m|yarn|pnpm|bun run|npm run) )?(eslint|biome (check|lint|ci)|ruff check|flake8|pylint|mypy|pyright|golangci-lint run|go vet|staticcheck|cargo clippy|rubocop|standardrb|phpcs|phpstan|psalm|detekt|ktlint|swiftlint|dart analyze|flutter analyze|mix credo|tsc|lint|typecheck|vendor\/bin\/(phpcs|phpstan|psalm))\b/;
+const LINT_SCRIPT = /^(lint|typecheck|type-check|check-types|tsc|check:?(lint|types?|style|format))$/;
+
+/** A command that lints without changing anything: { command, isOwn }. The project's own, or else one that comes with the language. */
+export function lintCommand(files) {
+  const manifest = files.find((f) => f.path === 'package.json')?.text;
+  const scripts = [...(/"scripts"\s*:\s*\{([^]*?)\}/.exec(manifest ?? '')?.[1] ?? '').matchAll(/"([\w:-]+)"\s*:\s*"((?:[^"\\]|\\.)*)"/g)];
+  const script = scripts.find(([, name, does]) => LINT_SCRIPT.test(name) && !CHANGES_FILES.test(does));
+  if (script) return { command: `npm run ${script[1]}`, isOwn: true };
+  const makefile = files.find((f) => /^(GNU)?[Mm]akefile$/.test(f.path))?.text;
+  const inCI = files
+    .filter((f) => CI_FILE.test(f.path) && f.text)
+    .flatMap((f) => workLines(f.text.replace(triggerOf(f.text), '')).map((l) => l.replace(/^[\s-]*(run|script|command):\s*(?![|>])/, '').trim()));
+  const linter = inCI.find((c) => IS_LINTER.test(c) && !CHANGES_FILES.test(c) && !/\$|[|<>\\]|&&/.test(c));
+  if (linter) return { command: linter, isOwn: true };
+  if (/^lint\s*:/m.test(makefile ?? '')) return { command: 'make lint', isOwn: true };
+  const usual = COMES_WITH_IT.find(([file]) => files.some((f) => file.test(f.path)));
+  return usual ? { command: usual[1], isOwn: false } : null;
 }
 
 /** Whether a CI file leaves work to a workflow in another repo, which nobody can read from here. */
@@ -227,4 +261,48 @@ export function styleKept(files) {
   return (config ?? inBuild)
     ? verdict('part', "A formatter or linter is set up, but CI doesn't seem to run it", [(config ?? inBuild).path])
     : verdict('fail', 'No formatter or linter is set up');
+}
+
+const TELLS_HOW = /\.(md|mdx|markdown|rst|txt|adoc|org|textile|rdoc)$|(^|\/)(README|CONTRIBUTING|INSTALL|HACKING|DEVELOPMENT)$/i;
+const TELLS_WHAT_WAS = /(^|\/)(change(log|s)?|history|news|releases?|requirements|licen[cs]e|authors)[^/]*$/i;
+/** Commands that set up a clone of a project, start it or build it. `npm install NAME` isn't one: that is how others use it. */
+const SETS_UP_CLONE = new RegExp(
+  [
+    /\b(npm|pnpm|yarn|bun) (ci|install|i)(\s+-\S+)*\s*($|[`"'&;)#])|^\s*(\$ )?yarn\s*$|\b(npm|pnpm|yarn|bun)( run)? (start|dev|build|develop)\b/,
+    /\bpip3? install\b.*\s(-e|-r|\.(\s|$))|\bsetup\.py\b|\b(uv|poetry|pdm|pipenv|hatch|bundle|composer|mix|flutter|dart|stack|cabal) (sync|install|run|env|exec|deps\.get|pub get|compile|build)\b/,
+    /\b(cargo|go|dotnet|swift|zig|sbt|mill|mvnw?|gradlew?) (build|run|compile|package|assemble|clean|restore)\b|\bcargo install --path\b|\b(mvnw?|gradlew?) install\b/,
+    /\b(cmake|meson|bazel|ninja|autoreconf)\b|\.\/configure\b|^\s*(\$ )?make\b|`make\b|\bdocker(-| )compose\b|\bdocker (build|run)\b/,
+    /\bflask (run|db|--)|\brails (s|server|db)\b|\bmanage\.py \w|\bartisan \w|\bgit clone\b|\bdevcontainer\b|\bnix(-shell| develop)\b|(^|[`\s])(\.\/)?(bin|scripts?|tools)\/[\w-]+/,
+  ]
+    .map((r) => r.source)
+    .join('|'),
+);
+/** A heading of a part for people who work on the project. What it says may be fine; only a reader can tell. */
+const FOR_CONTRIBUTORS_BELOW = /\b(contribut|develop(ment|ing)|hacking|build(ing)?\b|test(s|ing)\b|set.?up)/i;
+const LINKS = /!?\[(?:[^\][]|\[[^\][]*\])*\](?:\(([^)\s]*)[^)]*\)|\[[^\][]*\])/g; // [text](place) and [text][name], also around a picture
+const LONGEST = 300; // characters of a line to look at
+
+/** Whether a document may tell how to work on the project. Badges, and commands that are only the words of a link, say nothing. */
+function mayTellHow({ path, text }) {
+  if (/(^|\/)(contributing|development|developing|hacking)[^/]*$/i.test(path)) return true;
+  // A line at a time, and not all of a long one: these patterns take forever on a file that was made for it.
+  const lines = text.split('\n').flatMap((l) => (l.trim() ? [l.slice(0, LONGEST)] : []));
+  return lines.some((line, i) => {
+    const leadsThere = [...line.matchAll(LINKS)].some(([link, to = '']) => !link.startsWith('!') && /contribut|develop|hacking/i.test(to));
+    const said = line.replace(LINKS, '');
+    const isHeading = /^(#+|=+)\s/.test(said) || /^(={3,}|-{3,}|~{3,})\s*$/.test(lines[i + 1] ?? '');
+    return leadsThere || SETS_UP_CLONE.test(said) || runsTests(said) || (isHeading && FOR_CONTRIBUTORS_BELOW.test(said));
+  });
+}
+
+/** How to work on it: settled only when no document says anything about it. Whether the commands are right takes running them. */
+export function setupTold(files) {
+  const docs = files.filter((f) => f.text && TELLS_HOW.test(f.path) && !TELLS_WHAT_WAS.test(f.path) && !isTest(f.path));
+  if (docs.some(mayTellHow)) return null;
+  const note = docs.length ? 'No document has a command that sets it up, builds it or tests it' : 'No document says how to set it up or test it';
+  return verdict(
+    'fail',
+    note,
+    docs.slice(0, 1).map((f) => f.path),
+  );
 }

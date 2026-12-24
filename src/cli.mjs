@@ -4,6 +4,9 @@ import { CHECKS, KINDS } from './checks.mjs';
 import { RUBRICS, VERSION, changesRubric, checksFor, customProblems, readRubric, rubricCode, unknownRubric, withRubric } from './rubrics.mjs';
 import { factFor } from './facts.mjs';
 import { tidyPath } from './files.mjs';
+import { lintCommand } from './ci.mjs';
+import { isAboutPackages } from './deps.mjs';
+import { runReport } from './run.mjs';
 import { mistakesFor } from './mistakes.mjs';
 import { Refusal, SAVED, asWord, branchOf, branchPoint, changedSince, gitSays, historyOf, openProject, refuse, removedNames } from './project.mjs';
 import { readProject, scan } from './scan.mjs';
@@ -13,7 +16,7 @@ import { Swapper } from './swapper.mjs';
 import { seconds, trialReport, tryMistakes } from './trial.mjs';
 import { COMMAND, brief, changeNote, handbook, leadLine, report, rubricList, sayIdle } from './render.mjs';
 
-const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, sends nothing anywhere.
+const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Installs nothing, and sends nothing anywhere but what "run" says.
 
   scan [DIR]            print the brief: what to read, what to answer, and what's already settled
       --since REF       grade only what this branch changed since it left REF (with the change rubric)
@@ -26,6 +29,12 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
       --page FILE       also write a small HTML page that opens the filled-in sheet on the website
   check [DIR]           for CI: score the saved answers against the code as it is now
       --min LETTER      exit 1 below this grade, or when there are no saved answers
+  run [DIR]             run the project's tests and linter, look its dependencies up in a list of known security holes, and draft
+                        those answers; it sends the names and versions of the packages to osv.dev or their public registry
+      --tests "COMMAND" run this instead of the test command it finds
+      --minutes N       stop the tests after this long (10 when left out)
+      --env A,B         let the project's code see these settings too; it gets the usual ones only, and none of your keys
+      --offline         look nothing up, so send nothing
   tests "COMMAND" [DIR] test the tests: break the code in small ways, one at a time, run COMMAND, and say which ones it missed
       --in PATH         only break this file or folder
       --minutes N       stop after this long (10 when left out)
@@ -42,8 +51,8 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
 
 Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, accept, skip, weights, add and checks.`;
 
-const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'after', 'env', 'minutes', 'page', 'leads'];
-const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'help', 'version'];
+const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'after', 'env', 'minutes', 'page', 'leads', 'tests'];
+const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'offline', 'help', 'version'];
 
 export function parseArgs(argv) {
   const flags = {};
@@ -184,7 +193,8 @@ function runScan([dir = '.'], flags, node) {
       change: note,
       isChosen,
       scoreCommand: `${node.command} score answers.txt${where}`,
-      testsCommand: `${node.command} tests "COMMAND"`, // for the copy, and there it is the current folder
+      runCommand: `${node.command} run .${isTheirs || !changesRubric(custom) ? '' : ` --rubric ${rubricCode(custom)}`}`, // for the copy, and there it is the current folder
+      testsCommand: `${node.command} tests "COMMAND"`,
       leadsCommand: `${node.command} scan ${asWord(dir)} --leads ID`,
     }),
   };
@@ -273,13 +283,63 @@ function runCheck([dir = '.'], flags, node) {
   };
 }
 
+const minutesIn = (flags) => {
+  const minutes = Number(flags.minutes ?? 10);
+  return minutes > 0 ? minutes : refuse('--minutes takes a number above 0.');
+};
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+const TOO_BIG = 30_000_000; // bytes of a lock file
+
+/** The files that say what a project depends on. The scan leaves lock files out. Without one of npm's, what is installed says the same. */
+function aboutPackages(project, { fs, path }) {
+  const read = (name) => {
+    const full = path.join(project.dir, name);
+    return fs.existsSync(full) && fs.statSync(full).size < TOO_BIG ? fs.readFileSync(full, 'utf8') : null;
+  };
+  const files = project.files.filter((f) => isAboutPackages(f.path)).map((f) => ({ path: f.path, text: f.text ?? read(f.path) }));
+  const hasNpm = files.some((f) => /(lock|shrinkwrap)[^/]*$/.test(f.path) && /(package-lock|shrinkwrap|yarn|pnpm|bun)/.test(f.path));
+  const installed = !hasNpm && files.some((f) => f.path === 'package.json') && read('node_modules/.package-lock.json');
+  return [...files.filter((f) => f.text), ...(installed ? [{ path: 'node_modules/.package-lock.json', cite: 'package.json', text: installed }] : [])];
+}
+
+/** Runs the project's own tests and linter and looks its dependencies up: what a grader would otherwise do by hand. */
+async function runRun([dir = '.'], flags, node) {
+  const minutes = minutesIn(flags);
+  const project = openProject(dir, node);
+  const { custom, kinds } = settle(project, flags, node);
+  const scanned = scanProject(project, kinds, custom);
+  const running = {};
+  const stop = () => {
+    running.isOver = true;
+    running.stop?.();
+  };
+  SIGNALS.forEach((name) => process.on(name, stop));
+  try {
+    const about = {
+      dir,
+      scanned,
+      files: aboutPackages(project, node),
+      asked: new Set(askedOf(checksFor({ kinds: scanned.kinds, custom }), scanned.facts, scanned.kinds).map((c) => c.id)),
+      tests: flags.tests ? [flags.tests] : scanned.testCommands,
+      lint: lintCommand(project.files),
+      minutes,
+      wanted: flags.env?.split(',') ?? [],
+      isOffline: Boolean(flags.offline),
+      trialCommand: `${node.command} tests "COMMAND"${dir === '.' ? '' : ` ${asWord(dir)}`}`,
+    };
+    const text = await runReport(about, node, running);
+    return text ? { text } : { note: 'Stopped.\n', code: 1 };
+  } finally {
+    SIGNALS.forEach((name) => process.off(name, stop));
+  }
+}
+
 const MISTAKES = 12;
 
 /** Breaks the code in small ways to see whether the tests notice. The only command that changes files or runs the project's code. */
 async function runTrial([command, dir = '.'], flags, node) {
   if (!command) refuse('Which command runs the tests? For example: tests "npm test"');
-  const minutes = Number(flags.minutes ?? 10);
-  if (!(minutes > 0)) refuse('--minutes takes a number above 0.');
+  const minutes = minutesIn(flags);
   if (!/^\d+$/.test(flags.after ?? 0)) refuse('--after takes a whole number.');
   const root = openProject(dir, node).git('rev-parse', '--show-toplevel')?.trim() || node.fs.realpathSync(dir);
   const swapper = new Swapper(node, node.path.join(node.tmp, `code-grader-${node.hash('sha1', root).slice(0, 12)}.json`));
@@ -295,8 +355,7 @@ async function runTrial([command, dir = '.'], flags, node) {
     running.stuck = swapper.undo();
     swapper.end();
   };
-  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-  signals.forEach((name) => process.on(name, stop));
+  SIGNALS.forEach((name) => process.on(name, stop));
   try {
     if (stuck) refuse(`An earlier run was killed halfway. ${stuck}\nPut it right, then run this again.`);
     const { text = '', note = '', code = 0 } = await trial({ command, dir, minutes, flags, swapper, running }, node);
@@ -307,7 +366,7 @@ async function runTrial([command, dir = '.'], flags, node) {
   } finally {
     swapper.undo();
     swapper.end();
-    signals.forEach((name) => process.off(name, stop));
+    SIGNALS.forEach((name) => process.off(name, stop));
   }
 }
 
@@ -351,6 +410,7 @@ const COMMANDS = {
   scan: [runScan, 1, ['since', 'answers', 'leads', 'json', 'rubric', 'strict', 'kind']],
   score: [runScore, 2, ['json', 'save', 'page', 'rubric', 'strict', 'kind']],
   check: [runCheck, 1, ['min', 'rubric', 'strict', 'kind']],
+  run: [runRun, 1, ['tests', 'minutes', 'env', 'offline', 'rubric', 'strict', 'kind']],
   tests: [runTrial, 2, ['in', 'after', 'env', 'minutes']],
   rubric: [([name = 'overall']) => ({ text: Object.hasOwn(RUBRICS, name) ? handbook(name) : refuse(`${unknownRubric(name)}.`) }), 1, []],
   rubrics: [() => ({ text: rubricList() }), 0, []],
@@ -396,6 +456,27 @@ export async function nodeTools() {
   const script = process.argv[1];
   // The full path, because its advice is also followed in a copy of the project.
   const command = !script || script === '-' ? COMMAND : `node ${asWord(path.resolve(script))}`;
+  /** What each address answers, as JSON; null for one that didn't. Through curl, since it knows this machine's proxy and certificates. */
+  const ask = (addresses, body) => {
+    if (!addresses.length) return [];
+    const end = '\x1e'; // between two answers
+    const send = body ? ['-H', 'content-type: application/json', '--data-binary', '@-'] : [];
+    const limits = ['--proto', '=https', '--proto-redir', '=https', '--connect-timeout', '10', '--max-time', '60'];
+    const r = spawnSync('curl', ['-sSL', ...limits, '-w', end, ...send, ...addresses], {
+      input: body ? JSON.stringify(body) : '',
+      encoding: 'utf8',
+      maxBuffer: 1 << 28,
+      cwd,
+    });
+    const answers = (r.stdout ?? '').split(end);
+    return addresses.map((_, i) => {
+      try {
+        return JSON.parse(answers[i]);
+      } catch {
+        return null;
+      }
+    });
+  };
   const say = (line) => process.stderr.isTTY && process.stderr.write(`${line}\n`);
   const isRunning = (pid) => {
     try {
@@ -404,7 +485,7 @@ export async function nodeTools() {
       return error.code === 'EPERM'; // it's there, but it's somebody else's
     }
   };
-  return { fs, path, run, hash, command, spawn, say, isRunning, uid: process.getuid?.(), tmp: os.tmpdir(), platform: process.platform };
+  return { fs, path, run, ask, hash, command, spawn, say, isRunning, uid: process.getuid?.(), tmp: os.tmpdir(), platform: process.platform };
 }
 
 export async function main(argv) {

@@ -1,6 +1,6 @@
 // Facts: the checks a machine can settle.
 import { copies } from './code.mjs';
-import { continuousTests, styleKept } from './ci.mjs';
+import { continuousTests, setupTold, styleKept } from './ci.mjs';
 import { LOCKFILE, isOwn, verdict, worthReading } from './files.mjs';
 
 const pct = (n, of) => (of ? Math.round((1000 * n) / of) / 10 : 0);
@@ -166,6 +166,7 @@ export function factsOf({ files, code, source, commits, now }) {
     'one-home': duplication(source),
     'one-style': styleKept(files),
     ci: continuousTests(files),
+    'dev-setup': setupTold(files),
     'locked-deps': lockedVersions(files, code),
     license: licensed(files),
     'report-holes': holesReportable(files),

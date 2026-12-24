@@ -17,7 +17,7 @@ const NOT_THE_SECRET =
  * unless   what clears it, and `needs` what has to be there too: on the same line, or in the `whole` call, block, file or lines near it
  * within   what is searched: code (when left out: comments are gone), text (all of it) or bare (strings are gone too)
  */
-const LEADS = [
+export const LEADS = [
   {
     check: 'secrets',
     pattern: /AKIA[0-9A-Z]{16}|gh[pousr]_\w{36}|sk_live_\w{16,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{35}/,

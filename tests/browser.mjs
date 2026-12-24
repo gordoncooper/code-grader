@@ -238,6 +238,14 @@ test('the table shows every question, and leads to each rubric', async () => {
     .getByRole('row', { name: /Can a bad release be undone/ })
     .getByRole('img', { name: 'Counts a lot' })
     .waitFor();
+  await page.getByRole('radio', { name: /^Code \d+$/ }).check({ force: true });
+  assert.deepEqual(await page.locator('.scroll .who').allInnerTexts(), Array(9).fill('Code'), 'only what code answers by itself');
+  await page.getByText('Is it under a license?').or(page.locator('.scroll summary')).first().click();
+  await page
+    .locator('.scroll details[open]')
+    .getByText(/^Code /)
+    .first()
+    .waitFor(); // what it does
   await page.getByRole('link', { name: 'Takeover', exact: true }).click();
   await page.getByRole('switch', { name: 'Use big-picture' }).waitFor();
   assert.deepEqual(problems, []);
@@ -518,6 +526,20 @@ test('leaving while a repo loads cancels it', async () => {
   await page.waitForTimeout(500);
   assert.ok(await page.getByRole('heading', { name: 'Rubrics', exact: true }).isVisible());
   assert.match(page.url(), /#compare$/);
+  assert.deepEqual(problems, []);
+});
+
+test('a sheet shows who answered each check, and who can answer the others', async () => {
+  const { page, problems } = await open();
+  await scanSample(page);
+  const mark = (id) => page.locator(`#check-${id} summary .who`).innerText();
+  assert.deepEqual([await mark('has-tests'), await mark('runs'), await mark('grows')], ['Code', 'Code + AI', 'AI']);
+  await answer(page, 'grows', 'Pass');
+  assert.equal(await mark('grows'), 'You');
+  await paste(page, 'main-paths pass ledger/book.py | Ran it, and it held up\nhas-tests part ledger/book.py | The tests only cover the reports');
+  assert.deepEqual([await mark('main-paths'), await mark('has-tests')], ['AI', 'AI'], 'the agent overruled the scanner');
+  const shares = page.locator('.shares');
+  assert.match(await shares.innerText(), /Who answered them:\s*\d+\s*Code\s*2\s*AI\s*1\s*You/);
   assert.deepEqual(problems, []);
 });
 
