@@ -648,6 +648,8 @@ test('a grade comes with its reasons, the fixes in order, and a list for the age
 test('findings are told as findings: how they are known, what to look at first, and that they may come from somebody else', async () => {
   const { page, problems } = await open();
   await scanSample(page);
+  await page.waitForFunction(() => location.hash.length > 100);
+  const before = await page.evaluate(() => location.hash);
   const sheet = (await FULL(page)).replace(/^(tests-bite|boundaries) .*$/gm, '');
   await paste(
     page,
@@ -676,7 +678,7 @@ test('findings are told as findings: how they are known, what to look at first, 
   );
 
   const note = 'These answers came with the link, so somebody else may have written them.';
-  await page.waitForFunction(() => location.hash.length > 500);
+  await page.waitForFunction((hash) => location.hash !== hash, before); // the answers are in the address
   await page.reload();
   await page.getByRole('heading', { name: 'What to fix, in this order' }).waitFor();
   assert.equal(await page.getByText(note).count(), 0, "after a refresh they are still the reader's own");
