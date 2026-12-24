@@ -2726,11 +2726,20 @@ const USUAL = [
   [/(^|\/)Package\.swift$/, 'swift test'],
 ];
 
+/** The commands that usually run the tests of a project like this one. */
+const usualTests = (all) => {
+  const commands = USUAL.flatMap(([file, command]) => {
+    const there = all.find((f) => file.test(f.path) && isOwn(f.path));
+    return there ? [command.replace('tests.py', there.path)] : [];
+  });
+  return [...new Set(commands)];
+};
+
 /** The commands that run the tests, as somebody would type them: from the documents, the task files, the package scripts and CI, in that order. */
 function testCommands(all) {
   const files = all.filter((f) => f.text);
   const docs = files
-    .filter((f) => FOR_CONTRIBUTORS.test(f.path) && f.path.split('/').length <= 3)
+    .filter((f) => FOR_CONTRIBUTORS.test(f.path) && isOwn(f.path) && f.path.split('/').length <= 3)
     .sort((a, b) => a.path.split('/').length - b.path.split('/').length);
   const written = docs.flatMap((f) => [...f.text.matchAll(/`([^`\n]{3,120})`|^(?: {4}|\t)?(?:\$ )?([\w./]+ [^`\n]{2,100})$/gm)].map((m) => m[1] ?? m[2]));
   const tasks = files.flatMap((f) => {
@@ -2752,11 +2761,7 @@ function testCommands(all) {
   const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
     .filter((c) => isCommand(c) && isTest(c))
     .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
-  const usual = USUAL.flatMap(([file, command]) => {
-    const there = all.find((f) => file.test(f.path));
-    return there ? [command.replace('tests.py', there.path)] : [];
-  });
-  return (found.length ? found : [...new Set(usual)]).slice(0, 3);
+  return (found.length ? found : usualTests(all)).slice(0, 3);
 }
 
 /** The checkers that come with a language, for a project that has none of its own. */
@@ -2833,10 +2838,11 @@ const STYLE_COMMAND =
 
 function styleKept(files) {
   const config =
-    files.find((f) => STYLE_FILE.test(f.path)) ??
+    files.find((f) => STYLE_FILE.test(f.path) && isOwn(f.path)) ??
     files.find(
       (f) =>
         /(^|\/)(pyproject\.toml|setup\.cfg|tox\.ini|package\.json)$/.test(f.path) &&
+        isOwn(f.path) &&
         /\[tool\.(ruff|black)|flake8|"(prettier|eslint|@biomejs\/biome)"/.test(f.text ?? ''),
     );
   const hooks = files.filter((f) => /(^|\/)(\.pre-commit-config\.yaml|\.husky\/[^/]+)$/.test(f.path)).map((f) => ({ path: f.path, runs: f.text ?? '' }));
@@ -2885,7 +2891,7 @@ function mayTellHow({ path, text }) {
 
 /** How to work on it: settled only when no document says anything about it. Whether the commands are right takes running them. */
 function setupTold(files) {
-  const docs = files.filter((f) => f.text && TELLS_HOW.test(f.path) && !TELLS_WHAT_WAS.test(f.path) && !isTest(f.path));
+  const docs = files.filter((f) => f.text && TELLS_HOW.test(f.path) && !TELLS_WHAT_WAS.test(f.path) && !isTest(f.path) && isOwn(f.path));
   if (docs.some(mayTellHow)) return null;
   const note = docs.length ? 'No document has a command that sets it up, builds it or tests it' : 'No document says how to set it up or test it';
   return verdict(
@@ -4667,6 +4673,17 @@ function mistakesIn(f) {
 
 const HELPERS = /(^|\/)(scripts?|tools?|hack|ci)\//i; // what people run while they work on it: seldom tested, and not what the tests are for
 
+const SYSTEMS = { win32: /^(windows|win(32|64)?)$/, darwin: /^(darwin|macos|osx)$/, linux: /^linux$/ };
+
+/** Whether a file is only for another operating system than this one, by its name (`pid_windows.go`) or its first lines, so that no test here runs it. */
+function isForElsewhere({ path, text }, platform) {
+  const others = Object.entries(SYSTEMS).filter(([name]) => name !== platform);
+  const words = path.split('/').pop().toLowerCase().split(/[_.-]/);
+  const [, only] = /^\/\/go:build (\w+)$/m.exec(text) ?? /^#!\[cfg\((?:target_os = ")?(\w+)"?\)\]/m.exec(text) ?? [];
+  const last = words.at(-2);
+  return others.some(([, word]) => word.test(last) || word.test(only ?? '')) || (platform === 'win32' && /^unix$/.test(only ?? last));
+}
+
 /**
  * Up to `most` mistakes, in the files that matter most and of every kind there is, one to a function while there are functions left.
  * `source` are the files as the scanner read them, `read` its reading order. The same project always gets the same ones.
@@ -5441,7 +5458,12 @@ const LINT_MINUTES = 5;
 const LAST_LINES = 12;
 const NOT_THERE =
   /command not found|: not found|not recognized as an internal|cannot find (module|package)|no module named|could not determine executable|(is|are) not installed|no such (file or directory|command)|missing script|ERR_MODULE_NOT_FOUND/i;
-const NO_TESTS = /no tests? (ran|found|specified|collected)|no test files|(?<![\w.])0 (passing|passed|tests?|examples?|specs?)\b|^# tests 0$/im; // not `shop@1.2.0 test`
+// Not `shop@1.2.0 test`, which npm prints first. And `make test` does nothing in a project with a folder of that name.
+const NO_TESTS =
+  /no tests? (ran|found|specified|collected)|no test files|(?<![\w.])0 (passing|passed|tests?|examples?|specs?)\b|^# tests 0$|ran 0 tests|^make(\[\d+\])?: .* is up to date/im;
+/** One part without tests says nothing about the others: Go lists every folder. */
+const RAN_SOME = /[1-9]\d* (passing|passed)|^# pass [1-9]|^ok\s+\S+\s+(\d|\(cached)/im;
+const ranNone = (output) => NO_TESTS.test(output) && !RAN_SOME.test(output);
 const SAYS_HOW_MANY = /\b\d+\b.*\b(pass(ed|ing)?|ok|tests?|specs?|examples?|assertions?)\b|\b(pass(ed)?|tests?|ok)\b\W.*\b\d+\b/i;
 const SHOWN = 12; // packages to name
 
@@ -5474,15 +5496,32 @@ async function firstThatRuns(commands, minutes, { dir, node, running, wanted }) 
   return missing;
 }
 
+const QUICK = 120_000; // milliseconds: a slower run that fails isn't followed by another one
+
+/**
+ * Runs the tests the way the project says. When that fails quickly or runs none, the usual way for its language may still work: a task can want more
+ * than the tests need, such as the network. Then `named` is the run that failed.
+ */
+async function runTheTests({ tests, usual = [], minutes }, at) {
+  const named = await firstThatRuns(tests, minutes, at);
+  const others = usual.filter((command) => !tests.includes(command));
+  const isFine = named?.ok && !ranNone(named.output);
+  if (!named || isFine || named.late || named.ms > QUICK || !others.length || at.running.isOver) return named;
+  const run = await firstThatRuns(others, minutes, at);
+  return run?.ok && !ranNone(run.output) ? { ...run, named } : named;
+}
+
 function testsSay(run, where) {
   if (!run) return { text: 'No command was found that runs them. If you know one: `--tests "COMMAND"`.' };
-  const { command, ok, late, ms, output, isMissing } = run;
+  const { command, ok, late, ms, output, isMissing, named } = run;
   const words = howMany(output);
-  if (ok && NO_TESTS.test(output) && !/[1-9]\d* (passing|passed)/i.test(output))
-    return { text: `\`${command}\` ended well, but it seems to have run no tests:\n\n${lastLines(output)}` };
+  if (ok && ranNone(output)) return { text: `\`${command}\` ended well, but it seems to have run no tests:\n\n${lastLines(output)}` };
   if (ok) {
     const passed = `\`${command}\` passes in ${seconds(ms)}${words ? `: ${words}` : ''}`;
-    return { text: `${passed}.`, answer: `runs pass ${where} | ${oneLine(passed).replaceAll(' | ', ' / ')}` };
+    const but = named
+      ? ` But \`${named.command}\`, which the project names, ${named.ok ? 'runs no tests' : 'fails. Is that the code, or this machine?'}\n\n${lastLines(named.output)}`
+      : '';
+    return { text: `${passed}.${but}`, answer: `runs pass ${where} | ${oneLine(passed).replaceAll(' | ', ' / ')}` };
   }
   if (late)
     return { text: `\`${command}\` was still running after ${seconds(ms)}. Give it more time with \`--minutes\`, or name a quicker one with \`--tests\`.` };
@@ -5589,11 +5628,11 @@ function dependenciesSay(files, { isOffline, isInstalled, node }) {
 
 /**
  * Runs all three and tells what came out. `scanned` is the scan, `files` the ones about packages, and `asked` the ids of the checks that
- * need an answer. `tests` and `lint` are the commands to try.
+ * need an answer. `tests` and `lint` are the commands to try, and `usual` those that tests are usually run with.
  */
-async function runReport({ dir, scanned, files, asked, tests, lint, minutes, wanted, isOffline, trialCommand }, node, running = {}) {
+async function runReport({ dir, scanned, files, asked, tests, usual, lint, minutes, wanted, isOffline, trialCommand }, node, running = {}) {
   const at = { dir, node, running, wanted };
-  const testRun = await firstThatRuns(tests, minutes, at);
+  const testRun = await runTheTests({ tests, usual, minutes }, at);
   const lintRun = running.isOver ? null : await firstThatRuns(lint ? [lint.command] : [], LINT_MINUTES, at);
   if (running.isOver) return null;
   node.say('Looking up the dependencies');
@@ -5794,10 +5833,10 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 async function stateOf(place, at, connect) {
   for (let left = 4; ; left--) {
-    const { late, silent } = await visit(place, { text: requestText(`GET ${at}`) }, connect, PATIENCE_FOR_LIFE);
+    const { refused, late, silent } = await visit(place, { text: requestText(`GET ${at}`) }, connect, PATIENCE_FOR_LIFE);
     if (!silent) return 'up';
     if (late) return 'stuck';
-    if (!left) return 'gone';
+    if (!left || (refused && left < 4)) return 'gone';
     await wait(200);
   }
 }
@@ -6220,6 +6259,7 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
 Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, accept, skip, weights, add and checks.`;
 
 const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'after', 'env', 'minutes', 'page', 'leads', 'tests', 'start', 'at'];
+const LISTS = ['kind', 'env', 'at']; // these can be given more than once
 const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'offline', 'help', 'version'];
 
 function parseArgs(argv) {
@@ -6238,7 +6278,8 @@ function parseArgs(argv) {
     }
     const value = m[2] ?? argv[++i];
     if (!value || value.startsWith('-')) refuse(`--${m[1]} needs a value.`);
-    flags[m[1]] = value;
+    if (m[1] in flags && !LISTS.includes(m[1])) refuse(`--${m[1]} is there twice.`);
+    flags[m[1]] = m[1] in flags ? `${flags[m[1]]},${value}` : value;
   }
   return { flags, words };
 }
@@ -6456,6 +6497,8 @@ const minutesIn = (flags, usual) => {
   const minutes = Number(flags.minutes ?? usual);
   return minutes > 0 ? minutes : refuse('--minutes takes a number above 0.');
 };
+const STARTS_SERVER =
+  /\b(createServer|ListenAndServe\w*|HTTPServer|serve_forever|run_app|Deno\.serve|Bun\.serve|HttpServer|TcpListener)\b|\.[lL]isten\(|\b(app|uvicorn|web)\.run\(/;
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const TOO_BIG = 30_000_000; // bytes of a lock file
 
@@ -6490,6 +6533,7 @@ async function runRun([dir = '.'], flags, node) {
       files: aboutPackages(project, node),
       asked: new Set(askedOf(checksFor({ kinds: scanned.kinds, custom }), scanned.facts, scanned.kinds).map((c) => c.id)),
       tests: flags.tests ? [flags.tests] : scanned.testCommands,
+      usual: flags.tests ? [] : usualTests(project.files),
       lint: lintCommand(project.files),
       minutes,
       wanted: flags.env?.split(',') ?? [],
@@ -6548,7 +6592,7 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
   if (!project.files.some(isMeant)) refuse(`There is no ${flags.in} in this project.`);
   const after = Number(flags.after ?? 0);
   const edited = new Set(changedSince(project, 'HEAD') ?? []); // only git knows how these were, so they are left alone
-  const source = readProject(project.files, ignore).source.filter(isMeant);
+  const source = readProject(project.files, ignore).source.filter((f) => isMeant(f) && !isForElsewhere(f, node.platform));
   const { read } = scanProject(project, undefined, { ignore });
   const find = (files) => mistakesFor(files, read, after + MISTAKES * 2).slice(after); // more than needed, since some won't compile
   const mistakes = find(source.filter((f) => !edited.has(f.path)));
@@ -6602,6 +6646,12 @@ function serverAt(text) {
   return { hosts: host === 'localhost' ? ['127.0.0.1', '::1'] : [host], port: Number(url.port || 80), path: url.pathname, url: url.origin };
 }
 
+/** The file that starts the server, as far as anybody can tell from outside; or else the one that matters most. */
+function serverFile({ files }, { read }) {
+  const starts = new Set(files.filter((f) => STARTS_SERVER.test(f.text ?? '')).map((f) => f.path));
+  return (read.find((f) => starts.has(f.path)) ?? read[0]).path;
+}
+
 async function runPoke([address, dir = '.'], flags, node) {
   if (!address) refuse('Where does the server listen? For example: poke http://localhost:3000 --start "npm start"');
   const { hosts, port, path, url } = serverAt(address);
@@ -6628,7 +6678,7 @@ async function runPoke([address, dir = '.'], flags, node) {
         code: 2,
       };
     const paths = project.files.map((f) => f.path);
-    return { text: pokeReport(said, { url, addresses, folder, paths, where: scanned.read[0].path, canGoOn: Boolean(flags.start) }) };
+    return { text: pokeReport(said, { url, addresses, folder, paths, where: serverFile(project, scanned), canGoOn: Boolean(flags.start) }) };
   } finally {
     SIGNALS.forEach((name) => process.off(name, stop));
   }

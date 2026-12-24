@@ -457,6 +457,9 @@ test("run draws no conclusion from what it can't know", posix, () => {
   const versioned = JSON.stringify({ name: 'shop', version: '1.2.0', scripts: { test: 'echo "# pass 9"' } });
   assert.match(project({ 'package.json': versioned }).run('.').out, /`npm test` passes in 1 second/, 'npm prints `shop@1.2.0 test` first');
   assert.match(project(manifest('echo "# tests 0"')).run('.').out, /seems to have run no tests/);
+  const go = (more) => project(manifest(`printf '?   a/docs [no test files]\\n${more}'`)).run('.').out;
+  assert.match(go(''), /seems to have run no tests/);
+  assert.match(go('ok   a/shop 0.02s\\n'), /passes in 1 second/, 'one folder without tests is not all of them');
   const offline = project({ ...manifest('node -e 1'), 'package-lock.json': LOCK }, HOLE);
   assert.match(offline.run('.', '--offline').out, /Not looked up, because of `--offline`: 1 package\./);
   assert.equal(offline.asked(), '');
@@ -484,6 +487,19 @@ test('run goes on to the next command when one is not there, and says when there
     { [`${OSV}/querybatch`]: { results: [{}] } },
   );
   assert.doesNotMatch(all.run('.').out, /public registry/, 'every one of them was looked up');
+});
+
+test('when the way the project names fails, run tries the usual one and tells both', posix, () => {
+  const files = {
+    'README.md': 'Run `make check`.',
+    Makefile: 'check:\n\techo no network; exit 1\n',
+    'tests.py': 'import unittest\nclass A(unittest.TestCase):\n    def test_a(self): pass\nif __name__ == "__main__": unittest.main()\n',
+  };
+  const { out } = project(files).run('.');
+  assert.match(out, /\*\*Tests:\*\* `python3? tests\.py` passes[^]*But `make check`, which the project names, fails\.[^]* {4}no network/);
+  assert.match(out, /\nruns pass \S+ \| `python3? tests\.py` passes/);
+  const lazy = project({ ...files, 'README.md': 'Run `make test`.', Makefile: 'test:\n\techo 9 passed\n' }).run('.').out;
+  assert.match(lazy, /But `make test`, which the project names, runs no tests[^]*is up to date/, 'there is a folder of that name');
 });
 
 test('run says when nothing is wrong, and drafts only what the rubric asks', posix, () => {

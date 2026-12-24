@@ -10,7 +10,12 @@ const LINT_MINUTES = 5;
 const LAST_LINES = 12;
 const NOT_THERE =
   /command not found|: not found|not recognized as an internal|cannot find (module|package)|no module named|could not determine executable|(is|are) not installed|no such (file or directory|command)|missing script|ERR_MODULE_NOT_FOUND/i;
-const NO_TESTS = /no tests? (ran|found|specified|collected)|no test files|(?<![\w.])0 (passing|passed|tests?|examples?|specs?)\b|^# tests 0$/im; // not `shop@1.2.0 test`
+// Not `shop@1.2.0 test`, which npm prints first. And `make test` does nothing in a project with a folder of that name.
+const NO_TESTS =
+  /no tests? (ran|found|specified|collected)|no test files|(?<![\w.])0 (passing|passed|tests?|examples?|specs?)\b|^# tests 0$|ran 0 tests|^make(\[\d+\])?: .* is up to date/im;
+/** One part without tests says nothing about the others: Go lists every folder. */
+const RAN_SOME = /[1-9]\d* (passing|passed)|^# pass [1-9]|^ok\s+\S+\s+(\d|\(cached)/im;
+const ranNone = (output) => NO_TESTS.test(output) && !RAN_SOME.test(output);
 const SAYS_HOW_MANY = /\b\d+\b.*\b(pass(ed|ing)?|ok|tests?|specs?|examples?|assertions?)\b|\b(pass(ed)?|tests?|ok)\b\W.*\b\d+\b/i;
 const SHOWN = 12; // packages to name
 
@@ -43,15 +48,32 @@ async function firstThatRuns(commands, minutes, { dir, node, running, wanted }) 
   return missing;
 }
 
+const QUICK = 120_000; // milliseconds: a slower run that fails isn't followed by another one
+
+/**
+ * Runs the tests the way the project says. When that fails quickly or runs none, the usual way for its language may still work: a task can want more
+ * than the tests need, such as the network. Then `named` is the run that failed.
+ */
+async function runTheTests({ tests, usual = [], minutes }, at) {
+  const named = await firstThatRuns(tests, minutes, at);
+  const others = usual.filter((command) => !tests.includes(command));
+  const isFine = named?.ok && !ranNone(named.output);
+  if (!named || isFine || named.late || named.ms > QUICK || !others.length || at.running.isOver) return named;
+  const run = await firstThatRuns(others, minutes, at);
+  return run?.ok && !ranNone(run.output) ? { ...run, named } : named;
+}
+
 function testsSay(run, where) {
   if (!run) return { text: 'No command was found that runs them. If you know one: `--tests "COMMAND"`.' };
-  const { command, ok, late, ms, output, isMissing } = run;
+  const { command, ok, late, ms, output, isMissing, named } = run;
   const words = howMany(output);
-  if (ok && NO_TESTS.test(output) && !/[1-9]\d* (passing|passed)/i.test(output))
-    return { text: `\`${command}\` ended well, but it seems to have run no tests:\n\n${lastLines(output)}` };
+  if (ok && ranNone(output)) return { text: `\`${command}\` ended well, but it seems to have run no tests:\n\n${lastLines(output)}` };
   if (ok) {
     const passed = `\`${command}\` passes in ${seconds(ms)}${words ? `: ${words}` : ''}`;
-    return { text: `${passed}.`, answer: `runs pass ${where} | ${oneLine(passed).replaceAll(' | ', ' / ')}` };
+    const but = named
+      ? ` But \`${named.command}\`, which the project names, ${named.ok ? 'runs no tests' : 'fails. Is that the code, or this machine?'}\n\n${lastLines(named.output)}`
+      : '';
+    return { text: `${passed}.${but}`, answer: `runs pass ${where} | ${oneLine(passed).replaceAll(' | ', ' / ')}` };
   }
   if (late)
     return { text: `\`${command}\` was still running after ${seconds(ms)}. Give it more time with \`--minutes\`, or name a quicker one with \`--tests\`.` };
@@ -158,11 +180,11 @@ function dependenciesSay(files, { isOffline, isInstalled, node }) {
 
 /**
  * Runs all three and tells what came out. `scanned` is the scan, `files` the ones about packages, and `asked` the ids of the checks that
- * need an answer. `tests` and `lint` are the commands to try.
+ * need an answer. `tests` and `lint` are the commands to try, and `usual` those that tests are usually run with.
  */
-export async function runReport({ dir, scanned, files, asked, tests, lint, minutes, wanted, isOffline, trialCommand }, node, running = {}) {
+export async function runReport({ dir, scanned, files, asked, tests, usual, lint, minutes, wanted, isOffline, trialCommand }, node, running = {}) {
   const at = { dir, node, running, wanted };
-  const testRun = await firstThatRuns(tests, minutes, at);
+  const testRun = await runTheTests({ tests, usual, minutes }, at);
   const lintRun = running.isOver ? null : await firstThatRuns(lint ? [lint.command] : [], LINT_MINUTES, at);
   if (running.isOver) return null;
   node.say('Looking up the dependencies');

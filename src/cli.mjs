@@ -4,11 +4,11 @@ import { CHECKS, KINDS } from './checks.mjs';
 import { RUBRICS, VERSION, changesRubric, checksFor, customProblems, readRubric, rubricCode, unknownRubric, withRubric } from './rubrics.mjs';
 import { factFor } from './facts.mjs';
 import { tidyPath } from './files.mjs';
-import { lintCommand } from './ci.mjs';
+import { lintCommand, usualTests } from './ci.mjs';
 import { isAboutPackages } from './deps.mjs';
 import { runReport } from './run.mjs';
 import { pokeReport, pokeServer } from './poke.mjs';
-import { mistakesFor } from './mistakes.mjs';
+import { isForElsewhere, mistakesFor } from './mistakes.mjs';
 import { Refusal, SAVED, asWord, branchOf, branchPoint, changedSince, gitSays, historyOf, openProject, refuse, removedNames } from './project.mjs';
 import { readProject, scan } from './scan.mjs';
 import { LETTERS, askedOf, commitIn, emptyPlaces, grade, parseAnswers, parsePlace, settingsIn, sheetProblems } from './score.mjs';
@@ -58,6 +58,7 @@ const HELP = `Code Grader ${VERSION}: grades code with plain yes/no checks. Inst
 Settings that belong to the project go in code-grade.json: rubric, strict, kinds, ignore, accept, skip, weights, add and checks.`;
 
 const FLAGS_WITH_VALUES = ['kind', 'rubric', 'since', 'answers', 'min', 'in', 'after', 'env', 'minutes', 'page', 'leads', 'tests', 'start', 'at'];
+const LISTS = ['kind', 'env', 'at']; // these can be given more than once
 const FLAGS = [...FLAGS_WITH_VALUES, 'strict', 'json', 'save', 'offline', 'help', 'version'];
 
 export function parseArgs(argv) {
@@ -76,7 +77,8 @@ export function parseArgs(argv) {
     }
     const value = m[2] ?? argv[++i];
     if (!value || value.startsWith('-')) refuse(`--${m[1]} needs a value.`);
-    flags[m[1]] = value;
+    if (m[1] in flags && !LISTS.includes(m[1])) refuse(`--${m[1]} is there twice.`);
+    flags[m[1]] = m[1] in flags ? `${flags[m[1]]},${value}` : value;
   }
   return { flags, words };
 }
@@ -294,6 +296,8 @@ const minutesIn = (flags, usual) => {
   const minutes = Number(flags.minutes ?? usual);
   return minutes > 0 ? minutes : refuse('--minutes takes a number above 0.');
 };
+const STARTS_SERVER =
+  /\b(createServer|ListenAndServe\w*|HTTPServer|serve_forever|run_app|Deno\.serve|Bun\.serve|HttpServer|TcpListener)\b|\.[lL]isten\(|\b(app|uvicorn|web)\.run\(/;
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const TOO_BIG = 30_000_000; // bytes of a lock file
 
@@ -328,6 +332,7 @@ async function runRun([dir = '.'], flags, node) {
       files: aboutPackages(project, node),
       asked: new Set(askedOf(checksFor({ kinds: scanned.kinds, custom }), scanned.facts, scanned.kinds).map((c) => c.id)),
       tests: flags.tests ? [flags.tests] : scanned.testCommands,
+      usual: flags.tests ? [] : usualTests(project.files),
       lint: lintCommand(project.files),
       minutes,
       wanted: flags.env?.split(',') ?? [],
@@ -386,7 +391,7 @@ async function trial({ command, dir, minutes, flags, swapper, running }, node) {
   if (!project.files.some(isMeant)) refuse(`There is no ${flags.in} in this project.`);
   const after = Number(flags.after ?? 0);
   const edited = new Set(changedSince(project, 'HEAD') ?? []); // only git knows how these were, so they are left alone
-  const source = readProject(project.files, ignore).source.filter(isMeant);
+  const source = readProject(project.files, ignore).source.filter((f) => isMeant(f) && !isForElsewhere(f, node.platform));
   const { read } = scanProject(project, undefined, { ignore });
   const find = (files) => mistakesFor(files, read, after + MISTAKES * 2).slice(after); // more than needed, since some won't compile
   const mistakes = find(source.filter((f) => !edited.has(f.path)));
@@ -440,6 +445,12 @@ function serverAt(text) {
   return { hosts: host === 'localhost' ? ['127.0.0.1', '::1'] : [host], port: Number(url.port || 80), path: url.pathname, url: url.origin };
 }
 
+/** The file that starts the server, as far as anybody can tell from outside; or else the one that matters most. */
+function serverFile({ files }, { read }) {
+  const starts = new Set(files.filter((f) => STARTS_SERVER.test(f.text ?? '')).map((f) => f.path));
+  return (read.find((f) => starts.has(f.path)) ?? read[0]).path;
+}
+
 async function runPoke([address, dir = '.'], flags, node) {
   if (!address) refuse('Where does the server listen? For example: poke http://localhost:3000 --start "npm start"');
   const { hosts, port, path, url } = serverAt(address);
@@ -466,7 +477,7 @@ async function runPoke([address, dir = '.'], flags, node) {
         code: 2,
       };
     const paths = project.files.map((f) => f.path);
-    return { text: pokeReport(said, { url, addresses, folder, paths, where: scanned.read[0].path, canGoOn: Boolean(flags.start) }) };
+    return { text: pokeReport(said, { url, addresses, folder, paths, where: serverFile(project, scanned), canGoOn: Boolean(flags.start) }) };
   } finally {
     SIGNALS.forEach((name) => process.off(name, stop));
   }

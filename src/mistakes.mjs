@@ -63,6 +63,17 @@ function mistakesIn(f) {
 
 const HELPERS = /(^|\/)(scripts?|tools?|hack|ci)\//i; // what people run while they work on it: seldom tested, and not what the tests are for
 
+const SYSTEMS = { win32: /^(windows|win(32|64)?)$/, darwin: /^(darwin|macos|osx)$/, linux: /^linux$/ };
+
+/** Whether a file is only for another operating system than this one, by its name (`pid_windows.go`) or its first lines, so that no test here runs it. */
+export function isForElsewhere({ path, text }, platform) {
+  const others = Object.entries(SYSTEMS).filter(([name]) => name !== platform);
+  const words = path.split('/').pop().toLowerCase().split(/[_.-]/);
+  const [, only] = /^\/\/go:build (\w+)$/m.exec(text) ?? /^#!\[cfg\((?:target_os = ")?(\w+)"?\)\]/m.exec(text) ?? [];
+  const last = words.at(-2);
+  return others.some(([, word]) => word.test(last) || word.test(only ?? '')) || (platform === 'win32' && /^unix$/.test(only ?? last));
+}
+
 /**
  * Up to `most` mistakes, in the files that matter most and of every kind there is, one to a function while there are functions left.
  * `source` are the files as the scanner read them, `read` its reading order. The same project always gets the same ones.

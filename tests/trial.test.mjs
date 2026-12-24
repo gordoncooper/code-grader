@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readProject, scan } from '../src/scan.mjs';
-import { mistakesFor } from '../src/mistakes.mjs';
+import { isForElsewhere, mistakesFor } from '../src/mistakes.mjs';
 import { Swapper, withoutMistake } from '../src/swapper.mjs';
 import { biteOf, envFor, trialReport } from '../src/trial.mjs';
 
@@ -37,6 +37,18 @@ test('helper scripts are tried last, after everything that the tests are for', (
   assert.deepEqual([...new Set(paths(files, 8))], ['shop/cart.py']);
   assert.ok(paths(files, 12).includes('scripts/release.py'), 'when there is nothing else left');
   assert.equal(paths(files.slice(0, 1), 5).length, 5, 'and in a project of scripts');
+});
+
+test('code for another system is left alone, since no test here runs it', () => {
+  const only = (path, text = '') => ['linux', 'darwin', 'win32'].filter((platform) => !isForElsewhere({ path, text }, platform)).join(' ');
+  assert.equal(only('pid/mkdir_windows.go'), 'win32');
+  assert.equal(only('src/watch.darwin.ts'), 'darwin');
+  assert.equal(only('src/os/linux.rs'), 'linux');
+  assert.equal(only('drop_unix.go'), 'linux darwin');
+  assert.equal(only('a.go', '//go:build windows\n\npackage a\n'), 'win32');
+  assert.equal(only('a.go', '//go:build !windows\n\npackage a\n'), 'linux darwin win32', 'which is more than one, so it stays');
+  assert.equal(only('src/window.js'), 'linux darwin win32');
+  assert.equal(only('windows/list.js'), 'linux darwin win32');
 });
 
 test('each language gets mistakes that it can compile', () => {

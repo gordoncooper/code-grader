@@ -1,5 +1,5 @@
 // What CI runs on its own: tests, and a formatter or linter.
-import { isTest, verdict } from './files.mjs';
+import { isOwn, isTest, verdict } from './files.mjs';
 
 export const CI_FILE =
   /^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^\.circleci\/config\.yml$|^azure-pipelines\.yml$|^Jenkinsfile$|^\.travis\.yml$|^bitbucket-pipelines\.yml$/;
@@ -162,11 +162,20 @@ const USUAL = [
   [/(^|\/)Package\.swift$/, 'swift test'],
 ];
 
+/** The commands that usually run the tests of a project like this one. */
+export const usualTests = (all) => {
+  const commands = USUAL.flatMap(([file, command]) => {
+    const there = all.find((f) => file.test(f.path) && isOwn(f.path));
+    return there ? [command.replace('tests.py', there.path)] : [];
+  });
+  return [...new Set(commands)];
+};
+
 /** The commands that run the tests, as somebody would type them: from the documents, the task files, the package scripts and CI, in that order. */
 export function testCommands(all) {
   const files = all.filter((f) => f.text);
   const docs = files
-    .filter((f) => FOR_CONTRIBUTORS.test(f.path) && f.path.split('/').length <= 3)
+    .filter((f) => FOR_CONTRIBUTORS.test(f.path) && isOwn(f.path) && f.path.split('/').length <= 3)
     .sort((a, b) => a.path.split('/').length - b.path.split('/').length);
   const written = docs.flatMap((f) => [...f.text.matchAll(/`([^`\n]{3,120})`|^(?: {4}|\t)?(?:\$ )?([\w./]+ [^`\n]{2,100})$/gm)].map((m) => m[1] ?? m[2]));
   const tasks = files.flatMap((f) => {
@@ -188,11 +197,7 @@ export function testCommands(all) {
   const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
     .filter((c) => isCommand(c) && isTest(c))
     .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
-  const usual = USUAL.flatMap(([file, command]) => {
-    const there = all.find((f) => file.test(f.path));
-    return there ? [command.replace('tests.py', there.path)] : [];
-  });
-  return (found.length ? found : [...new Set(usual)]).slice(0, 3);
+  return (found.length ? found : usualTests(all)).slice(0, 3);
 }
 
 /** The checkers that come with a language, for a project that has none of its own. */
@@ -269,10 +274,11 @@ const STYLE_COMMAND =
 
 export function styleKept(files) {
   const config =
-    files.find((f) => STYLE_FILE.test(f.path)) ??
+    files.find((f) => STYLE_FILE.test(f.path) && isOwn(f.path)) ??
     files.find(
       (f) =>
         /(^|\/)(pyproject\.toml|setup\.cfg|tox\.ini|package\.json)$/.test(f.path) &&
+        isOwn(f.path) &&
         /\[tool\.(ruff|black)|flake8|"(prettier|eslint|@biomejs\/biome)"/.test(f.text ?? ''),
     );
   const hooks = files.filter((f) => /(^|\/)(\.pre-commit-config\.yaml|\.husky\/[^/]+)$/.test(f.path)).map((f) => ({ path: f.path, runs: f.text ?? '' }));
@@ -321,7 +327,7 @@ function mayTellHow({ path, text }) {
 
 /** How to work on it: settled only when no document says anything about it. Whether the commands are right takes running them. */
 export function setupTold(files) {
-  const docs = files.filter((f) => f.text && TELLS_HOW.test(f.path) && !TELLS_WHAT_WAS.test(f.path) && !isTest(f.path));
+  const docs = files.filter((f) => f.text && TELLS_HOW.test(f.path) && !TELLS_WHAT_WAS.test(f.path) && !isTest(f.path) && isOwn(f.path));
   if (docs.some(mayTellHow)) return null;
   const note = docs.length ? 'No document has a command that sets it up, builds it or tests it' : 'No document says how to set it up or test it';
   return verdict(

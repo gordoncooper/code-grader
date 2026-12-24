@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,6 +116,19 @@ test('a server that somebody else started is poked too, up to its first stop', p
   }
 });
 
+test('stopping it stops the server too', posix, async () => {
+  const port = await freePort();
+  const folder = shop("require('fs').writeFileSync('pid', String(process.pid));\n  r.end('hello');");
+  const child = spawn(process.execPath, [GRADER, 'poke', String(port), '--start', `${NODE} src/server.js ${port}`], { cwd: folder });
+  let err = '';
+  child.stderr.on('data', (d) => (err += d));
+  while (!existsSync(join(folder, 'pid')) || !readFileSync(join(folder, 'pid'), 'utf8')) await new Promise((r) => setTimeout(r, 20));
+  child.kill('SIGTERM');
+  const code = await new Promise((r) => child.on('close', r));
+  assert.deepEqual([code, err.trim()], [1, 'Stopped.']);
+  assert.match((await poke(folder, String(port))).err, /Nothing listens there/);
+});
+
 test('it goes to this machine only, and says what else is wrong', posix, async () => {
   const folder = shop("r.end('hello');");
   const says = async (...args) => {
@@ -130,7 +143,8 @@ test('it goes to this machine only, and says what else is wrong', posix, async (
   assert.match(await says(), /Where does the server listen\?/);
   const port = String(await freePort());
   assert.match(await says(port), /Nothing listens there\. Start the server first/);
-  assert.match(await says(port, '--at', 'items'), /--at takes addresses that start with \//);
+  assert.match(await says(port, '--start', 'a', '--start', 'b'), /--start is there twice/);
+  assert.match(await says(port, '--at', '/a', '--at', 'items'), /--at takes addresses that start with \//);
   assert.match(await says(port, '--start', 'echo sorry; exit 1'), /started no server that answers there\.\n\nThe last thing it printed:\n\nsorry/);
 });
 

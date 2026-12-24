@@ -174,10 +174,10 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 async function stateOf(place, at, connect) {
   for (let left = 4; ; left--) {
-    const { late, silent } = await visit(place, { text: requestText(`GET ${at}`) }, connect, PATIENCE_FOR_LIFE);
+    const { refused, late, silent } = await visit(place, { text: requestText(`GET ${at}`) }, connect, PATIENCE_FOR_LIFE);
     if (!silent) return 'up';
     if (late) return 'stuck';
-    if (!left) return 'gone';
+    if (!left || (refused && left < 4)) return 'gone';
     await wait(200);
   }
 }
