@@ -4,7 +4,7 @@
 // fails, the grade is a C at most. A `!` makes it a blocker: a confirmed fail there makes the whole grade an F. Checks for another kind of project are left out by themselves.
 import { AREAS, CHECKS, KINDS } from './checks.mjs';
 
-export const VERSION = '8.5.1';
+export const VERSION = '8.5.2';
 export const WEIGHTS = [1, 2, 5];
 export const WORDS = { A: 'Yes', B: 'Mostly', C: 'Partly', D: 'Barely', F: 'No' };
 

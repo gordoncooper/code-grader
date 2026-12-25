@@ -19,8 +19,12 @@ export function meanings(custom) {
   return h('ol', { class: 'meanings' }, TRACK.toReversed().map(row));
 }
 
-/** How many of the fixes, in order, bring the grade to `letter`. */
-const fixesTo = (letter, fixFirst) => fixFirst.findIndex((f) => f.then.letter && f.then.letter <= letter) + 1;
+/** How many problems have to be fixed, in order, to bring the grade to `letter`. A check can have many, and all of them count. */
+function fixesTo(letter, { fixFirst, results = [] }) {
+  const last = fixFirst.findIndex((f) => f.then.letter && f.then.letter <= letter);
+  const problemsOf = ({ id }) => results.find((r) => r.id === id)?.problems.length || 1;
+  return fixFirst.slice(0, last + 1).reduce((sum, f) => sum + problemsOf(f), 0);
+}
 
 /** What the grade would be if nothing was left out on purpose. */
 const asFoundWords = ({ asFound }) =>
@@ -72,7 +76,7 @@ function rungView({ letter, from, to }, onclimb) {
     show(g) {
       const here = g.letter === letter;
       const share = here ? Math.min(1, (g.score - from) / (to - from)) : Number(Boolean(g.letter) && letter > g.letter);
-      const fixes = g.letter && letter < g.letter ? fixesTo(letter, g.fixFirst) : 0;
+      const fixes = g.letter && letter < g.letter ? fixesTo(letter, g) : 0;
       fill.style.width = `${100 * share}%`;
       el.classList.toggle('here', here);
       climb.hidden = !fixes;

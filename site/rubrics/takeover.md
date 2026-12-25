@@ -25,7 +25,7 @@ dev-setup pass README.md | Ran the 3 setup commands in a new environment, then t
 
 **Answers**
 - `pass`: it holds up, and you can show it: name the file, what you ran or traced, and what came out. "Looks fine" isn't an answer: check, or answer `skip`.
-- `note`: true but small. It takes an unusual setup, or costs people a moment. It's reported, and the check still passes. A wrong result without a warning, lost data or a security hole is never a note.
+- `note`: true but small. It takes an unusual setup, or costs people a moment. It's reported, and the check still passes. A wrong result without a warning, lost data or a security hole is never a note, not even on purpose.
 - `part`: it breaks in one or two places away from the main path, and somebody will run into it: a wrong result, lost time, a way around it.
 - `fail`: ordinary use leads to it, it breaks in many places, or it's missing. Each check's *Fail* line says what the problem looks like; how often it's met decides between `part` and `fail`, for a blocker too.
 - `na`: it has nothing to apply to; say why, unless the check lists the reason. `skip`: you couldn't check it; say what stopped you.
@@ -43,7 +43,7 @@ After `fail` or `part`, say what it can do: `loss` (cost somebody data, money or
 - One cause is one problem, however much it breaks. It goes under the first blocker that fits, otherwise the first check that fits; say there what else it does. A check left with only problems told elsewhere is `na | see data-safe`, not `pass`. A check can have many lines: list every problem, also when it has already failed.
 - Never copy a secret into an answer; the file and line are enough. Put a space on each side of the bars between the parts; one inside `backticks` is just text.
 - Several `part`s stay a `part`, unless together they show it's broken in many places.
-- Good programmers can differ on a check marked *judgment*. Report what others can count there, like a function with four jobs or a change that touches nine files, never "I'd write it differently". A choice that the code or docs give a good reason for is a `note` at most.
+- Good programmers can differ on a check marked *judgment*. Report what others can count, like a function with four jobs or a change that touches nine files, never "I'd write it differently". There, a choice with a good reason in the code or docs is a `note` at most.
 - Blockers (⛔) fail the whole grade, so for each one say who does what and what goes wrong. If you can't, it's a `part`.
 - What fails only in your sandbox (no network, running as root) doesn't count.
 

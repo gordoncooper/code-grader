@@ -7,7 +7,8 @@ const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g|gen|freezed|designer)\.\w+
 export const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|go\.sum)$/;
 const TEST_PATH =
   /(^|\/)(tests?|test-d|__tests__|specs?|e2e|testdata|fixtures?|testing|features\/(steps|support|step_definitions))\/|(^|\/)[\w.-]*Tests?\/|(_test|_spec|\.test|\.spec|\.cy|-test|\.test-d)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
-const ASIDE_FOLDER = /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|profiling|demos?)\//i;
+const ASIDE_FOLDER =
+  /(^|\/)([\w-]+\.)?(examples?|samples?|docs?([-_](theme|site|website|src|source|assets|templates?|overrides|build))?|bench(marks?)?|profiling|demos?)\//i;
 const ASIDE_FILE =
   /(^|\/)migrations\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|(^|\/)(gradlew|mvnw|configure|config\.(guess|sub)|install-sh|ltmain\.sh|depcomp|missing|test-driver)$|^millw?$|\wBench(marks?)?\.(php|java|kt|cs|scala|swift)$/;
 

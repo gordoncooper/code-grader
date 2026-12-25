@@ -206,12 +206,18 @@ export const lineCounter = (texts) => (name) => {
   return name === '.' || [...texts.keys()].some((f) => f.startsWith(folder)) ? Infinity : null;
 };
 
+/** What to say about an answer that nothing asked for. Without a problem in it, and to a check that we know, it does no harm. */
+function notAsked(id, verdict) {
+  const known = CHECKS.find((c) => c.id === id);
+  if (known && !hasProblem(verdict)) return [];
+  const why = !known ? 'there is no such check' : known.kinds ? `only asked when the kind is ${known.kinds.join(' or ')}` : "this rubric doesn't ask it";
+  return [`${id}: ${why}; ${hasProblem(verdict) ? 'move its problem to a check that is asked, or it goes untold' : 'remove it'}`];
+}
+
 /** What is still wrong with one answer. */
 export function answerProblems({ id, verdict, where, problem, odd }, checks, lineCount) {
   const check = checks.find((c) => c.id === id);
-  if (!check) {
-    return [`${id}: not a check for this project; ${hasProblem(verdict) ? 'move its problem to one that is, or it goes untold' : 'remove it'}`];
-  }
+  if (!check) return notAsked(id, verdict);
   const wrong = {
     "say why it doesn't apply": verdict === 'na' && !check.na && !problem,
     'say what stopped you': verdict === 'skip' && !problem,

@@ -289,6 +289,8 @@ test('the kind of project is guessed from what it is, not from what it is called
   assert.deepEqual(kinds({ 'pyproject.toml': '[project]\n[project.scripts]\na = "a:main"', 'a.py': 'x = 1' }), ['cli']);
   assert.deepEqual(kinds({ 'Cargo.toml': '[package]', 'src/lib.rs': 'fn a() {}', 'src/main.rs': 'fn main() {}' }), ['cli', 'library']);
   assert.deepEqual(kinds({ 'train.py': 'import torch\n' }), ['ml']);
+  assert.deepEqual(kinds({ 'index.html': '<p>', 'a.js': 'go();' }), ['web']);
+  assert.deepEqual(kinds({ 'docs_theme/index.html': '<p>', 'docs-site/a.js': 'go();', 'a.py': 'x = 1' }), [], 'the looks of its documents');
   assert.deepEqual(kinds({ 'package.json': '{"exports": "./i.js", "devDependencies": {"hono": "4"}}', 'i.js': 'go();' }), ['library']);
   assert.deepEqual(kinds({ 'package.json': '{"files": ["index.js"]}', 'index.js': 'module.exports = 1;' }), ['library'], 'it says what it publishes');
   assert.deepEqual(kinds({ 'package.json': '{"scripts": {"start": "node a.js"}}', 'a.js': 'go();' }), []);
@@ -401,4 +403,29 @@ test('a grader is sent to the big, shared files first, and never to generated on
   ])
     assert.ok(!generated(note), note);
   assert.ok(!worthReading('web/node_modules/x/index.js') && !worthReading('api_pb2.py') && worthReading('src/builder.py'));
+});
+
+test('a message about a password is no password, and a page to read is no setting', () => {
+  const hints = (line, check) => (project({ 'src/app.py': `${line}\n` }).leads[check]?.shown ?? []).length;
+  for (const line of [
+    'PasswordFirst = "Enter password for journal \'{name}\': "',
+    'PasswordEmpty = "Password can\'t be empty!"',
+    "PASSWORD_HELP = 'Must be at least 8 characters.'",
+  ])
+    assert.equal(hints(line, 'secrets'), 0, line);
+  for (const line of [
+    'jwt_secret = "A String Very Very Strong!!@##$"',
+    'password = "correct horse battery staple"',
+    'PASSWORD = "Hunter2Hunter2"',
+    'secret = "Two words9"',
+  ])
+    assert.equal(hints(line, 'secrets'), 1, line);
+  assert.equal(hints('\"\"\"https://docs.python.org/3/library\"\"\"', 'settings'), 0);
+  assert.equal(hints('BASE = "https://api.shop.io/v1"', 'settings'), 1);
+});
+
+test('the brief says that the kind is a guess, unless somebody named it', () => {
+  const scanned = project({ 'index.html': '<p>', 'a.js': 'go();' });
+  assert.match(brief(scanned, { isGuess: true }), /The kind is a guess[^]*start again with `--kind`: service, web/);
+  assert.doesNotMatch(brief(scanned, {}), /is a guess/);
 });

@@ -69,6 +69,8 @@ test('what nothing uses is found by its name, in any spelling', () => {
     'A.java:2',
   ]);
   assert.deepEqual(nothing({ 'a.py': 'def _show_json():\n    pass\n\ngetattr(x, f"_show_{kind}")()\n' }), [], 'its name is put together');
+  const inside = (parent) => nothing({ 'a.py': `class A${parent}:\n    x = 1\n\n    def _split(self):\n        return 1\n\n\nprint(A())\n` }).length;
+  assert.deepEqual([inside('(argparse.HelpFormatter)'), inside(''), inside('(object)'), inside('()')], [0, 1, 1, 1], 'its parent may call it');
 });
 
 test('a package of the same name is no file of ours, and a layer that reaches past the next one is told by its line', () => {

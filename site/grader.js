@@ -1,4 +1,4 @@
-// Code Grader 8.5.1. Built from src/ by build.mjs; don't edit. MIT license.
+// Code Grader 8.5.2. Built from src/ by build.mjs; don't edit. MIT license.
 // Node:    curl -fsSL https://gordoncooper.github.io/code-grader/grader.js | node - scan .
 // Browser: <script src="grader.js"></script>, then codeGrader.scan(files)
 (() => {
@@ -762,7 +762,7 @@ const CHECKS = [
 // `checks` lists them with their points: 5 for what decides the answer, 2 for what matters, 1 for polish. When one of the 5s
 // fails, the grade is a C at most. A `!` makes it a blocker: a confirmed fail there makes the whole grade an F. Checks for another kind of project are left out by themselves.
 
-const VERSION = '8.5.1';
+const VERSION = '8.5.2';
 const WEIGHTS = [1, 2, 5];
 const WORDS = { A: 'Yes', B: 'Mostly', C: 'Partly', D: 'Barely', F: 'No' };
 
@@ -1836,6 +1836,15 @@ const isPutTogether = (name, code) =>
     ({ index }) => index > 1 && ['{', '%', '"', "'", '`', '$', '#'].some((next) => code.includes(name.slice(0, index + 1) + next)),
   );
 
+/** Whether a Python method is in a class with a parent, which may be who calls it: `class Formatter(argparse.HelpFormatter)`. */
+function mayBeInherited({ start }, lines) {
+  const indentOf = (line) => line.search(/\S/);
+  const own = indentOf(lines[start - 1]);
+  if (!own) return false;
+  const opens = lines.slice(0, start - 1).findLast((line) => line.trim() && indentOf(line) < own);
+  return /^\s*class \w+\((?!\s*(object)?\s*\)).*/.test(opens ?? '');
+}
+
 /** Private functions whose name is written once in the whole project: where they are defined. */
 function unusedFunctions(source, about, counts) {
   return source.flatMap((f) => {
@@ -1847,7 +1856,8 @@ function unusedFunctions(source, about, counts) {
         (u) =>
           !TOLD_FROM_OUTSIDE.test(lines[u.start - 2] ?? '') &&
           !/^(readObject|writeObject|readResolve|writeReplace)$/.test(u.name) &&
-          !isPutTogether(u.name, f.code),
+          !isPutTogether(u.name, f.code) &&
+          !(f.lang.name === 'Python' && mayBeInherited(u, lines)),
       )
       .map((u) => lead('no-dead-weight', f.path, u.start, 'a private function that nothing calls', lines[u.start - 1]));
   });
@@ -2477,7 +2487,8 @@ const GENERATED = /\.min\.(js|css)$|\.(pb|generated|g|gen|freezed|designer)\.\w+
 const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.lock|go\.sum)$/;
 const TEST_PATH =
   /(^|\/)(tests?|test-d|__tests__|specs?|e2e|testdata|fixtures?|testing|features\/(steps|support|step_definitions))\/|(^|\/)[\w.-]*Tests?\/|(_test|_spec|\.test|\.spec|\.cy|-test|\.test-d)\.\w+$|(^|\/)(tests?|test_[^/]+|conftest|unit_test[^/]*|test-setup)\.\w+$|(Test|Tests|IT)\.(java|kt|cs|scala|php|swift)$/;
-const ASIDE_FOLDER = /(^|\/)([\w-]+\.)?(examples?|samples?|docs?|bench(marks?)?|profiling|demos?)\//i;
+const ASIDE_FOLDER =
+  /(^|\/)([\w-]+\.)?(examples?|samples?|docs?([-_](theme|site|website|src|source|assets|templates?|overrides|build))?|bench(marks?)?|profiling|demos?)\//i;
 const ASIDE_FILE =
   /(^|\/)migrations\/|(^|\/)[^/]+\.config\.\w+$|(^|\/)(setup|conf)\.py$|^build\.rs$|\.gradle\.kts$|(^|\/)Package\.swift$|(^|\/)(gradlew|mvnw|configure|config\.(guess|sub)|install-sh|ltmain\.sh|depcomp|missing|test-driver)$|^millw?$|\wBench(marks?)?\.(php|java|kt|cs|scala|swift)$/;
 
@@ -2595,6 +2606,117 @@ const ADDS_PACKAGES =
 /** Whether a reader should look at what this tells them to do before they do it. `isFix` is for advice: there, installing something counts too. */
 const needsALook = (text = '', { isFix = false } = {}) => NEVER_BLIND.test(text) || NOT_HERE.test(text) || (isFix && ADDS_PACKAGES.test(text));
 
+// ---------- src/tasks.mjs ----------
+// What stands behind the name of a task: `make lint`, `npm run lint`, `poe lint`. Every task runner reads its tasks from a file of its own.
+
+/** What `make lint` runs: the steps of that task and of the ones it needs. All of the file when the task isn't in it by name. */
+function stepsInMakefile(text, called) {
+  const tasks = new Map();
+  for (const [, names, needs, steps] of text.matchAll(/^@?([\w./%-]+(?: [\w./%-]+)*)[^:=\n]*:(?!=)([^\n]*)\n((?:[ \t]+[^\n]*\n|\n)*)/gm))
+    for (const name of names.split(' ')) tasks.set(name, { needs: needs.match(/[\w./%-]+/g) ?? [], steps: `${tasks.get(name)?.steps ?? ''}${steps}` });
+  const first = [...tasks.keys()].find((name) => !name.startsWith('.'));
+  const wanted = new Set(called.length || !first ? called : [first]);
+  if (![...wanted].every((name) => tasks.has(name))) return text;
+  for (const name of wanted) for (const need of tasks.get(name)?.needs ?? []) if (tasks.has(need)) wanted.add(need);
+  return [...wanted].map((name) => tasks.get(name).steps).join('\n');
+}
+
+/** Tools that read their tasks from a file. With `byName`, only the tasks named after the tool run. */
+const TASK_FILES = [
+  { file: /(^|\/)(GNU)?[Mm]akefile$/, call: /\bmake((?:[^\S\n]+[^\s&|;<>()"'`]+)*)/g, byName: true },
+  { file: /(^|\/)\.?[Jj]ustfile$/, call: /\bjust((?:[^\S\n]+[^\s&|;<>()"'`]+)*)/g, byName: true },
+  { file: /(^|\/)tox\.ini$/, call: /\btox\b()/g },
+  { file: /(^|\/)noxfile\.py$/, call: /\bnox\b()/g },
+  { file: /(^|\/)tasks\.py$/, call: /\b(?:invoke|inv)\b()/g },
+  { file: /(^|\/)[Tt]askfile\.ya?ml$/, call: /\btask\b()/g },
+];
+
+function fromTaskFiles(text, files) {
+  return TASK_FILES.flatMap(({ file, call, byName }) =>
+    [...text.matchAll(call)].flatMap(([, words]) => {
+      const names = words.split(/\s+/).filter((w) => w && !w.includes('='));
+      const isPlain = names.every((name) => /^[\w./%-]+$/.test(name) && !name.startsWith('-'));
+      return files.filter((f) => file.test(f.path)).map((f) => (byName && isPlain ? stepsInMakefile(f.text, names) : f.text));
+    }),
+  );
+}
+
+/** Tools with their tasks in a TOML file, in the tables whose names fit `at`. */
+const TOML_FILES = [
+  { tool: 'poe', file: /(^|\/)(pyproject|poe_tasks)\.toml$/, at: /^(tool\.poe\.)?tasks\b/ },
+  { tool: 'task', file: /(^|\/)pyproject\.toml$/, at: /^tool\.taskipy\.tasks\b/ },
+  { tool: 'pdm', file: /(^|\/)pyproject\.toml$/, at: /^tool\.pdm\.scripts\b/ },
+  { tool: 'hatch', file: /(^|\/)(pyproject|hatch)\.toml$/, at: /^(tool\.hatch\.)?envs\.[\w-]+\.scripts\b/ },
+  { tool: 'rye', file: /(^|\/)pyproject\.toml$/, at: /^tool\.rye\.scripts\b/ },
+  { tool: 'pixi', file: /(^|\/)(pyproject|pixi)\.toml$/, at: /^(tool\.pixi\.)?((feature|target)\.[\w-]+\.)*tasks\b/ },
+  { tool: 'mise', file: /(^|\/)\.?mise(\.\w+)?\.toml$/, at: /^tasks\b/ },
+  { tool: 'cargo make', file: /(^|\/)Makefile\.toml$/, at: /^tasks\b/ },
+];
+
+/** The tasks in these tables: name to everything written there about it, whether that's `lint = "ruff check"`, a list, or a table of its own. */
+function tasksInToml(text, at) {
+  const tasks = new Map();
+  const add = (name, line) => tasks.set(name, `${tasks.get(name) ?? ''}${line}\n`);
+  let table = null; // the task that a table is about, '' for a table of tasks, null in any other
+  let task = '';
+  let open = 0; // brackets that wait for their other half, so the next line goes on with the same task
+  for (const line of text.split('\n')) {
+    const [, header] = /^\s*\[\[?\s*([\w."'-]+)\s*\]\]?\s*(?:#.*)?$/.exec(line) ?? [];
+    if (header && !open) {
+      const name = header.replace(/["']/g, '');
+      table = at.test(name) ? (name.replace(at, '').split('.')[1] ?? '') : null;
+      continue;
+    }
+    if (table === null) continue;
+    const [, key, value] = (!table && !open && /^\s*["']?([\w:-]+)["']?(?:\.[\w-]+)?\s*=(.*)$/.exec(line)) || [];
+    if (key) task = key;
+    add(table || task, key ? value : line);
+    const bare = line.replace(/"[^"]*"|'[^']*'/g, '').replace(/#.*$/, '');
+    open = table ? 0 : Math.max(0, open + (bare.match(/[[{]/g)?.length ?? 0) - (bare.match(/[\]}]/g)?.length ?? 0));
+  }
+  return tasks;
+}
+
+/** What `poe lint` runs: what is written about that task, and about the tasks it names. */
+function fromToml(text, files) {
+  return TOML_FILES.flatMap(({ tool, file, at }) => {
+    const calls = [...text.matchAll(new RegExp(`\\b${tool}((?:[^\\S\\n]+[^\\s&|;<>()"'\`]+)+)`, 'g'))].map(([, words]) => words.trim().split(/\s+/));
+    if (!calls.length) return [];
+    return files
+      .filter((f) => file.test(f.path))
+      .flatMap((f) => {
+        const tasks = tasksInToml(f.text, at);
+        const named = (word) => [word, word.split(':').pop()].find((name) => tasks.has(name)); // `hatch run lint:style` is the task `style`
+        const wanted = new Set(calls.flatMap((words) => words.map(named).find(Boolean) ?? []));
+        for (const name of wanted) for (const [, other] of tasks.get(name).matchAll(/["']([\w:-]+)["']/g)) if (tasks.has(other)) wanted.add(other);
+        return [...wanted].map((name) => tasks.get(name));
+      });
+  });
+}
+
+/** Tools with their tasks in a JSON file. Composer writes `@lint` for a script of its own. */
+const JSON_FILES = [
+  { file: /^package\.json$/, call: /\b(?:npm|pnpm|yarn|bun)(?: run)?(?: --?[a-z]\S*)* ([\w:.-]+)/g, at: 'scripts' },
+  { file: /^composer\.json$/, call: /(?:\bcomposer(?: run(?:-script)?)? |(?<![\w/])@)([\w:.-]+)/g, at: 'scripts' },
+  { file: /^deno\.jsonc?$/, call: /\bdeno task ([\w:.-]+)/g, at: 'tasks' },
+];
+
+function fromJson(text, files) {
+  return JSON_FILES.flatMap(({ file, call, at }) => {
+    let scripts = {};
+    try {
+      scripts = JSON.parse(files.find((f) => file.test(f.path))?.text ?? '{}')[at] ?? {};
+    } catch {
+      /* unreadable: nothing to follow */
+    }
+    const steps = [...text.matchAll(call)].filter(([, name]) => Object.hasOwn(scripts, name)).map(([, name]) => scripts[name]);
+    return steps.map((step) => [step?.command ?? step].flat().join('\n'));
+  });
+}
+
+/** The commands behind the tasks that `text` starts, one step deep: they can start others. */
+const taskSteps = (text, files) => [...fromTaskFiles(text, files), ...fromToml(text, files), ...fromJson(text, files)];
+
 // ---------- src/ci.mjs ----------
 // What CI runs on its own: tests, and a formatter or linter.
 
@@ -2655,48 +2777,6 @@ function commandsOf({ path, text }) {
 const leadsTo = (words, path) =>
   words.some((word) => word === path || word.endsWith(`/${path}`) || (path.endsWith(`/${word}`) && (word.includes('/') || SHELL_SCRIPT.test(word))));
 
-/** What `make lint` runs: the steps of that task and of the ones it needs. All of the file when the task isn't in it by name. */
-function stepsOfTask(text, called) {
-  const tasks = new Map();
-  for (const [, names, needs, steps] of text.matchAll(/^@?([\w./%-]+(?: [\w./%-]+)*)[^:=\n]*:(?!=)([^\n]*)\n((?:[ \t]+[^\n]*\n|\n)*)/gm))
-    for (const name of names.split(' ')) tasks.set(name, { needs: needs.match(/[\w./%-]+/g) ?? [], steps: `${tasks.get(name)?.steps ?? ''}${steps}` });
-  const first = [...tasks.keys()].find((name) => !name.startsWith('.'));
-  const wanted = new Set(called.length || !first ? called : [first]);
-  if (![...wanted].every((name) => tasks.has(name))) return text;
-  for (const name of wanted) for (const need of tasks.get(name)?.needs ?? []) if (tasks.has(need)) wanted.add(need);
-  return [...wanted].map((name) => tasks.get(name).steps).join('\n');
-}
-
-/** Tools that read their tasks from a file. With `byName`, only the tasks named after the tool run. */
-const TASK_FILES = [
-  { file: /(^|\/)(GNU)?[Mm]akefile$/, call: /\bmake((?:[^\S\n]+[^\s&|;<>()"'`]+)*)/g, byName: true },
-  { file: /(^|\/)\.?[Jj]ustfile$/, call: /\bjust((?:[^\S\n]+[^\s&|;<>()"'`]+)*)/g, byName: true },
-  { file: /(^|\/)tox\.ini$/, call: /\btox\b()/g },
-  { file: /(^|\/)noxfile\.py$/, call: /\bnox\b()/g },
-  { file: /(^|\/)[Tt]askfile\.ya?ml$/, call: /\btask\b()/g },
-];
-
-function taskSteps(text, files) {
-  return TASK_FILES.flatMap(({ file, call, byName }) =>
-    [...text.matchAll(call)].flatMap(([, words]) => {
-      const names = words.split(/\s+/).filter((w) => w && !w.includes('='));
-      const isPlain = names.every((name) => /^[\w./%-]+$/.test(name) && !name.startsWith('-'));
-      return files.filter((f) => file.test(f.path)).map((f) => (byName && isPlain ? stepsOfTask(f.text, names) : f.text));
-    }),
-  );
-}
-
-/** The commands behind the package scripts that `text` runs. */
-function packageScripts(text, files) {
-  let scripts = {};
-  try {
-    scripts = JSON.parse(files.find((f) => f.path === 'package.json')?.text ?? '{}').scripts ?? {};
-  } catch {
-    /* unreadable: nothing to follow */
-  }
-  return [...text.matchAll(/\b(?:npm|pnpm|yarn|bun)(?: run)? ([\w:.-]+)/g)].filter(([, name]) => Object.hasOwn(scripts, name)).map(([, name]) => scripts[name]);
-}
-
 /** `run: npm run ${{ matrix.task }}` once for every task in the matrix. */
 function withMatrix(text) {
   const valuesOf = (key) =>
@@ -2721,7 +2801,6 @@ function allRun(ci, files) {
       ...scripts.filter((f) => leadsTo(words, f.path)).map(commandsOf),
       ...files.filter((f) => actions.some((at) => f.path === at || f.path.replace(/\/action\.ya?ml$/, '') === at)).map((f) => f.text),
       ...taskSteps(work, files),
-      ...packageScripts(work, files),
     ];
     next.forEach((found) => reached.add(found)); // the loop goes on to what is added here
   }
@@ -2741,7 +2820,7 @@ const FOR_CONTRIBUTORS = /(^|\/)(README|CONTRIBUTING|AGENTS|CLAUDE|DEVELOPMENT|D
 /** What a command that runs tests starts with: a tool, or a script by its path. */
 const A_RUNNER =
   /^(python3?|py\.?test|tox|nox|uvx?|poetry|pipenv|pdm|hatch|npm|npx|pnpm|yarn|bun|deno|node|make|just|task|go|cargo|bundle|rake|rspec|composer|phpunit|mvn|gradle|dotnet|swift|flutter|dart|mix|sbt|mill|ctest|bash|sh|\.{0,2}[\w.-]*\/[\w./-]+)( |$)/;
-const NOT_THE_TESTS = /\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint|format)\b/i;
+const NOT_THE_TESTS = /\bskip|^(echo|cd|if|for|export|mkdir|curl)\b|\b(install|build|publish|release|typing|lint|format|docs)\b/i;
 /** What people type when a project doesn't say, for the file that shows what it is written in. */
 const USUAL = [
   [/(^|\/)go\.mod$/, 'go test ./...'],
@@ -2793,11 +2872,15 @@ function namedTests(all) {
       .replace(/^[-*$]\s+/, '')
       .trim(); // `pytest tests/<file>` as `pytest`
   const isCommand = (c) => A_RUNNER.test(c) && !/[\\(,.]$/.test(c) && c.length < 90 && !NOT_THE_TESTS.test(c);
+  const isOneFile = (c) =>
+    /\b(py\.?test|unittest|jest|vitest|mocha|rspec|phpunit|npm (run )?test( --)?|playwright test)\b.*\s\S*[\w)](\.\w+|::\w+)(\s|$)/.test(c); // an example of how to run a single one
   const isTest = (c) => runsTests(c) || (/\b(test|check|verify|spec)|\bci\b(?!\/)/i.test(c) && runsTests(allRun({ text: c }, files)));
   const found = [...new Set([...written, ...tasks, ...scripts, ...inCI].map(tidy))]
     .filter((c) => isCommand(c) && isTest(c))
     .sort((a, b) => runsTests(b) - runsTests(a)); // those that say so first
-  return { plain: found.filter(isPlainCommand).map(withoutFetching), odd: found.filter((c) => !isPlainCommand(c)) };
+  const plain = found.filter(isPlainCommand).map(withoutFetching);
+  const whole = plain.filter((c) => !isOneFile(c));
+  return { plain: whole.length ? whole : plain, odd: found.filter((c) => !isPlainCommand(c)) };
 }
 
 /** The commands to run the tests with: those that the project names, or else the usual ones for its language. */
@@ -2879,7 +2962,7 @@ function continuousTests(files) {
 const STYLE_FILE =
   /(^|\/)(\.prettierrc[^/]*|prettier\.config\.\w+|\.?eslint(rc[^/]*|\.config\.\w+)|biome\.jsonc?|\.flake8|\.?ruff\.toml|\.pylintrc|\.golangci\.ya?ml|\.?rustfmt\.toml|\.rubocop\.yml|\.clang-format|\.editorconfig|\.swiftlint\.yml|phpcs\.xml)$/;
 const STYLE_COMMAND =
-  /\b(scalafmt|scalafix)\b|(?<![.\w-])(prettier|eslint|stylelint|biome|ruff|black|flake8|pylint|pycodestyle|isort|yapf|golangci-lint|gofmt|go vet|cargo (fmt|clippy)|rustfmt|rubocop|standardrb|clang-format|dotnet format|phpcs|php-cs-fixer|spotless|checkstyle|ktlint|ktfmt|detekt|swiftlint|swiftformat|swift-format|dart (format|analyze)|flutter analyze|mix (format|credo)|zig fmt|xo|standard|oxlint|lint|(run |make )(format(:check)?|fmt))\b|command: (fmt|clippy)/;
+  /\b(scalafmt|scalafix)\b|(?<![.\w-])(prettier|eslint|stylelint|biome|ruff|black|flake8|pylint|pycodestyle|isort|yapf|golangci-lint|gofmt|go vet|cargo (fmt|clippy)|rustfmt|rubocop|standardrb|clang-format|dotnet format|phpcs|php-cs-fixer|spotless|checkstyle|ktlint|ktfmt|detekt|swiftlint|swiftformat|swift-format|dart (format|analyze)|flutter analyze|mix (format|credo)|zig fmt|xo|standard|oxlint|lint|(run |make |hatch )(format(:check)?|fmt))\b|command: (fmt|clippy)/;
 
 function styleKept(files) {
   const config =
@@ -3128,6 +3211,8 @@ const PLACEHOLDER = /\b(example|changeme|placeholder|dummy|your[-_ ]|xxx+|test|f
 /** A name or a value that is about a secret without being one: `SECRETS_PATH = "../secrets"`, `token_url = "…"`, `secrets="app.backup:keys"`. */
 const NOT_THE_SECRET =
   /(path|file|dir|folder|ur[il]|name|label|field|header|prefix|suffix|title|text|message|type|pattern|kind)\w*["']?\s*(:=|=|:)|["'`]([a-z_-]*[./:])+[a-z_-]*["'`]/i;
+/** A value that is a message: `Password = "Enter your password: "`. Not `"A Very Strong One!!@#$"`, nor a passphrase in small letters. */
+const SAYS_SOMETHING = /[:=]\s*(["'`])[A-Z][\w ,.;:?!'{}()-]* [\w,.;:?!'{}()-]+ [\w ,.;:?!'{}()-]*\1/;
 
 /**
  * check    the check it is for
@@ -3157,7 +3242,7 @@ const LEADS = [
     check: 'secrets',
     pattern: /\b\w*(secret|passwd|password|api_?key|private_?key|signing_?key|auth_?token)\w*["']?\s*(:=|=|:)\s*["'`][^"'`\s][^"'`]{7,}["'`]/i,
     means: 'a secret written into the code?',
-    unless: new RegExp(`${PLACEHOLDER.source}|${NOT_THE_SECRET.source}`, 'i'),
+    unless: { test: (line) => PLACEHOLDER.test(line) || NOT_THE_SECRET.test(line) || SAYS_SOMETHING.test(line) },
   },
   {
     check: 'injection',
@@ -3357,7 +3442,7 @@ const LEADS = [
   {
     check: 'settings',
     pattern:
-      /^(?!.*\$schema).*["'`]https?:\/\/(?![{$%(\\<]|[^"'`\s]*\\|localhost|127\.|www\.w3\.org|schemas?\.|json-schema|github\.com|[\w.-]*\bexample\.|[\w.-]+\.(invalid|test|example)\b)[^"'`\s]+["'`]/,
+      /^(?!.*\$schema).*(?<!["'`])["'`]https?:\/\/(?![{$%(\\<]|[^"'`\s]*\\|localhost|127\.|www\.w3\.org|schemas?\.|json-schema|github\.com|stackoverflow\.com|[\w.-]*\bexample\.|[\w.-]+\.(invalid|test|example)\b)[^"'`\s]+["'`]/,
     means: 'an address written into the code',
   },
   {
@@ -3978,12 +4063,18 @@ const lineCounter = (texts) => (name) => {
   return name === '.' || [...texts.keys()].some((f) => f.startsWith(folder)) ? Infinity : null;
 };
 
+/** What to say about an answer that nothing asked for. Without a problem in it, and to a check that we know, it does no harm. */
+function notAsked(id, verdict) {
+  const known = CHECKS.find((c) => c.id === id);
+  if (known && !hasProblem(verdict)) return [];
+  const why = !known ? 'there is no such check' : known.kinds ? `only asked when the kind is ${known.kinds.join(' or ')}` : "this rubric doesn't ask it";
+  return [`${id}: ${why}; ${hasProblem(verdict) ? 'move its problem to a check that is asked, or it goes untold' : 'remove it'}`];
+}
+
 /** What is still wrong with one answer. */
 function answerProblems({ id, verdict, where, problem, odd }, checks, lineCount) {
   const check = checks.find((c) => c.id === id);
-  if (!check) {
-    return [`${id}: not a check for this project; ${hasProblem(verdict) ? 'move its problem to one that is, or it goes untold' : 'remove it'}`];
-  }
+  if (!check) return notAsked(id, verdict);
   const wrong = {
     "say why it doesn't apply": verdict === 'na' && !check.na && !problem,
     'say what stopped you': verdict === 'skip' && !problem,
@@ -4273,7 +4364,7 @@ const SAY_HARM = `After \`fail\` or \`part\`, say what it can do: \`loss\` (cost
 /** How to answer. A gentle rubric doesn't ask what a problem can do. */
 const rules = (gentle) => `**Answers**
 - \`pass\`: it holds up, and you can show it: name the file, what you ran or traced, and what came out. "Looks fine" isn't an answer: check, or answer \`skip\`.
-- \`note\`: true but small. It takes an unusual setup, or costs people a moment. It's reported, and the check still passes. A wrong result without a warning, lost data or a security hole is never a note.
+- \`note\`: true but small. It takes an unusual setup, or costs people a moment. It's reported, and the check still passes. A wrong result without a warning, lost data or a security hole is never a note, not even on purpose.
 - \`part\`: it breaks in one or two places away from the main path, and somebody will run into it: a wrong result, lost time, a way around it.
 - \`fail\`: ordinary use leads to it, it breaks in many places, or it's missing. Each check's *Fail* line says what the problem looks like; how often it's met decides between \`part\` and \`fail\`, for a blocker too.
 - \`na\`: it has nothing to apply to; say why, unless the check lists the reason. \`skip\`: you couldn't check it; say what stopped you.
@@ -4289,7 +4380,7 @@ ${gentle ? '' : SAY_HARM}**Rules**
 - One cause is one problem, however much it breaks. It goes under the first blocker that fits, otherwise the first check that fits; say there what else it does. A check left with only problems told elsewhere is \`na | see data-safe\`, not \`pass\`. A check can have many lines: list every problem, also when it has already failed.
 - Never copy a secret into an answer; the file and line are enough. Put a space on each side of the bars between the parts; one inside \`backticks\` is just text.
 - Several \`part\`s stay a \`part\`, unless together they show it's broken in many places.
-- Good programmers can differ on a check marked *judgment*. Report what others can count there, like a function with four jobs or a change that touches nine files, never "I'd write it differently". A choice that the code or docs give a good reason for is a \`note\` at most.
+- Good programmers can differ on a check marked *judgment*. Report what others can count, like a function with four jobs or a change that touches nine files, never "I'd write it differently". There, a choice with a good reason in the code or docs is a \`note\` at most.
 - Blockers (⛔) fail the whole grade, so for each one say who does what and what goes wrong. If you can't, it's a \`part\`.
 - What fails only in your sandbox (no network, running as root) doesn't count.`;
 
@@ -4448,6 +4539,7 @@ function brief(
     sheetRubric = rubricCode(custom),
     change = null,
     isChosen = false,
+    isGuess = false,
     scoreCommand = `${COMMAND} score answers.txt`,
     runCommand = `${COMMAND} run .`,
     testsCommand = `${COMMAND} tests "COMMAND"`,
@@ -4496,7 +4588,7 @@ function brief(
 Grade this project's code, to answer that question with a letter from A to F.${custom.strict ? ' This one is strict: `part` earns nothing, and every blocker needs an answer.' : ''}
 
 **${repo}** · rubric: ${rubricName(custom)} · kind: ${kind} · ${size.lines.toLocaleString('en-US')} lines of source in ${size.files} ${size.files === 1 ? 'file' : 'files'}, ${size.testLines.toLocaleString('en-US')} of tests · ${scanned.languages.map((l) => l.name).join(', ')}
-${change ? `\n${change}\n` : ''}${leftOut}${chosen}${nameless}${odd}${others.length ? `\nAnother question may fit too, if you were asked for no particular one: ${others.join('; ')}.\n` : ''}
+${isGuess ? `\nThe kind is a guess, and it decides which checks there are. If it's wrong, start again with \`--kind\`: ${Object.keys(KINDS).join(', ')}.\n` : ''}${change ? `\n${change}\n` : ''}${leftOut}${chosen}${nameless}${odd}${others.length ? `\nAnother question may fit too, if you were asked for no particular one: ${others.join('; ')}.\n` : ''}
 ## 1. Read
 ${change ? 'Read the diff first, then only what you need around it.' : readingList(scanned)}
 Then read the README, and skim the tests for what they check.${scanned.generated?.length ? ` Left out as generated: ${scanned.generated.slice(0, 5).join(', ')}.` : ''}
@@ -4614,7 +4706,7 @@ const byCode = ({ results }) => {
 };
 
 /** What to keep in mind about the findings, for whoever is about to act on them. */
-const CHECK_FIRST = "Usually written by an AI. Most findings hold up, some won't, so check one before you fix it.";
+const CHECK_FIRST = "An AI usually writes these findings. Most hold up and some won't, so check each one before you fix it.";
 /** Said beside advice that starts, downloads or installs something. */
 const LOOK_FIRST = 'Look before you run this';
 
@@ -4859,7 +4951,8 @@ function mistakesIn(f) {
   return [...found.values()];
 }
 
-const HELPERS = /(^|\/)(scripts?|tools?|hack|ci)\//i; // what people run while they work on it: seldom tested, and not what the tests are for
+/** What people run while they work on it: seldom tested, and not what the tests are for. */
+const HELPERS = /(^|\/)(scripts?|tools?|hack|ci)\/|(^|\/)(tasks|noxfile|fabfile|dodo|manage|[Gg]ulpfile|[Gg]runtfile|[Jj]akefile)\.\w+$/;
 
 const SYSTEMS = { win32: /^(windows|win(32|64)?)$/, darwin: /^(darwin|macos|osx)$/, linux: /^linux$/ };
 
@@ -5203,6 +5296,16 @@ function biteOf(caught, all) {
   return share < (all < SMALL_SAMPLE ? 1 / 3 : 1 / 2) ? 'fail' : share < 3 / 4 ? 'part' : 'pass';
 }
 
+/** How much the misses that make no difference matter: looking at each takes time, and often a few settle it. */
+function leftToPass(caught, missed) {
+  const passes = (n) => biteOf(caught, caught + missed - n) === 'pass';
+  const least = Array.from({ length: missed + 1 }, (_, n) => n).find(passes);
+  if (least === undefined || !missed || !caught) return '';
+  return least
+    ? ` It's a \`pass\` once ${least} of the ${missed} not noticed turn${least === 1 ? 's' : ''} out to make no difference.`
+    : ` It's a \`pass\` whatever those ${missed} turn out to be.`;
+}
+
 /** What came out, in words, with a line for the answer sheet. `isAll` when there was nothing left to try. */
 function trialReport({ tried, unchanged = [], command, ms, unsaved, after = 0, isAll = false }) {
   const [missed, caught, unbuilt] = ['missed', 'caught', 'unbuilt'].map((r) => tried.filter((t) => t.result === r));
@@ -5227,7 +5330,7 @@ function trialReport({ tried, unchanged = [], command, ms, unsaved, after = 0, i
     unbuilt.length && `**Not counted,** since the code no longer compiled: ${unbuilt.map((t) => `${t.path}:${t.n}`).join(', ')}`,
     !alike &&
       !failedAlone &&
-      `For the answer sheet, once you've left out those that make no difference${after ? ' and added the runs before this one' : ''}: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\``,
+      `For the answer sheet, once you've left out those that make no difference${after ? ' and added the runs before this one' : ''}: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\`${after ? '' : `.${leftToPass(caught.length, missed.length)}`}`,
     all < SMALL_SAMPLE &&
       caught.length &&
       `That's a small sample: with fewer than ${SMALL_SAMPLE}, chance decides a lot, so a \`fail\` takes less than a third here instead of less than half.${isAll ? '' : ' More make it surer.'}`,
@@ -5712,6 +5815,7 @@ function testsSay(run, where) {
   const { command, ok, late, ms, output, isMissing, named } = run;
   const words = howMany(output);
   if (ok && ranNone(output)) return { text: `\`${command}\` ended well, but it seems to have run no tests:\n\n${lastLines(output)}` };
+  if (ok && !output.trim()) return { text: `\`${command}\` ended well and printed nothing. Make sure that it ran any tests before you answer \`runs\`.` };
   if (ok) {
     const passed = `\`${command}\` passes in ${seconds(ms)}${words ? `: ${words}` : ''}`;
     const but = named
@@ -5810,7 +5914,10 @@ function dependenciesSay(files, { isOffline, isInstalled, node }) {
   const answer = missed.length ? '' : verdictOn(holes, looked, paths[0]);
   if (!holes.length) return { text: `${looked}: none has a known hole. ${tail}`, answer };
   const groups = byPackage(holes);
-  const more = groups.length > SHOWN ? `\n- And ${groups.length - SHOWN} more` : '';
+  const others = groups
+    .slice(SHOWN)
+    .map(({ pkg, list }) => `${pkg.name} ${pkg.version} (${list[0].level ?? 'not rated'}${pkg.isDev ? ', only for development' : ''})`);
+  const more = others.length ? `\n- And ${others.length} more: ${others.join(', ')}.` : '';
   const doubt = answer
     ? answer.startsWith('deps-safe part')
       ? ` ${whenItCounts(isInstalled)}`
@@ -6602,6 +6709,7 @@ function runScan([dir = '.'], flags, node) {
       sheetRubric,
       change: note,
       isChosen,
+      isGuess: !kinds,
       scoreCommand: `${node.command} score answers.txt${where}`,
       runCommand: `${node.command} run .${isTheirs || !changesRubric(custom) ? '' : ` --rubric ${rubricCode(custom)}`}`, // for the copy, and there it is the current folder
       testsCommand: `${node.command} tests "COMMAND"`,

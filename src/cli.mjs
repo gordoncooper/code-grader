@@ -202,6 +202,7 @@ function runScan([dir = '.'], flags, node) {
       sheetRubric,
       change: note,
       isChosen,
+      isGuess: !kinds,
       scoreCommand: `${node.command} score answers.txt${where}`,
       runCommand: `${node.command} run .${isTheirs || !changesRubric(custom) ? '' : ` --rubric ${rubricCode(custom)}`}`, // for the copy, and there it is the current folder
       testsCommand: `${node.command} tests "COMMAND"`,

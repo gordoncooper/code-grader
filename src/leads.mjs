@@ -7,6 +7,8 @@ const PLACEHOLDER = /\b(example|changeme|placeholder|dummy|your[-_ ]|xxx+|test|f
 /** A name or a value that is about a secret without being one: `SECRETS_PATH = "../secrets"`, `token_url = "…"`, `secrets="app.backup:keys"`. */
 const NOT_THE_SECRET =
   /(path|file|dir|folder|ur[il]|name|label|field|header|prefix|suffix|title|text|message|type|pattern|kind)\w*["']?\s*(:=|=|:)|["'`]([a-z_-]*[./:])+[a-z_-]*["'`]/i;
+/** A value that is a message: `Password = "Enter your password: "`. Not `"A Very Strong One!!@#$"`, nor a passphrase in small letters. */
+const SAYS_SOMETHING = /[:=]\s*(["'`])[A-Z][\w ,.;:?!'{}()-]* [\w,.;:?!'{}()-]+ [\w ,.;:?!'{}()-]*\1/;
 
 /**
  * check    the check it is for
@@ -36,7 +38,7 @@ export const LEADS = [
     check: 'secrets',
     pattern: /\b\w*(secret|passwd|password|api_?key|private_?key|signing_?key|auth_?token)\w*["']?\s*(:=|=|:)\s*["'`][^"'`\s][^"'`]{7,}["'`]/i,
     means: 'a secret written into the code?',
-    unless: new RegExp(`${PLACEHOLDER.source}|${NOT_THE_SECRET.source}`, 'i'),
+    unless: { test: (line) => PLACEHOLDER.test(line) || NOT_THE_SECRET.test(line) || SAYS_SOMETHING.test(line) },
   },
   {
     check: 'injection',
@@ -236,7 +238,7 @@ export const LEADS = [
   {
     check: 'settings',
     pattern:
-      /^(?!.*\$schema).*["'`]https?:\/\/(?![{$%(\\<]|[^"'`\s]*\\|localhost|127\.|www\.w3\.org|schemas?\.|json-schema|github\.com|[\w.-]*\bexample\.|[\w.-]+\.(invalid|test|example)\b)[^"'`\s]+["'`]/,
+      /^(?!.*\$schema).*(?<!["'`])["'`]https?:\/\/(?![{$%(\\<]|[^"'`\s]*\\|localhost|127\.|www\.w3\.org|schemas?\.|json-schema|github\.com|stackoverflow\.com|[\w.-]*\bexample\.|[\w.-]+\.(invalid|test|example)\b)[^"'`\s]+["'`]/,
     means: 'an address written into the code',
   },
   {

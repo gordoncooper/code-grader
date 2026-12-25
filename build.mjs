@@ -16,6 +16,7 @@ const MODULES = [
   'suggest',
   'files',
   'safe',
+  'tasks',
   'ci',
   'facts',
   'leads',

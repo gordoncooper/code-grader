@@ -74,6 +74,7 @@ function testsSay(run, where) {
   const { command, ok, late, ms, output, isMissing, named } = run;
   const words = howMany(output);
   if (ok && ranNone(output)) return { text: `\`${command}\` ended well, but it seems to have run no tests:\n\n${lastLines(output)}` };
+  if (ok && !output.trim()) return { text: `\`${command}\` ended well and printed nothing. Make sure that it ran any tests before you answer \`runs\`.` };
   if (ok) {
     const passed = `\`${command}\` passes in ${seconds(ms)}${words ? `: ${words}` : ''}`;
     const but = named
@@ -172,7 +173,10 @@ function dependenciesSay(files, { isOffline, isInstalled, node }) {
   const answer = missed.length ? '' : verdictOn(holes, looked, paths[0]);
   if (!holes.length) return { text: `${looked}: none has a known hole. ${tail}`, answer };
   const groups = byPackage(holes);
-  const more = groups.length > SHOWN ? `\n- And ${groups.length - SHOWN} more` : '';
+  const others = groups
+    .slice(SHOWN)
+    .map(({ pkg, list }) => `${pkg.name} ${pkg.version} (${list[0].level ?? 'not rated'}${pkg.isDev ? ', only for development' : ''})`);
+  const more = others.length ? `\n- And ${others.length} more: ${others.join(', ')}.` : '';
   const doubt = answer
     ? answer.startsWith('deps-safe part')
       ? ` ${whenItCounts(isInstalled)}`

@@ -149,6 +149,16 @@ export function biteOf(caught, all) {
   return share < (all < SMALL_SAMPLE ? 1 / 3 : 1 / 2) ? 'fail' : share < 3 / 4 ? 'part' : 'pass';
 }
 
+/** How much the misses that make no difference matter: looking at each takes time, and often a few settle it. */
+function leftToPass(caught, missed) {
+  const passes = (n) => biteOf(caught, caught + missed - n) === 'pass';
+  const least = Array.from({ length: missed + 1 }, (_, n) => n).find(passes);
+  if (least === undefined || !missed || !caught) return '';
+  return least
+    ? ` It's a \`pass\` once ${least} of the ${missed} not noticed turn${least === 1 ? 's' : ''} out to make no difference.`
+    : ` It's a \`pass\` whatever those ${missed} turn out to be.`;
+}
+
 /** What came out, in words, with a line for the answer sheet. `isAll` when there was nothing left to try. */
 export function trialReport({ tried, unchanged = [], command, ms, unsaved, after = 0, isAll = false }) {
   const [missed, caught, unbuilt] = ['missed', 'caught', 'unbuilt'].map((r) => tried.filter((t) => t.result === r));
@@ -173,7 +183,7 @@ export function trialReport({ tried, unchanged = [], command, ms, unsaved, after
     unbuilt.length && `**Not counted,** since the code no longer compiled: ${unbuilt.map((t) => `${t.path}:${t.n}`).join(', ')}`,
     !alike &&
       !failedAlone &&
-      `For the answer sheet, once you've left out those that make no difference${after ? ' and added the runs before this one' : ''}: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\``,
+      `For the answer sheet, once you've left out those that make no difference${after ? ' and added the runs before this one' : ''}: \`${answer} | ${caught.length} of ${all} small mistakes made the tests fail${missedAt}\`${after ? '' : `.${leftToPass(caught.length, missed.length)}`}`,
     all < SMALL_SAMPLE &&
       caught.length &&
       `That's a small sample: with fewer than ${SMALL_SAMPLE}, chance decides a lot, so a \`fail\` takes less than a third here instead of less than half.${isAll ? '' : ' More make it surer.'}`,

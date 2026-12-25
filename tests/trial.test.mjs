@@ -37,6 +37,8 @@ test('helper scripts are tried last, after everything that the tests are for', (
   assert.deepEqual([...new Set(paths(files, 8))], ['shop/cart.py']);
   assert.ok(paths(files, 12).includes('scripts/release.py'), 'when there is nothing else left');
   assert.equal(paths(files.slice(0, 1), 5).length, 5, 'and in a project of scripts');
+  const tasks = [{ path: 'tasks.py', text: files[0].text }, files[1]];
+  assert.deepEqual([...new Set(paths(tasks, 8))], ['shop/cart.py'], 'so are the tasks of a task runner');
 });
 
 test('code for another system is left alone, since no test here runs it', () => {
@@ -228,6 +230,7 @@ test('a small sample is not enough to say that the tests catch less than half', 
     }));
   const words = (n) => trialReport({ tried: tried(n), command: 'npm test', ms: 1000, unsaved: [] });
   assert.match(words(8), /That's a small sample[^]*run it again with `--after 8`/);
+  assert.match(words(20), /It's a `pass` once 7 of the 10 not noticed turn out to make no difference/); // 10 of 13
   assert.doesNotMatch(words(20), /small sample/);
 });
 
